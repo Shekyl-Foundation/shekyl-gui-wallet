@@ -2,6 +2,13 @@
 
 ## [Unreleased]
 
+- **A send with Tor off says the link is encrypted, and what it still
+  shows.** From shekyl-core alpha.13 every clearnet link between nodes is
+  encrypted. The review card used to say that network was unencrypted. It
+  now says: "The link is encrypted, but the peers your node connects to can
+  see its address." This matches the node's own status line. This build
+  pairs with the core that encrypts the link; an earlier node does not.
+
 - **The release's live tests keep their nodes' data where the daemon
   accepts it.** The daemon refuses a data directory under one another
   account can write, `/tmp` included, so these tests would have failed at
