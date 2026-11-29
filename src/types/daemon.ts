@@ -11,7 +11,7 @@ export interface ChainHealth {
   /** A 128-bit value, as a decimal string. */
   difficulty: string;
   tx_count: number;
-  /** `null` while the node's pool is retired. */
+  /** `null` when the node withholds the pool part. */
   txpool_count: number | null;
   synchronized: boolean;
   /** Coins emitted so far. */
