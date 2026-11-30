@@ -8,13 +8,12 @@
   gates and their selftests on every pull request: the copies against
   shekyl-core dev's manifest, the scope gate, and the vacated-number gate.
   `core-drift.yml` repeats the estate compare daily once this reaches
-  `main`. The GUI's own rules move to 201-299:
-  `225-rust-architecture`, `227-composition-decomposition`,
-  `228-command-surface`, a new `206-branching-gui` for the `merge-ready`
-  label, and `251-node-and-npm` and `252-typescript-and-react`, which state
-  what the front end's gates already enforce. The retired, core-only and
-  stale copies are deleted. Clippy now runs
-  with `--all-targets`, as estate rule 45 says CI does.
+  `main`. The GUI's own rules move to 201-299: `225-rust-architecture`,
+  `227-composition-decomposition`, `228-command-surface`, a new
+  `206-branching-gui` for the `merge-ready` label, and `251-node-and-npm`
+  and `252-typescript-and-react`, which state what the front end's gates
+  already enforce. The retired, core-only and stale copies are deleted.
+  Clippy now runs with `--all-targets`, as estate rule 45 says CI does.
 
 - **A send with Tor off says the link is encrypted, and what it still
   shows.** From shekyl-core alpha.13 every clearnet link between nodes is

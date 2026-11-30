@@ -75,7 +75,7 @@ the details live in `shekyl-dev`.
 
 ```bash
 python3 scripts/ci/check_rule_scope.py --repo gui
-python3 scripts/ci/check_vacated_rule_numbers.py
+python3 scripts/ci/check_vacated_rule_numbers.py --repo gui
 npm ci
 npm run lint && npm run typecheck && npm run build && npm test
 scripts/ci/check_file_size_ratchet.sh

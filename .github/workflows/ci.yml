@@ -66,10 +66,10 @@ jobs:
         run: python3 scripts/ci/check_rule_scope.py --repo gui
 
       - name: Rules — vacated-number gate self-test
-        run: python3 scripts/ci/check_vacated_rule_numbers.py --selftest
+        run: python3 scripts/ci/check_vacated_rule_numbers.py --repo gui --selftest
 
       - name: Rules — no vacated rule number cited or reused
-        run: python3 scripts/ci/check_vacated_rule_numbers.py
+        run: python3 scripts/ci/check_vacated_rule_numbers.py --repo gui
 
   lint-and-test:
     name: Lint & Test
