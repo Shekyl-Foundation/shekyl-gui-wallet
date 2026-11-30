@@ -15,27 +15,54 @@ with `shekyl-scanner`. `CONTRIBUTING.md` is the architecture and setup reference
 
 This file is orientation only. **`.cursor/rules/*.mdc` is how this repository is
 developed**; where this file and a rule disagree, the rule wins, and
-`00-mission` wins between rules. Several rules are copies of `shekyl-core`'s. A
-copy that says so names its canonical file, and the canonical one wins.
+`00-mission` wins between rules.
+
+Two series live there (ruled 2026-11-19):
+
+- **Estate rules, 00-99,** are `shekyl-core`'s, copied here verbatim. Never
+  edit a copy: a change is a `shekyl-core` pull request that merges first,
+  and then the file is copied again. `scripts/ci/check_estate_manifest.py`
+  holds the copies to `shekyl-core` dev's `.cursor/rules/ESTATE_MANIFEST`.
+  `ci.yml`'s rule-gates job runs that compare, the scope gate and the
+  vacated-number gate on every pull request, before the wallet build.
+  `core-drift.yml` repeats the estate compare daily.
+- **The GUI's own rules, 201-299.** A GUI companion to an estate rule keeps
+  its last two digits (`206-branching-gui` beside `06-branching`).
+
+A number that was renumbered or retired is listed in
+`.cursor/rules/vacated-numbers.tsv`, is never reused, and is never cited
+(`scripts/ci/check_vacated_rule_numbers.py`). A rule of `shekyl-core`'s own
+series (1xx) is cited as `shekyl-core`'s, with its number there.
 
 Rules that apply to everything:
 
 - [`00-mission`](.cursor/rules/00-mission.mdc) — the priority hierarchy
-- [`06-branching`](.cursor/rules/06-branching.mdc) — `main` stable, `dev`
-  integration; work branches off `dev`; release flow in `CONTRIBUTING.md`
+- [`06-branching`](.cursor/rules/06-branching.mdc) and
+  [`206-branching-gui`](.cursor/rules/206-branching-gui.mdc) — `main` stable,
+  `dev` integration; work branches off `dev`; a pull request merges on its
+  owner's `merge-ready` label; release flow in `CONTRIBUTING.md`
+- [`08-worktree-hygiene`](.cursor/rules/08-worktree-hygiene.mdc) — the tested
+  tree is the shipped tree
+- [`37-internal-information-boundary`](.cursor/rules/37-internal-information-boundary.mdc)
+  — this repository is public: write the role, never the host
 - [`38-shared-estate-coordination`](.cursor/rules/38-shared-estate-coordination.mdc)
   — **before using any Foundation host, read and claim in the private
   `shekyl-dev` repository's `infrastructure/USAGE.md`**; a long-running test on
   a host is a `quiet` claim nobody else disturbs
+- [`83-input-grammar`](.cursor/rules/83-input-grammar.mdc) — the input grammar
 - [`90-commits`](.cursor/rules/90-commits.mdc) — commit and PR discipline
 
-Wallet-specific: [`27-composition-decomposition`](.cursor/rules/27-composition-decomposition.mdc),
-[`28-command-surface`](.cursor/rules/28-command-surface.mdc),
+Wallet-specific: [`225-rust-architecture`](.cursor/rules/225-rust-architecture.mdc),
+[`227-composition-decomposition`](.cursor/rules/227-composition-decomposition.mdc),
+[`228-command-surface`](.cursor/rules/228-command-surface.mdc),
+[`251-node-and-npm`](.cursor/rules/251-node-and-npm.mdc),
+[`252-typescript-and-react`](.cursor/rules/252-typescript-and-react.mdc),
 [`80-usability`](.cursor/rules/80-usability.mdc),
 [`81-no-protocol-knowledge`](.cursor/rules/81-no-protocol-knowledge.mdc),
 [`82-failure-mode-ux`](.cursor/rules/82-failure-mode-ux.mdc). Security:
 [`30-cryptography`](.cursor/rules/30-cryptography.mdc),
-[`35-secure-memory`](.cursor/rules/35-secure-memory.mdc), and
+[`35-secure-memory`](.cursor/rules/35-secure-memory.mdc),
+[`36-secret-locality`](.cursor/rules/36-secret-locality.mdc), and
 `docs/GUI_SECURITY.md` — every Tauri command validates user input through
 `src-tauri/src/validate.rs`.
 
@@ -47,13 +74,15 @@ the details live in `shekyl-dev`.
 ## Build and test (what CI runs, `.github/workflows/ci.yml`)
 
 ```bash
+python3 scripts/ci/check_rule_scope.py --repo gui
+python3 scripts/ci/check_vacated_rule_numbers.py --repo gui
 npm ci
 npm run lint && npm run typecheck && npm run build && npm test
 scripts/ci/check_file_size_ratchet.sh
 scripts/ci/check_command_surface.sh
 cd src-tauri
 cargo fmt --check
-cargo clippy -- -D warnings
+cargo clippy --all-targets -- -D warnings
 cargo test
 ```
 

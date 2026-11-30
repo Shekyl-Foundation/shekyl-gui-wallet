@@ -152,7 +152,7 @@ cargo test              # 10 tests
 npm run lint                              # ESLint
 npm run typecheck                         # TypeScript
 cd src-tauri && cargo fmt --check         # Rustfmt
-cd src-tauri && cargo clippy -- -D warnings  # Clippy
+cd src-tauri && cargo clippy --all-targets -- -D warnings  # Clippy
 ```
 
 ## CI/CD

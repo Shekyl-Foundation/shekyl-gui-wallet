@@ -1,7 +1,8 @@
 ---
-description: Branch policy for shekyl-core and shekyl-gui-wallet
-globs: ["**/*"]
+description: Branch policy for the Shekyl repositories (shekyl-core, shekyl-gui-wallet, shekyl-prism)
 alwaysApply: true
+scope: estate
+repos: [core, gui, prism]
 ---
 
 # Branch Policy
@@ -15,7 +16,9 @@ one of these rules, stop and ask the human first.
 1. **Never commit directly to `main`.** Ever. `main` only advances via a
    merge commit from `dev` (GitHub "Create a merge commit" / `git merge
    --no-ff dev`), with a signed annotated tag placed on the resulting
-   merge commit. Even a one-line typo fix goes through `dev`.
+   merge commit. Even a one-line typo fix goes through `dev`. Tag
+   signing policy, maintainer keys, and verification instructions live
+   in [`docs/SIGNING.md`](https://github.com/Shekyl-Foundation/shekyl-core/blob/dev/docs/SIGNING.md).
 
    **Forbidden `dev → main` operations:** fast-forward merges
    (`--ff-only`), rebase-and-merge, squash-and-merge, and force-push.
@@ -31,12 +34,14 @@ one of these rules, stop and ask the human first.
    and 141-commit dev drift before being merged, and the merge itself
    became a multi-day project. Do not recreate this pattern.
 
-3. **Never merge `dev` into a feature branch to "keep it current".**
+3. **Never continuously merge `dev` into a feature branch to "keep it current".**
    This is the failure pattern that produces orphaned branches. If a
    feature branch is falling behind dev, the answer is to land it on dev
    sooner, not to repeatedly merge dev into it. If the branch isn't ready
    to land, the work is too large and must be broken into smaller pieces
    that can each land on dev behind a feature flag or in disabled state.
+   This does NOT mean that merging cannot be done to fix a problem or just prior 
+   to opening a PR to ensure you are on the current dev branch.
 
 4. **Never push to `dev` without the user's explicit instruction for that
    specific push.** "Run the tests and push" is not a standing instruction.
@@ -52,49 +57,36 @@ one of these rules, stop and ask the human first.
    on short-lived branches owned by a single contributor, and only when
    that contributor has explicitly asked for it.
 
-7. **A pull request merges on its owner's `merge-ready` label, which
-   GitHub holds to the head** (ruled 2026-11-19, the same check as
-   shekyl-core's; a core and GUI pair merges together). Required checks
-   going green is not the end of a pull request: other workflows and the
-   lane's fleet runs on the same head can still be going. The owning lane
-   applies `merge-ready` when every check on the current head has
-   concluded, not only the required ones, its fleet and local runs for
-   that head are done, and its review threads are resolved; the handoff
-   to the merger is "labelled merge-ready at <sha>". The required status
-   `merge-ready` (`merge-ready.yml`, which runs shekyl-core's
-   `scripts/ci/merge_ready.py` from its `dev`: one judge for both
-   repositories) is pending until then. The label going on is refused,
-   and taken off with a comment naming each reason, while a check runs or
-   is red, a review thread is open, or the pull request is a draft; a
-   push takes it off. Cursor Bugbot is not judged, by its app: its check
-   run can stay queued forever. The label is a signal to the merger and
-   runs no test (ruled 2026-11-23). A pull request is a draft while it is
-   worked on, comes out of draft for review, and takes the label when
-   review and validation are complete.
-
 ## Default workflow for any code change
 
 1. Confirm you are on `dev` (or a short-lived branch off `dev`).
    If on `main`, stop and ask which branch to use.
 2. Make the change.
 3. Run formatters, linters, and tests as defined in the repo's other
-   cursor rules (e.g. `rust-fmt-check.mdc`).
-4. Commit with a message following `commits.mdc`.
+   cursor rules (e.g. `45-rust-lint-checks.mdc`).
+4. Commit with a message following `90-commits.mdc`.
 5. **Do not push.** Surface the commit to the user and wait for
    instruction.
 
 ## When a short-lived branch is appropriate
 
 A branch off `dev` is appropriate when:
+
 - The change touches >~5 files or >~200 lines and would benefit from
   PR review before landing on `dev`.
 - The change is experimental and may be discarded.
 - The change must be coordinated with other contributors before merging.
 
-In all cases the branch should be named `<author>/<short-description>`
-or `chore/<description>` / `fix/<description>` / `feat/<description>`,
+In all cases the branch should be named `chore/<description>` / `fix/<description>` / `feat/<description>`,
 and should land on `dev` within 5 working days. If it can't, the change
 is too large; break it down.
+
+## shekyl-core's part
+
+shekyl-core adds two things only it has: the one named exception to the
+splitting guidance above, for a PR that crosses a consensus-rule boundary,
+and how its CI tests the merges into `dev`. Both are core rule
+[`106-branching-core`](https://github.com/Shekyl-Foundation/shekyl-core/blob/dev/.cursor/rules/106-branching-core.mdc).
 
 ## When to ask the user instead of proceeding
 
@@ -121,9 +113,14 @@ is too large; break it down.
    acceptable merge strategy for `dev → main`. Rebase-and-merge and
    squash-and-merge are disabled or must not be used.
 4. A **signed annotated tag** is placed on the resulting merge commit
-   on `main`: `git tag -a -s vX.Y.Z -m "Shekyl vX.Y.Z"`. The tag
-   signature is the cryptographic release marker; the merge commit is
-   the branch-topology release marker. Both are required.
+   on `main`. The tag signature is the cryptographic release marker;
+   the merge commit is the branch-topology release marker. Both are
+   required. The preferred signer from `v3.1.0-alpha.5` onward is the
+   Shekyl Foundation institutional signing key; maintainer keys remain
+   a documented additive fallback. Full key material, the command
+   sequence (`git tag -u <key> -a -s …`), the hardware-token ceremony,
+   and the downstream `git verify-tag` procedure are all in
+   [`docs/SIGNING.md`](https://github.com/Shekyl-Foundation/shekyl-core/blob/dev/docs/SIGNING.md).
 5. The tag is pushed: `git push origin vX.Y.Z`. The release artifact is
    built from `main` at the tag, reproducibly (Guix).
 6. `dev` is not rebased onto `main` after release. Because the merge is

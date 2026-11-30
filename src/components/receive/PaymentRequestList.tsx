@@ -34,7 +34,7 @@ const REFRESH_MS = 15_000;
 /**
  * One discriminant. A failed first read is `fault`, never a `loading`
  * line left on screen, and a failed refresh replaces the rows rather
- * than leaving them beside an error (rule 27).
+ * than leaving them beside an error (rule 227).
  */
 type RequestsLoad =
   | { kind: "loading" }

@@ -1,0 +1,35 @@
+---
+description: "shekyl-gui-wallet's part of the branch policy (06): a pull request merges on its owner's merge-ready label, judged by shekyl-core's judge."
+alwaysApply: true
+scope: gui
+---
+
+# Branch policy: shekyl-gui-wallet's part
+
+Estate rule [`06-branching`](06-branching.mdc) holds in every Shekyl repository.
+This rule holds the part of it that only shekyl-gui-wallet has: how a pull
+request here is judged ready to merge.
+
+## A pull request merges on its owner's `merge-ready` label
+
+GitHub holds the label to the head (ruled 2026-11-19, the same check as
+shekyl-core's; a core and GUI pair merges together). Required checks going
+green is not the end of a pull request: other workflows and the lane's fleet
+runs on the same head can still be going.
+
+- The owning lane applies `merge-ready` when every check on the current head
+  has concluded, not only the required ones, its fleet and local runs for
+  that head are done, and its review threads are resolved. The handoff to the
+  merger is "labelled merge-ready at <sha>".
+- The required status `merge-ready` is pending until then. It is posted by
+  `.github/workflows/merge-ready.yml`, which runs shekyl-core's
+  `scripts/ci/merge_ready.py` from its `dev`: one judge for both repositories.
+- The label going on is refused, and taken off with a comment naming each
+  reason, while a check runs or is red, a review thread is open, or the pull
+  request is a draft. A push takes it off.
+- Cursor Bugbot's check run is never judged, queued, running or red (ruled
+  2026-11-22: informational only). A review thread it opens is judged like
+  any other.
+- The label is a signal to the merger and runs no test (ruled 2026-11-23).
+  A pull request is a draft while it is worked on, comes out of draft for
+  review, and takes the label when review and validation are complete.

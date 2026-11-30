@@ -11,7 +11,7 @@
 //! same question asked three ways, and every one of them reads
 //! `AppState::node_address`. Splitting by feature is what the ratchet asks
 //! for instead of a raised ceiling
-//! (`.cursor/rules/27-composition-decomposition.mdc`).
+//! (`.cursor/rules/227-composition-decomposition.mdc`).
 
 use serde::Serialize;
 use tauri::State;

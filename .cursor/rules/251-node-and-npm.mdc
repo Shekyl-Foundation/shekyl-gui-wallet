@@ -1,0 +1,35 @@
+---
+description: The front end's Node version and npm dependencies, as the repository enforces them. Read before changing package.json, package-lock.json, .nvmrc or .npmrc.
+globs:
+  - package.json
+  - package-lock.json
+  - .nvmrc
+  - .npmrc
+scope: gui
+---
+
+# Node and npm
+
+This rule states what the repository already enforces for the front end's
+toolchain and dependencies. Each line names what holds it. A change to one
+of these is a change to that gate or file, made in the same pull request.
+
+## The Node version
+
+- **CI runs the Node in `.nvmrc`.** `actions/setup-node` reads it
+  (`node-version-file: .nvmrc`) in `ci.yml`, `audit.yml` and `release.yml`.
+- **npm refuses a Node outside `engines`.** `package.json`'s `engines.node`
+  states the supported range, and `.npmrc` sets `engine-strict=true`, so
+  `npm ci` stops on any other Node. Its comment gives the reason: on an
+  unsupported Node every vitest worker crashed inside undici.
+- **`.nvmrc` is a version inside that range,** or CI's own install refuses.
+
+## Dependencies
+
+- **`package-lock.json` is the install.** Every workflow that installs the
+  front end runs `npm ci` (`ci.yml`, `audit.yml`, `release.yml`), which
+  installs exactly the lock and fails when `package.json` and the lock
+  disagree. A dependency change commits both files.
+- **A high or critical advisory fails the audit.** `audit.yml` runs
+  `npm audit --audit-level=high` on pushes and pull requests to `main` and
+  `dev`, and weekly.
