@@ -433,7 +433,7 @@ jobs:
       # build and the dry run alike. The installed tree above must carry this
       # exact exe. The gate, its allowlists and the source its line tables
       # name are the core checkout this build compiled against. It reads the
-      # PDB with LLVM's native reader (llvm-addr2line), validated at LLVM 22
+      # PDB with LLVM's native reader (llvm-symbolizer), validated at LLVM 22
       # on PR C's MSVC binaries; an older LLVM is refused rather than trusted,
       # since a reader that drops inline frames would hide branches.
       - name: Constant-time branch gate on the wallet exe (Windows)
@@ -454,10 +454,10 @@ jobs:
           vswhere="/c/Program Files (x86)/Microsoft Visual Studio/Installer/vswhere.exe"
           vs="$("$vswhere" -latest -products '*' -find 'VC/Tools/Llvm/x64/bin' 2>/dev/null | head -n 1 | tr -d '\r' || true)"
           for d in "${vs:+$(cygpath -u "$vs")}" "/c/Program Files/LLVM/bin"; do
-            if [ -n "$d" ] && [ -x "$d/llvm-addr2line.exe" ] && [ -x "$d/llvm-objdump.exe" ]; then llvm="$d"; break; fi
+            if [ -n "$d" ] && [ -x "$d/llvm-symbolizer.exe" ] && [ -x "$d/llvm-objdump.exe" ]; then llvm="$d"; break; fi
           done
-          [ -n "$llvm" ] || { echo "::error::no LLVM with llvm-addr2line and llvm-objdump on the runner"; exit 1; }
-          major="$("$llvm/llvm-addr2line.exe" --version | sed -n 's/.*LLVM version \([0-9]*\).*/\1/p' | head -n 1)"
+          [ -n "$llvm" ] || { echo "::error::no LLVM with llvm-symbolizer and llvm-objdump on the runner"; exit 1; }
+          major="$("$llvm/llvm-symbolizer.exe" --version | sed -n 's/.*LLVM version \([0-9]*\).*/\1/p' | head -n 1)"
           echo "LLVM $major at $llvm"
           [ -n "$major" ] && [ "$major" -ge 22 ] || { echo "::error::LLVM $major: the gate's PDB reader is validated from LLVM 22"; exit 1; }
           export PATH="$llvm:$PATH"
