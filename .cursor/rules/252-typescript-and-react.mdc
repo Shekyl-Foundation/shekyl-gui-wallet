@@ -27,9 +27,22 @@ fails the pull request.
 ## The linter
 
 `eslint.config.js` applies the recommended sets of `@eslint/js`,
-`typescript-eslint`, `eslint-plugin-react-hooks` and
-`eslint-plugin-react-refresh` (its Vite set) to every `.ts` and `.tsx` file
-outside `dist` and `src-tauri`. `ci.yml` runs `npm run lint`.
+`eslint-plugin-react-hooks` and `eslint-plugin-react-refresh` (its Vite
+set), and `typescript-eslint`'s type-checked set (`recommendedTypeChecked`,
+read through the project service), to every `.ts` and `.tsx` file outside
+`dist` and `src-tauri`. `ci.yml` runs `npm run lint`.
+
+The type-checked set and two more of its rules are on (ruled 2026-11-30):
+
+- `@typescript-eslint/switch-exhaustiveness-check`: a `switch` over a union
+  names every member, or the lint fails, whatever the function returns.
+- `@typescript-eslint/no-floating-promises`, with `no-misused-promises`
+  from the set: a promise is awaited, returned, or marked `void` where its
+  failure is already handled. A handler given to `onClick` or `onSubmit`
+  catches its own failure and says it.
+- In tests, a command fails as `invoke` delivers it, with the command's own
+  value (a string or an object, never an `Error`): `rejected(...)` in
+  `src/test/tauri.ts`.
 
 Every rule of the hooks set is on (ruled 2026-11-30), these two among them:
 

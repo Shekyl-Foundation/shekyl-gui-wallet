@@ -6,7 +6,7 @@ import { DaemonProvider } from "../../context/DaemonContext";
 import { WalletContext } from "../../context/walletState";
 import type { WalletContextValue } from "../../context/walletState";
 import Staking from "../Staking";
-import { answering, rejected } from "../../test/tauri";
+import { answering, rejected, settle } from "../../test/tauri";
 
 /** The read of an open wallet that is not staking and has no staking work. */
 function notStakingView(overrides: Record<string, unknown> = {}) {
@@ -204,7 +204,7 @@ describe("Staking across a wallet closing and reopening", () => {
 
     view.rerender(tree("select_wallet"));
     // The read made while open answers now, after the close: an active staker.
-    await act(async () => {
+    await settle(() => {
       for (const answer of reads) {
         answer({ staking_enabled: true, has_stake_engine: true, bonded_slot_count: 1, has_pscan: true });
       }

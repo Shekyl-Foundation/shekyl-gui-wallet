@@ -2,6 +2,17 @@
 
 ## [Unreleased]
 
+- **ESLint reads types.** `eslint.config.js` uses typescript-eslint's
+  type-checked set, and turns on `switch-exhaustiveness-check` and
+  `no-floating-promises`. A `switch` that misses a member of its union now
+  fails the lint. The 150 places the set flagged are fixed. Every handler
+  given to a button or a form catches its own failure. Two did not: the
+  Tor settings' file dialog now says a failure, and the multisig
+  fingerprint and response copies no longer say "copied" when the
+  clipboard refused. Tests fail a command with the value `invoke` really
+  delivers, a string or an object, through `src/test/tauri.ts`. Rule 252
+  states the set.
+
 - **The two React hooks rules that were off are on.** ESLint now runs
   `react-hooks/set-state-in-effect` and `react-hooks/purity`, and the
   fourteen places they flagged are fixed. Reads set state when they answer,

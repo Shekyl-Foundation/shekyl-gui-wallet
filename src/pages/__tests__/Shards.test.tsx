@@ -207,7 +207,7 @@ describe("Shards", () => {
       if (cmd === "get_shard_view") {
         views += 1;
         if (views === 1) {
-          return Promise.reject({ code: "SHARD_UNAVAILABLE", message: "no holder served it" });
+          return rejected({ code: "SHARD_UNAVAILABLE", message: "no holder served it" });
         }
         return new Promise<never>(() => {});
       }
