@@ -6,7 +6,7 @@
 //! Engine errors as operator text.
 //!
 //! A projection, and projections live outside the session shell
-//! (`.cursor/rules/27-composition-decomposition.mdc`) — `engine_session`
+//! (`.cursor/rules/227-composition-decomposition.mdc`) — `engine_session`
 //! runs the choreography; this says what went wrong in words the person at
 //! the wallet can act on. Every arm names a remedy or says plainly that
 //! nothing was written, because an error a user cannot act on is a failure

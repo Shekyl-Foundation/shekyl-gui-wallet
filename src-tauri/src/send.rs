@@ -26,7 +26,7 @@
 // STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF
 // THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
-//! The send flow — a feature module (rule 27), and the GUI's adoption of the
+//! The send flow — a feature module (rule 227), and the GUI's adoption of the
 //! wallet contract's own three-step shape and names:
 //!
 //! `get_default_fee_priority` → `build_pending_tx` → `submit_pending_tx`

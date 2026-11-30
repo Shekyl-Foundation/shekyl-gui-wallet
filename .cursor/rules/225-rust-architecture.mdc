@@ -2,6 +2,7 @@
 description: How Rust is structured in the Shekyl desktop wallet. Tauri crate layout, Engine session shell, projection modules, dependency rules.
 globs:
   - src-tauri/**
+scope: gui
 ---
 
 # Rust architecture (GUI wallet)
@@ -11,7 +12,7 @@ It embeds `shekyl-engine-core` (and related path crates from shekyl-core)
 directly — there is no Wallet2 / `shekyl-ffi` path.
 
 Composition and file-size rules that apply to every module are in
-`27-composition-decomposition.mdc`. This file is the **where things go**
+`227-composition-decomposition.mdc`. This file is the **where things go**
 map for Rust specifically.
 
 ## Layout
@@ -59,7 +60,7 @@ src-tauri/src/
   large `From` tables, no feature unit-test suites inline. Delegate to
   projection modules.
 - **One serializable DTO per wire surface.** Session and command share it;
-  do not add an identity copy in `commands.rs` (see rule 27).
+  do not add an identity copy in `commands.rs` (see rule 227).
 - **Path dependencies** on shekyl-core crates are the normal integration
   surface. Prefer the same core APIs wallet-rpc uses so embedder behavior
   stays aligned.

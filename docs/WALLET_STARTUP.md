@@ -63,7 +63,7 @@ the `shekyl-ffi` / `shekyl-engine-rpc` deps and the C++ static linkage went
 with it, and `shekyl-engine-rpc` itself has since been deleted from
 `shekyl-core`. Nothing in this process links C++ wallet code. Features that
 were only ever backed by the old path are absent from the default build
-rather than registered refusals (rule 28, stub leg): import-from-keys and
+rather than registered refusals (rule 228, stub leg): import-from-keys and
 scanner freeze/thaw are deleted; PQC multisig compiles only under
 `--features multisig`.
 

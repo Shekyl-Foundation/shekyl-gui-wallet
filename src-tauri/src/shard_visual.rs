@@ -205,7 +205,7 @@ fn parse_hash_override(raw: Option<&str>) -> Result<Option<[u8; 32]>, String> {
 
 /// LOAD-BEARING, NOT AN OPTIMIZATION — do not remove this cache.
 ///
-/// Measured on the rule-76 floor device (Raspberry Pi 4, shekyl-core
+/// Measured on the floor device of shekyl-core's rule 176 (Raspberry Pi 4, shekyl-core
 /// `docs/benchmarks/shard_visual_budget_matrix_pi4_20260906T090000Z.txt`), a
 /// single candidate.v1 render costs a median of **69–164 ms at 128px** and
 /// **155–385 ms at 256px**. The 2026-09-06 amendment to *Performance targets*
