@@ -2,6 +2,11 @@
 
 ## [Unreleased]
 
+- **The front end installs on Node 24 only.** `package.json`'s `engines` is
+  `^24.15.0`, the major line `.nvmrc` pins and CI tests. It admitted Node 22
+  and 26 too, which no CI run installs on. `.npmrc`'s `engine-strict=true`
+  refuses any other Node at `npm install` and `npm ci`. Rule 251 states it.
+
 - **The rules are shekyl-core's estate set plus the GUI's own series, and CI
   holds both.** The estate rules (00-99) and their three gates are copied
   verbatim from shekyl-core. One light job in `ci.yml` runs all three
