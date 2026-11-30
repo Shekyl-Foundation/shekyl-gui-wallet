@@ -369,6 +369,15 @@ jobs:
 
       # ── macOS / Windows: build, check, then upload what was checked ──
 
+      # The Windows wallet is the shipped Windows prover, and the constant-time
+      # branch gate below reads it (shekyl-core CRYPTO_AUDIT.md §2.2; Rick,
+      # 2026-11-30). Line tables go into its PDB, which is not shipped, so the
+      # exe the gate reads is the exe the installer carries: no twin.
+      - name: Line tables for the branch gate (Windows)
+        if: startsWith(matrix.platform, 'windows')
+        shell: bash
+        run: echo "CARGO_PROFILE_RELEASE_DEBUG=line-tables-only" >> "$GITHUB_ENV"
+
       # With no releaseId, tagName or releaseName, tauri-action only builds.
       # A tag build uploads after the checks below, so an installer whose
       # Tor the checks refuse is never published.
@@ -418,6 +427,47 @@ jobs:
           python scripts/release/core_archive.py check-installed `
             --shekyld "$dir\shekyld.exe" --tor-file "$dir\tor\tor.exe"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      # shekyl-core's shipped-binary branch gate (CA-2, CRYPTO_AUDIT.md §2.2)
+      # on the wallet exe, in this job, before anything is uploaded: a tag
+      # build and the dry run alike. The installed tree above must carry this
+      # exact exe. The gate, its allowlists and the source its line tables
+      # name are the core checkout this build compiled against. It reads the
+      # PDB with LLVM's native reader (llvm-addr2line), validated at LLVM 22
+      # on PR C's MSVC binaries; an older LLVM is refused rather than trusted,
+      # since a reader that drops inline frames would hide branches.
+      - name: Constant-time branch gate on the wallet exe (Windows)
+        if: startsWith(matrix.platform, 'windows')
+        shell: bash
+        run: |
+          set -euo pipefail
+          exe="$GITHUB_WORKSPACE/src-tauri/target/release/shekyl-wallet.exe"
+          [ -f "$exe" ] || { echo "::error::$exe is missing"; exit 1; }
+          installed="$(cygpath -u "$RUNNER_TEMP")/shekyl-wallet-installed"
+          want="$(sha256sum "$exe" | cut -d' ' -f1)"
+          found=0
+          for f in "$installed"/*.exe; do
+            [ -f "$f" ] && [ "$(sha256sum "$f" | cut -d' ' -f1)" = "$want" ] && found=1
+          done
+          [ "$found" = 1 ] || { echo "::error::the installer does not carry the exe the gate reads"; exit 1; }
+          llvm=""
+          vswhere="/c/Program Files (x86)/Microsoft Visual Studio/Installer/vswhere.exe"
+          vs="$("$vswhere" -latest -products '*' -find 'VC/Tools/Llvm/x64/bin' 2>/dev/null | head -n 1 | tr -d '\r' || true)"
+          for d in "${vs:+$(cygpath -u "$vs")}" "/c/Program Files/LLVM/bin"; do
+            if [ -n "$d" ] && [ -x "$d/llvm-addr2line.exe" ] && [ -x "$d/llvm-objdump.exe" ]; then llvm="$d"; break; fi
+          done
+          [ -n "$llvm" ] || { echo "::error::no LLVM with llvm-addr2line and llvm-objdump on the runner"; exit 1; }
+          major="$("$llvm/llvm-addr2line.exe" --version | sed -n 's/.*LLVM version \([0-9]*\).*/\1/p' | head -n 1)"
+          echo "LLVM $major at $llvm"
+          [ -n "$major" ] && [ "$major" -ge 22 ] || { echo "::error::LLVM $major: the gate's PDB reader is validated from LLVM 22"; exit 1; }
+          export PATH="$llvm:$PATH"
+          cd ../shekyl-core
+          python scripts/ci/ct_branch_gate.py "$exe" x86_64-msvc \
+            --subject helioselene-field --subject fips203 --subject fips204-helpers \
+            --subject divisors --subject ff-batch \
+            --report-only prover --report-only fips204 \
+            --allow scripts/ci/ct-branch-gate/allowlist.tsv \
+            --allow scripts/ci/ct-branch-gate/allowlist-divisors.tsv
 
       # The checked bundles, under the names the release has always carried:
       # GitHub turns the spaces in Tauri's file names into dots. The .app goes
