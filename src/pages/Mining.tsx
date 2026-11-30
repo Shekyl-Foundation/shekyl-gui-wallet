@@ -60,7 +60,7 @@ export default function Mining() {
   );
 
   useEffect(() => {
-    fetchStatus();
+    void fetchStatus();
     const id = setInterval(fetchStatus, 5_000);
     return () => clearInterval(id);
   }, [fetchStatus]);
@@ -282,7 +282,7 @@ export default function Mining() {
 
         {status?.active ? (
           <button
-            onClick={handleStop}
+            onClick={() => void handleStop()}
             disabled={loading}
             className="btn btn-danger flex w-full items-center justify-center gap-2"
           >
@@ -291,7 +291,7 @@ export default function Mining() {
           </button>
         ) : (
           <button
-            onClick={handleStart}
+            onClick={() => void handleStart()}
             disabled={loading}
             className="btn btn-primary flex w-full items-center justify-center gap-2"
           >

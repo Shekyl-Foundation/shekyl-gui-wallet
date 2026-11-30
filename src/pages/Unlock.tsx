@@ -24,7 +24,7 @@ function actionButton(
     case "new_wallet":
       return (
         <button
-          onClick={() => navigate("/create")}
+          onClick={() => void navigate("/create")}
           className="btn btn-primary w-full"
         >
           Create a new wallet
@@ -33,7 +33,7 @@ function actionButton(
     case "restore":
       return (
         <button
-          onClick={() => navigate("/import")}
+          onClick={() => void navigate("/import")}
           className="btn btn-primary w-full"
         >
           Restore from your recovery phrase
@@ -91,7 +91,7 @@ export default function Unlock() {
   const handleKeyDown = useCallback(
     (e: React.KeyboardEvent) => {
       if (e.key === "Enter" && !loading) {
-        handleUnlock();
+        void handleUnlock();
       }
     },
     [handleUnlock, loading],
@@ -197,7 +197,7 @@ export default function Unlock() {
           </div>
 
           <button
-            onClick={handleUnlock}
+            onClick={() => void handleUnlock()}
             disabled={loading || selected === undefined || password.length === 0}
             className="btn btn-primary w-full"
           >

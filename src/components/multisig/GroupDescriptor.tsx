@@ -88,7 +88,7 @@ export default function GroupDescriptor({ groupId }: Props) {
 
       <div className="flex gap-3">
         <button
-          onClick={handleExport}
+          onClick={() => void handleExport()}
           disabled={exporting || !groupId}
           className="btn btn-secondary flex-1"
           title={!groupId ? "Create a group first" : undefined}
@@ -97,7 +97,7 @@ export default function GroupDescriptor({ groupId }: Props) {
           {exporting ? "Exporting..." : "Export Descriptor"}
         </button>
         <button
-          onClick={handleImport}
+          onClick={() => void handleImport()}
           disabled={importing}
           className="btn btn-secondary flex-1"
         >

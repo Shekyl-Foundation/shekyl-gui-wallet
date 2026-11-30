@@ -368,7 +368,7 @@ describe("Transactions", () => {
     });
 
     vi.mocked(invoke)
-      .mockImplementationOnce(() => slow as Promise<unknown>)
+      .mockImplementationOnce(() => slow)
       .mockResolvedValueOnce(transfers([sampleTx({ state: "CONFIRMED", block_height: 9 })]));
 
     render(<Transactions />);

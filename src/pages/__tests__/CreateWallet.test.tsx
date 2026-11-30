@@ -3,6 +3,7 @@ import { MemoryRouter } from "react-router";
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { invoke } from "@tauri-apps/api/core";
 import CreateWallet from "../CreateWallet";
+import { settle } from "../../test/tauri";
 
 const SEED = Array.from({ length: 24 }, (_, i) => `word${i + 1}`).join(" ");
 /** The delay the command reports. Production owns the real constant. */
@@ -83,7 +84,7 @@ describe("CreateWallet seed clipboard mitigation", () => {
   it("asks Rust to clear when the page is left after copying", async () => {
     const view = await reachSeedStep();
     await clickCopy();
-    await act(async () => {
+    await settle(() => {
       view.unmount();
     });
     expect(clearCalls()).toBe(1);
@@ -91,7 +92,7 @@ describe("CreateWallet seed clipboard mitigation", () => {
 
   it("asks Rust to clear when the page is left without copying", async () => {
     const view = await reachSeedStep();
-    await act(async () => {
+    await settle(() => {
       view.unmount();
     });
     expect(clearCalls()).toBe(1);

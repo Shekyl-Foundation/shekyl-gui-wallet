@@ -7,6 +7,7 @@ import { TorContext } from "../../context/torState";
 import type { TorRead } from "../../types/tor";
 import type { BuiltPendingTx, FeeTierQuote, SendError, SubmitResult } from "../../types/send";
 import { VERDICT_NOT_SAVED } from "../../types/send";
+import { rejected } from "../../test/tauri";
 
 const QUOTE: FeeTierQuote = {
   economy: "100000000",
@@ -36,13 +37,10 @@ type Handler = (args?: Record<string, unknown>) => unknown;
 /** Route `invoke` by command name; unrouted commands reject loudly. */
 function route(handlers: Record<string, Handler>) {
   vi.mocked(invoke).mockImplementation((cmd, args) => {
-    const h = handlers[cmd as string];
+    const h = handlers[cmd];
     if (!h) return Promise.reject(new Error(`unrouted invoke ${String(cmd)}`));
-    try {
-      return Promise.resolve(h(args as Record<string, unknown>));
-    } catch (e) {
-      return Promise.reject(e);
-    }
+    // A handler fails a command by returning rejected(...), never by throwing.
+    return Promise.resolve(h(args as Record<string, unknown>));
   });
 }
 
@@ -158,7 +156,7 @@ describe("Send page", () => {
       build_pending_tx: () => BUILT,
       discard_pending_tx: () => {
         discards += 1;
-        if (discards === 1) throw DISCARD_FAILED;
+        if (discards === 1) return rejected(DISCARD_FAILED);
         return undefined;
       },
     });
@@ -201,7 +199,7 @@ describe("Send page", () => {
       discard_pending_tx: () => undefined,
       submit_pending_tx: () => {
         submits += 1;
-        if (submits === 1) throw MISMATCH;
+        if (submits === 1) return rejected(MISMATCH);
         return ACCEPTED;
       },
     });
@@ -224,10 +222,10 @@ describe("Send page", () => {
       get_default_fee_priority: () => QUOTE,
       build_pending_tx: () => BUILT,
       discard_pending_tx: () => {
-        throw DISCARD_FAILED;
+        return rejected(DISCARD_FAILED);
       },
       submit_pending_tx: () => {
-        throw MISMATCH;
+        return rejected(MISMATCH);
       },
     });
     const u = user();
@@ -253,7 +251,7 @@ describe("Send page", () => {
     route({
       get_default_fee_priority: () => QUOTE,
       build_pending_tx: () => {
-        throw { code: "INSUFFICIENT_FUNDS", message: "insufficient funds", reservation: "gone" };
+        return rejected({ code: "INSUFFICIENT_FUNDS", message: "insufficient funds", reservation: "gone" });
       },
     });
     const u = user();
@@ -372,7 +370,7 @@ describe("Send page", () => {
     route({
       get_default_fee_priority: () => QUOTE,
       parse_uri: () => {
-        throw "invalid payment URI: missing or empty address in payment URI";
+        return rejected("invalid payment URI: missing or empty address in payment URI");
       },
     });
     const u = user();
@@ -398,7 +396,7 @@ describe("Send page", () => {
       build_pending_tx: () => BUILT,
       submit_pending_tx: () => {
         submits += 1;
-        if (submits === 1) throw NOT_SAVED;
+        if (submits === 1) return rejected(NOT_SAVED);
         return ACCEPTED;
       },
       discard_pending_tx: () => ({}),
@@ -424,7 +422,7 @@ describe("Send page", () => {
       get_default_fee_priority: () => QUOTE,
       build_pending_tx: () => BUILT,
       submit_pending_tx: () => {
-        throw NOT_SAVED;
+        return rejected(NOT_SAVED);
       },
       discard_pending_tx: () => ({}),
     });
@@ -444,7 +442,7 @@ describe("Send page", () => {
       get_default_fee_priority: () => QUOTE,
       build_pending_tx: () => BUILT,
       submit_pending_tx: () => {
-        throw AMBIGUOUS;
+        return rejected(AMBIGUOUS);
       },
     });
     const u = user();

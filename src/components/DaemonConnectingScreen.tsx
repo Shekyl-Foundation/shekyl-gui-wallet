@@ -68,7 +68,7 @@ export default function DaemonConnectingScreen() {
 
         <div className="flex flex-col gap-2 sm:flex-row">
           <button
-            onClick={() => navigate("/settings")}
+            onClick={() => void navigate("/settings")}
             className="btn btn-secondary flex-1"
           >
             <Settings className="h-4 w-4" />

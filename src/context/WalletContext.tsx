@@ -102,7 +102,7 @@ export function WalletProvider({ children }: { children: ReactNode }) {
   }, [loadWallets]);
 
   useEffect(() => {
-    loadWallets();
+    void loadWallets();
     // Leaving numbers out the read in flight.
     return () => {
       folderRead.current += 1;

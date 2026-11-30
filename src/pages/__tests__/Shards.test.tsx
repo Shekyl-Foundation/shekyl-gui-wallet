@@ -6,6 +6,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { ShardPickerProvider } from "../../context/ShardPickerContext";
 import Shards from "../Shards";
 import type { ShardCoverageList, ShardCoverageRow } from "../../types/shards";
+import { answering, rejected } from "../../test/tauri";
 
 beforeEach(() => {
   vi.mocked(invoke).mockReset();
@@ -31,13 +32,13 @@ const SAMPLE_LIST: ShardCoverageList = {
 };
 
 function mockCoverage(list: ShardCoverageList) {
-  vi.mocked(invoke).mockImplementation(async (cmd: string) => {
+  vi.mocked(invoke).mockImplementation(answering((cmd: string) => {
     if (cmd === "list_shards") return list;
     if (cmd === "get_shard_view") {
       throw new Error("lazy PNG must not fetch on mount");
     }
     return null;
-  });
+  }));
 }
 
 function renderShards() {
@@ -120,13 +121,13 @@ describe("Shards", () => {
 
   it("keeps the list when one lazy render fails", async () => {
     const user = userEvent.setup();
-    vi.mocked(invoke).mockImplementation(async (cmd: string) => {
+    vi.mocked(invoke).mockImplementation(answering((cmd: string) => {
       if (cmd === "list_shards") return SAMPLE_LIST;
       if (cmd === "get_shard_view") {
         throw new Error("could not retrieve this archive");
       }
       return null;
-    });
+    }));
     renderShards();
     const card = await screen.findByRole("button", { name: /Archive #2/i });
     await user.click(card);
@@ -146,7 +147,7 @@ describe("Shards", () => {
 
   it("asks the wallet for the view by shard id and draws what comes back", async () => {
     const user = userEvent.setup();
-    vi.mocked(invoke).mockImplementation(async (cmd: string, args?: unknown) => {
+    vi.mocked(invoke).mockImplementation(answering((cmd: string, args?: unknown) => {
       if (cmd === "list_shards") return SAMPLE_LIST;
       if (cmd === "get_shard_view") {
         expect(args).toEqual({ shardId: 2, size: 160 });
@@ -168,7 +169,7 @@ describe("Shards", () => {
         };
       }
       return null;
-    });
+    }));
     renderShards();
     await user.click(await screen.findByRole("button", { name: /Archive #2/i }));
     await waitFor(() => {
@@ -182,13 +183,13 @@ describe("Shards", () => {
     ["SHARD_VIEW_NOT_OFFERED", "Not offered by this daemon"],
   ])("shows %s as its own state, never an empty frame", async (code, label) => {
     const user = userEvent.setup();
-    vi.mocked(invoke).mockImplementation(async (cmd: string) => {
+    vi.mocked(invoke).mockImplementation(answering((cmd: string) => {
       if (cmd === "list_shards") return SAMPLE_LIST;
       if (cmd === "get_shard_view") {
-        throw { code, message: `the wallet said ${code}` };
+        return rejected({ code, message: `the wallet said ${code}` });
       }
       return null;
-    });
+    }));
     renderShards();
     await user.click(await screen.findByRole("button", { name: /Archive #2/i }));
     expect(await screen.findByLabelText(label)).toBeInTheDocument();
@@ -198,14 +199,14 @@ describe("Shards", () => {
   it("retries a shard that could not be retrieved when asked", async () => {
     const user = userEvent.setup();
     let views = 0;
-    vi.mocked(invoke).mockImplementation(async (cmd: string) => {
+    vi.mocked(invoke).mockImplementation(answering((cmd: string) => {
       if (cmd === "list_shards") return SAMPLE_LIST;
       if (cmd === "get_shard_view") {
         views += 1;
-        throw { code: "SHARD_UNAVAILABLE", message: "no holder served it" };
+        return rejected({ code: "SHARD_UNAVAILABLE", message: "no holder served it" });
       }
       return null;
-    });
+    }));
     renderShards();
     await user.click(await screen.findByRole("button", { name: /Archive #2/i }));
     const retry = await screen.findByLabelText("Could not be retrieved; retry");
@@ -218,13 +219,13 @@ describe("Shards", () => {
   it("drops session selection when coverage no longer lists the shard", async () => {
     const user = userEvent.setup();
     let list: ShardCoverageList = SAMPLE_LIST;
-    vi.mocked(invoke).mockImplementation(async (cmd: string) => {
+    vi.mocked(invoke).mockImplementation(answering((cmd: string) => {
       if (cmd === "list_shards") return list;
       if (cmd === "get_shard_view") {
         throw new Error("lazy PNG must not fetch on mount");
       }
       return null;
-    });
+    }));
     renderShards();
     const card = await screen.findByRole("button", { name: /Archive #2/i });
     await user.click(card);

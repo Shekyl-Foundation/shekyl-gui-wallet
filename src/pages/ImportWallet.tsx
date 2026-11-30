@@ -55,7 +55,7 @@ export default function ImportWallet() {
       dwellTimer.current = setTimeout(() => {
         // Navigate before flipping phase; see CreateWallet.handleFinish for
         // why (ready-phase routes don't match /import).
-        navigate("/", { replace: true });
+        void navigate("/", { replace: true });
         setPhase("ready");
       }, COMPLETE_DWELL_MS);
     } catch (e) {
@@ -78,7 +78,7 @@ export default function ImportWallet() {
         {/* Header */}
         <div className="flex items-center gap-3">
           <button
-            onClick={() => navigate("/")}
+            onClick={() => void navigate("/")}
             className="rounded-lg p-2 text-purple-300 hover:bg-purple-800"
             disabled={busy}
             aria-label="Back"
@@ -190,7 +190,7 @@ export default function ImportWallet() {
                 </p>
               </div>
 
-              <button onClick={handleRestore} disabled={!canSubmit} className="btn btn-primary w-full">
+              <button onClick={() => void handleRestore()} disabled={!canSubmit} className="btn btn-primary w-full">
                 Restore from Recovery Phrase
               </button>
 

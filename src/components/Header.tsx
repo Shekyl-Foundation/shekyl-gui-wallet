@@ -33,7 +33,7 @@ export default function Header() {
               />
               {synced ? "Synced" : "Syncing..."}
             </span>
-            <span title={BLOCK_NUMBER_TIP}>Block {health!.height.toLocaleString()}</span>
+            <span title={BLOCK_NUMBER_TIP}>Block {health.height.toLocaleString()}</span>
           </>
         ) : (
           <span className="flex items-center gap-1.5">

@@ -7,6 +7,7 @@ import { useWallet } from "../useWallet";
 import PreWalletNode from "../../components/PreWalletNode";
 import { MemoryRouter } from "react-router";
 import { WalletGate } from "../../App";
+import { rejected, settle } from "../../test/tauri";
 
 // The wallet-dir panel polls the backend; it is not what these tests are about.
 vi.mock("../../components/WalletDirAdvanced", () => ({ default: () => null }));
@@ -49,7 +50,7 @@ beforeEach(() => {
   vi.mocked(invoke).mockImplementation(async (cmd: string, args?: unknown) => {
     switch (cmd) {
       case "check_wallet_dir":
-        if (folderRefusal !== null) throw folderRefusal;
+        if (folderRefusal !== null) return rejected(folderRefusal);
         return undefined;
       case "get_wallet_dir":
         return { dir: FOLDERS[network].dir };
@@ -199,7 +200,7 @@ describe("a change of network before a wallet is open", () => {
     await waitFor(() => expect(screen.getByTestId("phase")).toHaveTextContent("no_wallet"));
     expect(screen.getByTestId("dir")).toHaveTextContent("/root/wallets/testnet");
 
-    await act(async () => {
+    await settle(() => {
       answerHeld();
     });
     expect(screen.getByTestId("dir")).toHaveTextContent("/root/wallets/testnet");
