@@ -14,15 +14,18 @@ env:
   FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
 
 jobs:
-  # The estate copies against shekyl-core dev's manifest, on every pull
-  # request, as its own light job (ruled 2026-11-30): this repository and
-  # one file of shekyl-core's, nothing built. The daily run is in
-  # core-drift.yml. The fix for a failure is to copy the file again from
-  # shekyl-core, never to edit the copy.
+  # The three rule gates, on every pull request, before anything is built
+  # (ruled 2026-11-30). This repository, PyYAML, and one file of
+  # shekyl-core's. The estate copies are held to shekyl-core dev's
+  # manifest; the scope gate and the vacated-number gate read this tree.
+  # Each selftest runs before its check: a gate that cannot go red is not
+  # one. The daily estate compare is in core-drift.yml. The fix for a
+  # drifted copy is to copy the file again from shekyl-core, never to edit
+  # the copy.
   estate-manifest:
-    name: Estate copies match shekyl-core dev
+    name: Rule gates
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v7
         with:
@@ -38,6 +41,15 @@ jobs:
           sparse-checkout-cone-mode: false
           persist-credentials: false
 
+      # python3-yaml: the scope gate parses each rule's frontmatter.
+      # The Tauri libraries stay on the lint job; a rules failure does
+      # not wait for them.
+      - name: Install PyYAML
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y python3-yaml
+          python3 -c 'import yaml; print("PyYAML", yaml.__version__)'
+
       - name: Estate manifest gate self-test
         run: python3 scripts/ci/check_estate_manifest.py --selftest
 
@@ -46,6 +58,18 @@ jobs:
           set -euo pipefail
           echo "shekyl-core dev at $(git -C shekyl-core-dev rev-parse HEAD)"
           python3 scripts/ci/check_estate_manifest.py --against shekyl-core-dev/.cursor/rules/ESTATE_MANIFEST
+
+      - name: Rules — scope gate self-test
+        run: python3 scripts/ci/check_rule_scope.py --repo gui --selftest
+
+      - name: Rules — every rule loads and attaches where it says
+        run: python3 scripts/ci/check_rule_scope.py --repo gui
+
+      - name: Rules — vacated-number gate self-test
+        run: python3 scripts/ci/check_vacated_rule_numbers.py --selftest
+
+      - name: Rules — no vacated rule number cited or reused
+        run: python3 scripts/ci/check_vacated_rule_numbers.py
 
   lint-and-test:
     name: Lint & Test
@@ -72,30 +96,10 @@ jobs:
           git clone --depth 1 --branch "$CORE_REF" --recurse-submodules --shallow-submodules \
             https://github.com/Shekyl-Foundation/shekyl-core.git ../shekyl-core
 
-      # python3-yaml: the rule-scope gate parses each rule's frontmatter.
       - name: Install Linux system dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf squashfs-tools python3-yaml
-          python3 -c 'import yaml; print("PyYAML", yaml.__version__)'
-
-      # The rules: the estate rules are shekyl-core's, copied verbatim, and
-      # the GUI's own are 201-299 (ruled 2026-11-19, 2026-11-27). The three
-      # scripts are estate copies too. Each gate's selftest plants its
-      # violations first: a gate that cannot go red is not one. The copies
-      # are held to shekyl-core dev's manifest by the estate-manifest job
-      # below, on every pull request, and daily in core-drift.yml.
-      - name: Rules — scope gate self-test
-        run: python3 scripts/ci/check_rule_scope.py --repo gui --selftest
-
-      - name: Rules — every rule loads and attaches where it says
-        run: python3 scripts/ci/check_rule_scope.py --repo gui
-
-      - name: Rules — vacated-number gate self-test
-        run: python3 scripts/ci/check_vacated_rule_numbers.py --selftest
-
-      - name: Rules — no vacated rule number cited or reused
-        run: python3 scripts/ci/check_vacated_rule_numbers.py
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf squashfs-tools
 
       - name: Setup Node.js
         uses: actions/setup-node@v7

@@ -22,9 +22,10 @@ Two series live there (ruled 2026-11-19):
 - **Estate rules, 00-99,** are `shekyl-core`'s, copied here verbatim. Never
   edit a copy: a change is a `shekyl-core` pull request that merges first,
   and then the file is copied again. `scripts/ci/check_estate_manifest.py`
-  holds the copies to `shekyl-core` dev's `.cursor/rules/ESTATE_MANIFEST`
-  (`ci.yml`'s estate-manifest job on every pull request, and
-  `core-drift.yml` daily).
+  holds the copies to `shekyl-core` dev's `.cursor/rules/ESTATE_MANIFEST`.
+  `ci.yml`'s rule-gates job runs that compare, the scope gate and the
+  vacated-number gate on every pull request, before the wallet build.
+  `core-drift.yml` repeats the estate compare daily.
 - **The GUI's own rules, 201-299.** A GUI companion to an estate rule keeps
   its last two digits (`206-branching-gui` beside `06-branching`).
 
@@ -73,9 +74,9 @@ the details live in `shekyl-dev`.
 ## Build and test (what CI runs, `.github/workflows/ci.yml`)
 
 ```bash
-npm ci
 python3 scripts/ci/check_rule_scope.py --repo gui
 python3 scripts/ci/check_vacated_rule_numbers.py
+npm ci
 npm run lint && npm run typecheck && npm run build && npm test
 scripts/ci/check_file_size_ratchet.sh
 scripts/ci/check_command_surface.sh
