@@ -139,47 +139,14 @@ jobs:
           git -C shekyl-core submodule update --init --recursive --depth 1 --quiet
           echo "CORE_SHA=$(git -C shekyl-core rev-parse HEAD)" >> "$GITHUB_ENV"
 
-      # The estate rules are shekyl-core's, and this repository's copies are
-      # held to shekyl-core dev's manifest: on the daily run, and on a pull
-      # request of this repository that touches .cursor/rules/ (ruled
-      # 2026-11-27). A called run is shekyl-core's own pull request, whose
-      # estate files have not reached dev yet, so it is skipped here. The
-      # fix for a failure is to copy the file again from shekyl-core, never
-      # to edit the copy. GitHub runs the schedule from the default branch's
-      # copy of this workflow, so the daily leg starts once this reaches
-      # main.
-      - name: Does this run check the estate copies?
-        id: estate-scope
-        if: github.event_name == 'schedule' || (github.event_name == 'pull_request' && github.event.pull_request.base.repo.full_name == 'Shekyl-Foundation/shekyl-gui-wallet')
-        env:
-          EVENT_NAME: ${{ github.event_name }}
-          BASE_SHA: ${{ github.event.pull_request.base.sha }}
-        run: |
-          set -u
-          if [ "$EVENT_NAME" = "schedule" ]; then
-            echo "check=true" >> "$GITHUB_OUTPUT"
-            exit 0
-          fi
-          # Fail closed: a base that cannot be fetched or compared checks
-          # the copies rather than skipping them.
-          if ! git -C gui fetch --depth 1 --quiet origin "$BASE_SHA"; then
-            echo "check=true" >> "$GITHUB_OUTPUT"
-            exit 0
-          fi
-          # In the `if`: `diff --quiet` exits 1 for a change, which a bare
-          # call would turn into the step's failure under `bash -e`.
-          if git -C gui diff --quiet "$BASE_SHA" HEAD -- .cursor/rules/; then
-            echo ".cursor/rules/ is unchanged; the daily run checks the copies"
-            echo "check=false" >> "$GITHUB_OUTPUT"
-          else
-            echo "check=true" >> "$GITHUB_OUTPUT"
-          fi
-
-      # Core dev's manifest, whatever core the build below is against: a
-      # same-named core branch is the core under test for the build, but the
-      # copies follow dev.
+      # The estate copies against shekyl-core dev's manifest, daily. A pull
+      # request runs the same check in ci.yml's estate-manifest job (ruled
+      # 2026-11-30). GitHub runs a schedule from the default branch's copy
+      # of this workflow, so this leg starts once it reaches main. The fix
+      # for a failure is to copy the file again from shekyl-core, never to
+      # edit the copy.
       - name: The estate copies match shekyl-core dev
-        if: steps.estate-scope.outputs.check == 'true'
+        if: github.event_name == 'schedule'
         run: |
           set -euo pipefail
           git -C shekyl-core fetch --depth 1 --quiet origin dev

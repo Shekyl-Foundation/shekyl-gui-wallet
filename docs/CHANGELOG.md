@@ -4,15 +4,15 @@
 
 - **The rules are shekyl-core's estate set plus the GUI's own series, and CI
   holds both.** The estate rules (00-99) and their three gates are copied
-  verbatim from shekyl-core. `core-drift.yml` checks the copies against
-  shekyl-core dev's manifest on a pull request that touches `.cursor/rules/`,
-  and daily once this reaches `main`. The GUI's own rules move to 201-299:
+  verbatim from shekyl-core. A light job in `ci.yml` checks the copies
+  against shekyl-core dev's manifest on every pull request, and
+  `core-drift.yml` does daily once this reaches `main`. The GUI's own rules move to 201-299:
   `225-rust-architecture`, `227-composition-decomposition`,
   `228-command-surface`, a new `206-branching-gui` for the `merge-ready`
   label, and `251-node-and-npm` and `252-typescript-and-react`, which state
   what the front end's gates already enforce. The retired, core-only and
   stale copies are deleted. `ci.yml` runs the rule-scope and vacated-number
-  gates, and all three selftests, on every pull request. Clippy now runs
+  gates and their selftests on every pull request. Clippy now runs
   with `--all-targets`, as estate rule 45 says CI does.
 
 - **A send with Tor off says the link is encrypted, and what it still

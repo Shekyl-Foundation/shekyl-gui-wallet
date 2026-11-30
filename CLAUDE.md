@@ -23,8 +23,8 @@ Two series live there (ruled 2026-11-19):
   edit a copy: a change is a `shekyl-core` pull request that merges first,
   and then the file is copied again. `scripts/ci/check_estate_manifest.py`
   holds the copies to `shekyl-core` dev's `.cursor/rules/ESTATE_MANIFEST`
-  (`core-drift.yml`, on a pull request that touches `.cursor/rules/` and
-  daily).
+  (`ci.yml`'s estate-manifest job on every pull request, and
+  `core-drift.yml` daily).
 - **The GUI's own rules, 201-299.** A GUI companion to an estate rule keeps
   its last two digits (`206-branching-gui` beside `06-branching`).
 
