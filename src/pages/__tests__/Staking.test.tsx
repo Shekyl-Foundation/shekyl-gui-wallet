@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from "@testing-library/react";
+import { act, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { invoke } from "@tauri-apps/api/core";
@@ -169,6 +169,57 @@ describe("Staking (archival activation)", () => {
 // contract (rule 82; DS-PR-3 locked decision) is that a balance read never
 // renders a fabricated zero — the transient "syncing" arm and a non-transient
 // fault both render a non-value ("Syncing…" / "—"), distinct from a real 0.
+describe("Staking across a wallet closing and reopening", () => {
+  // A status read made while the wallet was open, answering after it
+  // closed, is never shown: not while closed, and not when the wallet
+  // opens again before its own read answers. Red edit: drop the reset that
+  // runs when the wallet opens or closes.
+  it("never shows a status read that answered after the wallet closed", async () => {
+    const reads: ((status: unknown) => void)[] = [];
+    vi.mocked(invoke).mockImplementation((cmd: string) => {
+      if (cmd === "list_shard_preview_fixtures" || cmd === "list_shards") {
+        return Promise.resolve([]);
+      }
+      if (cmd === "get_staker_status") {
+        return new Promise((resolve) => reads.push(resolve));
+      }
+      if (cmd === "get_drain_balance") {
+        return Promise.resolve({ status: "ready", spendable: "1500000000" });
+      }
+      if (cmd === "get_staking_view") {
+        return Promise.resolve(notStakingView({ staking_enabled: true }));
+      }
+      return Promise.resolve(null);
+    });
+    const tree = (phase: WalletContextValue["phase"]) => (
+      <WalletContext.Provider value={{ ...walletStub, phase, walletName: "alice" }}>
+        <DaemonProvider>
+          <Staking />
+        </DaemonProvider>
+      </WalletContext.Provider>
+    );
+    const view = render(tree("ready"));
+    await waitFor(() => expect(reads.length).toBeGreaterThan(0));
+    const before = reads.length;
+
+    view.rerender(tree("select_wallet"));
+    // The read made while open answers now, after the close: an active staker.
+    await act(async () => {
+      for (const answer of reads) {
+        answer({ staking_enabled: true, has_stake_engine: true, bonded_slot_count: 1, has_pscan: true });
+      }
+    });
+
+    // The wallet opens again; its own status read has not answered yet.
+    view.rerender(tree("ready"));
+    await waitFor(() => expect(reads.length).toBeGreaterThan(before));
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 50));
+    });
+    expect(screen.queryByText(/Drainable \(P\)/)).toBeNull();
+  });
+});
+
 describe("Staking drainable-P (DS-PR-3 PR-B)", () => {
   function mockStakerWithDrain(drain: unknown) {
     vi.mocked(invoke).mockImplementation(answering((cmd: string) => {
