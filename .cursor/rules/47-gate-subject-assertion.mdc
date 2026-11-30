@@ -1,0 +1,119 @@
+---
+description: A gate must assert that its own subject exists. Apply when adding, editing, or reviewing any CI gate, test filter, config-driven check, or skip-list — anywhere a clean result could mean "nothing was examined".
+globs:
+  - .github/workflows/**
+  - scripts/**
+  - "**/*.rs"
+scope: estate
+repos: [core, gui, prism]
+---
+
+# A gate must assert its own subject exists
+
+**Absence of signal is not evidence of absence of defect. It is, first,
+evidence that the subject may be absent.**
+
+A gate that examines nothing reports the same green as a gate that
+examines everything and finds nothing wrong. Every instance below
+computed a *correct* answer about a surface that was not there, and
+reported it as a clean signal.
+
+## Where this has already bitten
+
+Promoted from the RandomX v2 T18 mutation-regime round
+(shekyl-core's [`docs/completed/RANDOMX_V2_MUTATION_REGIME.md`](https://github.com/Shekyl-Foundation/shekyl-core/blob/dev/docs/completed/RANDOMX_V2_MUTATION_REGIME.md)
+§13), which found six instances of the shape and three more in its own
+proposed fixes:
+
+| The surface that wasn't there | How it read |
+| --- | --- |
+| A job whose YAML header was severed by an edit | weekly cron green |
+| A config file at a path the tool never reads | discipline "enforced" |
+| Test scoping that excluded the judging crate | mutants "caught" |
+| An `assert_eq!` — macros are not mutation sites | survivor count clean |
+| A branch no test could reach | tests "passing" |
+| An `if:` whose operator precedence widened the trigger | job "gated" |
+
+The fixes are the tell. Three separate proposals shared the defect's
+shape: a setting written into a file nothing reads, an exclusion for a
+class that cannot occur, and a name-matched scope that would go green
+over an empty set. None was caught by noticing it was wrong on its own
+terms. Each was caught by asking **"does the thing this acts on
+exist?"** — which is cheap, mechanical, and was not part of the process
+until it had cost five sessions.
+
+### A sweep is a gate run once, by hand, over the set the sweeper could see
+
+A sweep's conclusion outlives its subject. "C2-complete" is a claim about
+the tree. What was checked was the census — the sites the campaign
+enumerated — and the two read identically afterwards. A review-borne rule
+whose campaign reads *complete* is one nobody re-checks, because the word
+has already answered the question.
+
+The tell: the sweep walked one side of a boundary (the wallet, or the
+validator's inputs) and the defects landed on the side it did not walk
+(the daemon store, the producer's read-back). State the set the sweep ran
+over **in the result**, in the same sentence as the verdict ("complete
+over the census of §2–§3.3", not "complete"). Then ask what instrument
+holds the property after the sweeper has left. If the answer is "the next
+sweep", the property is not held. A gate with an exact-hit, shrink-only
+grandfather list re-asks the question on every push.
+
+## The rule
+
+When adding or reviewing a gate, ask what a green result would look like
+if its subject vanished. If green and vacuous are indistinguishable, the
+gate needs an assertion that its subject is present, and that assertion
+must fail loudly.
+
+Concrete forms already in shekyl-core — these are instances of one rule,
+not separate tricks:
+
+- **Assert the population is non-empty.** A name- or path-filtered
+  selection (`--re`, `--file`, a ctest label) that matches nothing runs
+  clean. Pin a minimum count; `ctest --no-tests=error` is the same idea.
+- **Assert an exclusion excludes something.** A skip-list entry that
+  matches no real path is a silent no-op, and the next entry written in
+  the same style will be too.
+- **Assert the prerequisite is present**, rather than installing or
+  assuming it — and prefer verification to installation when the tool
+  is already there, so the check cannot be taken out by an unrelated
+  network failure.
+- **Read code, not prose.** A gate that greps un-stripped source can be
+  held green by a doc comment quoting the very literal whose definition
+  moved (the SA-3b domain-registry gate strips comments for exactly
+  this reason).
+- **Keep the verdict out of a pipe** — see
+  [`46-shell-gate-exits`](46-shell-gate-exits.mdc). A swallowed exit
+  status is this same failure at the last step: the gate ran, judged,
+  and the judgement never reached anyone.
+
+## Run the "cannot fail" test against the adversarial input space
+
+The converse question — *is this a gate that can never go red?* — has a
+trap in it. A refusal that is unreachable on every **valid** input is not
+dead. Refusals exist for the **invalid** input space. Ask "can this fail?"
+over the inputs an adversary, a corrupt store, or a non-conforming peer
+can produce, not over the inputs a correct system produces.
+
+So the two tests are different and both apply. A gate must be able to go
+red when its **subject is absent**. A refusal must be judged reachable or
+dead over the **inputs it exists to refuse**, never over the happy path
+alone. A floor that makes a refusal unreachable on a conforming chain does
+not make it dead: a non-conforming view (no work across a full window, a
+corrupt store) is the input the arm exists for. A check that truly cannot
+fail over that space is the thing to fold into a type. One that cannot
+fail only over the valid space is a refusal, and stays.
+
+## Scope, and what this is not
+
+This is about a gate's *subject*, not its *strictness*. A gate that
+examines the right surface and is merely lenient is a coverage question,
+argued on its own merits. A gate that examines nothing is not lenient —
+it is absent, while appearing present, which is worse than having no
+gate at all: a missing gate is visible, and this one is not.
+
+The corollary for deletions: before removing a job, a trigger, or a
+config, check who else consumes it. The T18 round nearly deleted a cron
+that looked like one job's private trigger and was in fact what selected
+another job's full sweep.
