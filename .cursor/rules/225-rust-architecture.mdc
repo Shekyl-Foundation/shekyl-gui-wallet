@@ -67,6 +67,9 @@ src-tauri/src/
 - **`#![deny(unsafe_code)]` spirit:** no new `unsafe` in this crate without
   a documented FFI or OS boundary need (this crate should not need it).
 - **Pin versions in `Cargo.lock`.** Audit new crate additions.
+- **The lock holds at most one `shekyl-spawn`** (shekyl-core #1372): two
+  copies in the binary would be two spawn locks. `scripts/ci/check_one_spawn_lock.py`
+  holds it, after its `--selftest`, in `ci.yml`.
 - **Fail closed at the session boundary** for seal / credential / open
   faults (rule 82) — project honest errors, never empty values that lie.
 
