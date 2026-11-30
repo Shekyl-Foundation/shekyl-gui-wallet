@@ -39,10 +39,33 @@ jobs:
           git clone --depth 1 --branch "$CORE_REF" --recurse-submodules --shallow-submodules \
             https://github.com/Shekyl-Foundation/shekyl-core.git ../shekyl-core
 
+      # python3-yaml: the rule-scope gate parses each rule's frontmatter.
       - name: Install Linux system dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf squashfs-tools
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf squashfs-tools python3-yaml
+          python3 -c 'import yaml; print("PyYAML", yaml.__version__)'
+
+      # The rules: the estate rules are shekyl-core's, copied verbatim, and
+      # the GUI's own are 201-299 (ruled 2026-11-19, 2026-11-27). The three
+      # scripts are estate copies too. Each gate's selftest plants its
+      # violations first: a gate that cannot go red is not one. The copies
+      # are held to shekyl-core dev's manifest in core-drift.yml, on a pull
+      # request that touches .cursor/rules/ and daily.
+      - name: Rules — estate manifest gate self-test
+        run: python3 scripts/ci/check_estate_manifest.py --selftest
+
+      - name: Rules — scope gate self-test
+        run: python3 scripts/ci/check_rule_scope.py --repo gui --selftest
+
+      - name: Rules — every rule loads and attaches where it says
+        run: python3 scripts/ci/check_rule_scope.py --repo gui
+
+      - name: Rules — vacated-number gate self-test
+        run: python3 scripts/ci/check_vacated_rule_numbers.py --selftest
+
+      - name: Rules — no vacated rule number cited or reused
+        run: python3 scripts/ci/check_vacated_rule_numbers.py
 
       - name: Setup Node.js
         uses: actions/setup-node@v7
@@ -75,7 +98,7 @@ jobs:
       # Structural anti-drift (composition discipline): production modules
       # stay under NEW_FILE_CAP unless baselined; baselined ceilings can only
       # shrink. Same family as shekyl-core's engine decomposition ratchet.
-      # Policy: .cursor/rules/27-composition-decomposition.mdc
+      # Policy: .cursor/rules/227-composition-decomposition.mdc
       - name: File-size decomposition ratchet
         run: scripts/ci/check_file_size_ratchet.sh
 
@@ -85,7 +108,7 @@ jobs:
       # every caller a command; no registered command is a refusal. Reads
       # the contract from the shekyl-core checkout made above. The
       # negative controls run first: a gate that cannot go red is not one.
-      # Policy: .cursor/rules/28-command-surface.mdc
+      # Policy: .cursor/rules/228-command-surface.mdc
       - name: Command-surface gate — negative controls
         run: scripts/ci/test_check_command_surface.sh
 
@@ -134,9 +157,10 @@ jobs:
           mkdir -p src-tauri/binaries
           touch "src-tauri/binaries/shekyld-$triple$exe"
 
+      # --all-targets: the tests too, as estate rule 45 states CI runs it.
       - name: Clippy
         working-directory: src-tauri
-        run: cargo clippy -- -D warnings
+        run: cargo clippy --all-targets -- -D warnings
 
       # Runs the backend unit tests for real (previously this only ran
       # `cargo check --tests`, which compiled the test code but executed

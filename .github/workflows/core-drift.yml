@@ -139,6 +139,55 @@ jobs:
           git -C shekyl-core submodule update --init --recursive --depth 1 --quiet
           echo "CORE_SHA=$(git -C shekyl-core rev-parse HEAD)" >> "$GITHUB_ENV"
 
+      # The estate rules are shekyl-core's, and this repository's copies are
+      # held to shekyl-core dev's manifest: on the daily run, and on a pull
+      # request of this repository that touches .cursor/rules/ (ruled
+      # 2026-11-27). A called run is shekyl-core's own pull request, whose
+      # estate files have not reached dev yet, so it is skipped here. The
+      # fix for a failure is to copy the file again from shekyl-core, never
+      # to edit the copy. GitHub runs the schedule from the default branch's
+      # copy of this workflow, so the daily leg starts once this reaches
+      # main.
+      - name: Does this run check the estate copies?
+        id: estate-scope
+        if: github.event_name == 'schedule' || (github.event_name == 'pull_request' && github.event.pull_request.base.repo.full_name == 'Shekyl-Foundation/shekyl-gui-wallet')
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          set -u
+          if [ "$EVENT_NAME" = "schedule" ]; then
+            echo "check=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          # Fail closed: a base that cannot be fetched or compared checks
+          # the copies rather than skipping them.
+          if ! git -C gui fetch --depth 1 --quiet origin "$BASE_SHA"; then
+            echo "check=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          # In the `if`: `diff --quiet` exits 1 for a change, which a bare
+          # call would turn into the step's failure under `bash -e`.
+          if git -C gui diff --quiet "$BASE_SHA" HEAD -- .cursor/rules/; then
+            echo ".cursor/rules/ is unchanged; the daily run checks the copies"
+            echo "check=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "check=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      # Core dev's manifest, whatever core the build below is against: a
+      # same-named core branch is the core under test for the build, but the
+      # copies follow dev.
+      - name: The estate copies match shekyl-core dev
+        if: steps.estate-scope.outputs.check == 'true'
+        run: |
+          set -euo pipefail
+          git -C shekyl-core fetch --depth 1 --quiet origin dev
+          git -C shekyl-core show FETCH_HEAD:.cursor/rules/ESTATE_MANIFEST > "$RUNNER_TEMP/core-dev-estate-manifest"
+          echo "shekyl-core dev at $(git -C shekyl-core rev-parse FETCH_HEAD)"
+          cd gui
+          python3 scripts/ci/check_estate_manifest.py --against "$RUNNER_TEMP/core-dev-estate-manifest"
+
       - name: Install Linux system dependencies
         run: |
           sudo apt-get update
@@ -270,9 +319,9 @@ jobs:
       # this core — and every step that does not serve it is time paid on
       # every core pull request.
       #
-      # `--all-targets`, deliberately: the break that started this job was in
-      # test code (a `StakingReadView` initialiser), which `ci.yml`'s
-      # `cargo clippy` — no `--all-targets` — compiles right past.
+      # `--all-targets`, deliberately: test code builds against core too, and
+      # the break that started this job was in it (a `StakingReadView`
+      # initialiser).
       - name: cargo check against core
         working-directory: ./gui/src-tauri
         run: cargo check --all-targets
@@ -282,7 +331,7 @@ jobs:
       # a method the GUI registers, or drops a method a RENAME/COMPOSITE row
       # cites, goes red here — on the core pull request, through
       # `workflow_call` — not on the next GUI PR. Grep-cheap: no npm, no
-      # cargo. Policy: .cursor/rules/28-command-surface.mdc
+      # cargo. Policy: .cursor/rules/228-command-surface.mdc
       - name: Command surface against the core contract
         working-directory: gui
         run: scripts/ci/check_command_surface.sh
