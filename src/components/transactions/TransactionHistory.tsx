@@ -92,7 +92,7 @@ function loadErrorMessage(err: unknown): string {
  * The transfer history for one query: owns the fetch (the contract's
  * `get_transfers` with the query's filters, sent to Rust — never a shown
  * list filtered locally), the poll, the retry, and every fail-closed state.
- * The page composes it beneath the filter controls (rule 27).
+ * The page composes it beneath the filter controls (rule 227).
  */
 export default function TransactionHistory({
   query,

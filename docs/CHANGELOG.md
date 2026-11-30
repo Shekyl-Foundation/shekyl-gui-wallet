@@ -2,6 +2,19 @@
 
 ## [Unreleased]
 
+- **The rules are shekyl-core's estate set plus the GUI's own series, and CI
+  holds both.** The estate rules (00-99) and their three gates are copied
+  verbatim from shekyl-core. One light job in `ci.yml` runs all three
+  gates and their selftests on every pull request: the copies against
+  shekyl-core dev's manifest, the scope gate, and the vacated-number gate.
+  `core-drift.yml` repeats the estate compare daily once this reaches
+  `main`. The GUI's own rules move to 201-299: `225-rust-architecture`,
+  `227-composition-decomposition`, `228-command-surface`, a new
+  `206-branching-gui` for the `merge-ready` label, and `251-node-and-npm`
+  and `252-typescript-and-react`, which state what the front end's gates
+  already enforce. The retired, core-only and stale copies are deleted.
+  Clippy now runs with `--all-targets`, as estate rule 45 says CI does.
+
 - **A send with Tor off says the link is encrypted, and what it still
   shows.** From shekyl-core alpha.13 every clearnet link between nodes is
   encrypted. The review card used to say that network was unencrypted. It
@@ -478,7 +491,7 @@ the bundled `shekyld` and the Engine path-deps.
   `attribution` narrows receives by how they matched a payment request and
   excludes every send — wallet-rpc's semantics, projected in
   `transfer_history.rs` where the command now lives beside its DTOs (rule
-  27). The Transactions page offers **From block** and a **Request** menu
+  227). The Transactions page offers **From block** and a **Request** menu
   that leaves with the Sent tab.
 - **`AtomicUnitsString` is shekyl-units'.** The Tauri edge's newtype moved to
   `shekyl_units::AtomicUnitsString`, the same one wallet-rpc serializes;
@@ -506,7 +519,7 @@ the bundled `shekyld` and the Engine path-deps.
   new wallet's address read (`components/wallet/CreatedWalletAddress`) and
   the transfer history's fetch / poll / retry / fail-closed rendering
   (`components/transactions/TransactionHistory`) are panels the pages
-  compose (rule 27); `Transactions.tsx` is the filter controls.
+  compose (rule 227); `Transactions.tsx` is the filter controls.
 - **The lifecycle results are the contract's.** `create_wallet`,
   `open_wallet` and `restore_wallet` return the contract's `WalletHandle`
   (name, the envelope's own capability `FULL`, network as
@@ -520,7 +533,7 @@ the bundled `shekyld` and the Engine path-deps.
   phrase, or a 64-character hex seed confirmed by re-entry. The address
   comes from `get_primary_address`; a failed read is shown, not a blank
   address. The lifecycle commands live in `src-tauri/src/lifecycle.rs`
-  (rule 27; `commands.rs` ceiling locked at 640).
+  (rule 227; `commands.rs` ceiling locked at 640).
 - **`get_transfers` takes the contract's filters and projects attribution.**
   `direction` and `state` deserialize as the contract enums (the
   `since_height` watermark and the attribution filter have no page here
@@ -589,7 +602,7 @@ the bundled `shekyld` and the Engine path-deps.
   is an unconditional `Err(...)` or `return Err(...)`. The `RENAME` rows are
   the vocabulary-drift ledger slice (d) retires. `COMPOSITE` is the reviewed
   claim that `get_staking_view` projects `staking_info`, `get_staked_balance`,
-  and `get_staked_outputs`. Policy: `.cursor/rules/28-command-surface.mdc`.
+  and `get_staked_outputs`. Policy: `.cursor/rules/228-command-surface.mdc`.
 
 ### Removed
 
@@ -647,7 +660,7 @@ the bundled `shekyld` and the Engine path-deps.
   review card at full 9-decimal precision, so a fee or amount above 2^53 is
   never rounded at the Tauri edge and two reservations one atomic unit apart
   never display alike. The page composes `FeeTierPicker` and `ReviewCard`
-  panels (rule 27).
+  panels (rule 227).
   `transfer`, `estimate_fee` and the dead `transfer_stage` progress UI (no
   Rust emitter existed) are deleted.
 
@@ -819,7 +832,7 @@ the bundled `shekyld` and the Engine path-deps.
   The "Your stake" UI is `components/staking/YourStakePanel` with one load
   discriminant (not dual booleans). File-size CI ratchet
   (`scripts/ci/check_file_size_ratchet.sh`) and rule
-  `27-composition-decomposition.mdc` lock the greenfield module ceiling.
+  `227-composition-decomposition.mdc` lock the greenfield module ceiling.
 
 - **Adapted to shekyl-core send-journal/ledger drift (PR-SJ-1b, PR-SJ-3).**
   Balance now reads through core `WalletLedgerExt::balance` (journal-composed:

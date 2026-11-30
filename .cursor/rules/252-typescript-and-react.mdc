@@ -1,0 +1,50 @@
+---
+description: The front end's TypeScript, ESLint and test gates, as the repository enforces them. Read before changing src/, the tsconfig files or eslint.config.js.
+globs:
+  - src/**
+  - tsconfig*.json
+  - eslint.config.js
+  - vite.config.ts
+  - vitest.config.ts
+scope: gui
+---
+
+# TypeScript and React
+
+This rule states what the repository already enforces for the front end's
+code. Each line names what holds it. A change to one of these is a change to
+that gate or file, made in the same pull request.
+
+## The compiler
+
+`tsconfig.app.json` (the app) and `tsconfig.node.json` (the build config) set
+`strict`, `noUnusedLocals`, `noUnusedParameters`,
+`noFallthroughCasesInSwitch`, `noUncheckedSideEffectImports`,
+`erasableSyntaxOnly` and `verbatimModuleSyntax`. `ci.yml` runs
+`npm run typecheck` (`tsc -b --noEmit`), so a file that fails any of them
+fails the pull request.
+
+## The linter
+
+`eslint.config.js` applies the recommended sets of `@eslint/js`,
+`typescript-eslint`, `eslint-plugin-react-hooks` and
+`eslint-plugin-react-refresh` (its Vite set) to every `.ts` and `.tsx` file
+outside `dist` and `src-tauri`. `ci.yml` runs `npm run lint`. Two rules of
+the hooks set are switched off there, `react-hooks/set-state-in-effect` and
+`react-hooks/purity`, and the comment beside them says why.
+
+## The build and the tests
+
+`ci.yml` runs `npm run build` (`tsc -b && vite build`) and `npm test`
+(`vitest run`) on every pull request, after `npm ci`.
+
+## The repository's own gates
+
+These also hold `src/`, and each has its own rule:
+
+- the file-size ratchet, `scripts/ci/check_file_size_ratchet.sh`, which
+  counts the `.ts` and `.tsx` files under `src/` beside the Rust sources
+  (rule 227);
+- the command-surface gate, `scripts/ci/check_command_surface.sh`, whose
+  consumer leg requires a caller in `src/` for every registered command
+  (rule 228).

@@ -3,8 +3,8 @@
 Items that don't fit the current release scope. Each has a `Target:` of
 **pre-genesis**, **post-genesis**, or **V4**. Items without one get one
 within 30 days or get closed as "won't fix." Policy:
-`.cursor/rules/15-deletion-and-debt.mdc` in this repo (mirrors
-shekyl-core).
+`.cursor/rules/15-deletion-and-debt.mdc` in this repo (an estate rule,
+copied verbatim from shekyl-core).
 
 ---
 
@@ -403,7 +403,7 @@ code.
 
 **Residual, tracked elsewhere:** feature parity is not complete. The
 capabilities that only ever existed on the old path are absent from the
-default build rather than registered refusals (rule 28, stub leg, 2026-09-26):
+default build rather than registered refusals (rule 228, stub leg, 2026-09-26):
 import-from-keys and scanner freeze/thaw are deleted, PQC multisig compiles
 only under `--features multisig`. The *dependency* question this entry
 existed to answer is settled.

@@ -5,7 +5,7 @@
 
 //! Wallet lifecycle — `create_wallet`, `open_wallet`, `close_wallet`,
 //! `restore_wallet` — under the wallet contract's names and result shapes.
-//! A feature module (rule 27) over `EngineSession`, which does the opening.
+//! A feature module (rule 227) over `EngineSession`, which does the opening.
 //!
 //! Every call that leaves a wallet open returns the contract's
 //! `WalletHandle` and nothing else: the address is read from

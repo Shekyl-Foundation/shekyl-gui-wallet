@@ -14,7 +14,7 @@ type AddressRead =
  * The new wallet's address, read from its one source (`get_primary_address`)
  * once the wallet is open. A failed read is its own state with a retry,
  * never a blank address (rule 82). Owns the fetch; the Create page composes
- * it (rule 27).
+ * it (rule 227).
  */
 export default function CreatedWalletAddress() {
   const [read, setRead] = useState<AddressRead>({ kind: "loading" });

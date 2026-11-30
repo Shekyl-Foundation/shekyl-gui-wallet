@@ -14,6 +14,63 @@ env:
   FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
 
 jobs:
+  # The three rule gates, on every pull request, before anything is built
+  # (ruled 2026-11-30). This repository, PyYAML, and one file of
+  # shekyl-core's. The estate copies are held to shekyl-core dev's
+  # manifest; the scope gate and the vacated-number gate read this tree.
+  # Each selftest runs before its check: a gate that cannot go red is not
+  # one. The daily estate compare is in core-drift.yml. The fix for a
+  # drifted copy is to copy the file again from shekyl-core, never to edit
+  # the copy.
+  estate-manifest:
+    name: Rule gates
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      # shekyl-core dev's manifest alone. Public, so no token.
+      - uses: actions/checkout@v7
+        with:
+          repository: Shekyl-Foundation/shekyl-core
+          ref: dev
+          path: shekyl-core-dev
+          sparse-checkout: .cursor/rules/ESTATE_MANIFEST
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
+
+      # python3-yaml: the scope gate parses each rule's frontmatter.
+      # The Tauri libraries stay on the lint job; a rules failure does
+      # not wait for them.
+      - name: Install PyYAML
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y python3-yaml
+          python3 -c 'import yaml; print("PyYAML", yaml.__version__)'
+
+      - name: Estate manifest gate self-test
+        run: python3 scripts/ci/check_estate_manifest.py --selftest
+
+      - name: The estate copies match shekyl-core dev's manifest
+        run: |
+          set -euo pipefail
+          echo "shekyl-core dev at $(git -C shekyl-core-dev rev-parse HEAD)"
+          python3 scripts/ci/check_estate_manifest.py --against shekyl-core-dev/.cursor/rules/ESTATE_MANIFEST
+
+      - name: Rules — scope gate self-test
+        run: python3 scripts/ci/check_rule_scope.py --repo gui --selftest
+
+      - name: Rules — every rule loads and attaches where it says
+        run: python3 scripts/ci/check_rule_scope.py --repo gui
+
+      - name: Rules — vacated-number gate self-test
+        run: python3 scripts/ci/check_vacated_rule_numbers.py --repo gui --selftest
+
+      - name: Rules — no vacated rule number cited or reused
+        run: python3 scripts/ci/check_vacated_rule_numbers.py --repo gui
+
   lint-and-test:
     name: Lint & Test
     runs-on: ubuntu-latest
@@ -75,7 +132,7 @@ jobs:
       # Structural anti-drift (composition discipline): production modules
       # stay under NEW_FILE_CAP unless baselined; baselined ceilings can only
       # shrink. Same family as shekyl-core's engine decomposition ratchet.
-      # Policy: .cursor/rules/27-composition-decomposition.mdc
+      # Policy: .cursor/rules/227-composition-decomposition.mdc
       - name: File-size decomposition ratchet
         run: scripts/ci/check_file_size_ratchet.sh
 
@@ -85,7 +142,7 @@ jobs:
       # every caller a command; no registered command is a refusal. Reads
       # the contract from the shekyl-core checkout made above. The
       # negative controls run first: a gate that cannot go red is not one.
-      # Policy: .cursor/rules/28-command-surface.mdc
+      # Policy: .cursor/rules/228-command-surface.mdc
       - name: Command-surface gate — negative controls
         run: scripts/ci/test_check_command_surface.sh
 
@@ -134,9 +191,10 @@ jobs:
           mkdir -p src-tauri/binaries
           touch "src-tauri/binaries/shekyld-$triple$exe"
 
+      # --all-targets: the tests too, as estate rule 45 states CI runs it.
       - name: Clippy
         working-directory: src-tauri
-        run: cargo clippy -- -D warnings
+        run: cargo clippy --all-targets -- -D warnings
 
       # Runs the backend unit tests for real (previously this only ran
       # `cargo check --tests`, which compiled the test code but executed
