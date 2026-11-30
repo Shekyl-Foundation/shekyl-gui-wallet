@@ -32,19 +32,26 @@ export default function ShardCoverageGallery() {
   const [capNotice, setCapNotice] = useState(false);
   const [visibleCount, setVisibleCount] = useState(GALLERY_PAGE_SIZE);
 
-  const fetchList = useCallback(async () => {
-    setLoad({ kind: "loading" });
-    try {
-      const list = await invoke<ShardCoverageList>("list_shards");
-      setLoad({ kind: "ready", value: list });
-      setVisibleCount(GALLERY_PAGE_SIZE);
-    } catch (e) {
-      setLoad({ kind: "fault", message: String(e) });
-    }
+  /** Reads, and sets state only when the read answers. */
+  const fetchList = useCallback(() => {
+    invoke<ShardCoverageList>("list_shards")
+      .then((list) => {
+        setLoad({ kind: "ready", value: list });
+        setVisibleCount(GALLERY_PAGE_SIZE);
+      })
+      .catch((e: unknown) => {
+        setLoad({ kind: "fault", message: String(e) });
+      });
   }, []);
 
+  /** A retry says it is reading again, then reads. */
+  const retryList = useCallback(() => {
+    setLoad({ kind: "loading" });
+    fetchList();
+  }, [fetchList]);
+
   useEffect(() => {
-    void fetchList();
+    fetchList();
   }, [fetchList]);
 
   useEffect(() => {
@@ -83,7 +90,7 @@ export default function ShardCoverageGallery() {
         <button
           type="button"
           className="btn btn-secondary shrink-0 gap-2 px-3 py-2 text-xs"
-          onClick={() => void fetchList()}
+          onClick={retryList}
           disabled={load.kind === "loading"}
         >
           <RefreshCw
@@ -118,7 +125,7 @@ export default function ShardCoverageGallery() {
           <button
             type="button"
             className="btn btn-secondary px-2 py-1 text-xs"
-            onClick={() => void fetchList()}
+            onClick={retryList}
           >
             Retry
           </button>

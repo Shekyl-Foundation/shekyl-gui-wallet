@@ -51,20 +51,21 @@ export default function NodeNotice() {
   const startingSince = useRef<number | null>(null);
   const [longStart, setLongStart] = useState(false);
 
-  const load = useCallback(async () => {
-    try {
-      const now = await invoke<NodeStatus>("daemon_status");
-      setStatus(now);
-      if (now?.state === "starting") {
-        startingSince.current ??= Date.now();
-        setLongStart(Date.now() - startingSince.current >= STARTING_QUIET_MS);
-      } else {
-        startingSince.current = null;
-        setLongStart(false);
-      }
-    } catch {
-      // The command is the app's own; a failure here has nothing to say.
-    }
+  const load = useCallback(() => {
+    invoke<NodeStatus>("daemon_status")
+      .then((now) => {
+        setStatus(now);
+        if (now?.state === "starting") {
+          startingSince.current ??= Date.now();
+          setLongStart(Date.now() - startingSince.current >= STARTING_QUIET_MS);
+        } else {
+          startingSince.current = null;
+          setLongStart(false);
+        }
+      })
+      .catch(() => {
+        // The command is the app's own; a failure here has nothing to say.
+      });
   }, []);
 
   useEffect(() => {

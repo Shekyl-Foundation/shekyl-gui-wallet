@@ -30,6 +30,18 @@ interface ClipboardPlacement {
 const COPY_FAILED =
   "The backup could not be copied. Write it down from the screen.";
 
+/** Words the person confirms from the phrase they wrote down. */
+const CHALLENGE_WORDS = 4;
+
+/** CHALLENGE_WORDS distinct positions in a phrase of `wordCount` words, in order. */
+function pickChallenge(wordCount: number): number[] {
+  const indices = new Set<number>();
+  while (indices.size < CHALLENGE_WORDS && indices.size < wordCount) {
+    indices.add(Math.floor(Math.random() * wordCount));
+  }
+  return Array.from(indices).sort((a, b) => a - b);
+}
+
 export default function CreateWallet() {
   const navigate = useNavigate();
   const { createWallet, setPhase } = useWallet();
@@ -57,14 +69,8 @@ export default function CreateWallet() {
     return result.mnemonic.split(/\s+/).filter(Boolean);
   }, [result]);
 
-  const challengeIndices = useMemo(() => {
-    if (phraseWords.length === 0) return [];
-    const indices = new Set<number>();
-    while (indices.size < 4 && indices.size < phraseWords.length) {
-      indices.add(Math.floor(Math.random() * phraseWords.length));
-    }
-    return Array.from(indices).sort((a, b) => a - b);
-  }, [phraseWords.length]);
+  /** The phrase positions to confirm: drawn once, when the wallet is created. */
+  const [challengeIndices, setChallengeIndices] = useState<number[]>([]);
 
   const passwordStrength = useMemo(() => {
     if (password.length === 0) return { label: "", color: "" };
@@ -103,6 +109,7 @@ export default function CreateWallet() {
     try {
       const res = await createWallet(name.trim(), password);
       setResult(res);
+      setChallengeIndices(pickChallenge(res.mnemonic.split(/\s+/).filter(Boolean).length));
       setStep("seed");
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));

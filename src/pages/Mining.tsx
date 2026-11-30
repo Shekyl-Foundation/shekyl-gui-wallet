@@ -43,16 +43,21 @@ export default function Mining() {
       ? navigator.hardwareConcurrency
       : 8;
 
-  const fetchStatus = useCallback(async () => {
-    try {
-      const ms = await invoke<MiningStatus>("get_mining_status");
-      setStatus(ms);
-      setStatusError(null);
-    } catch (e) {
-      setStatus(null);
-      setStatusError(String(e));
-    }
-  }, []);
+  // A chain, not awaits: state is set only after the read answers. The
+  // actions await it so their own state follows the fresh status.
+  const fetchStatus = useCallback(
+    (): Promise<void> =>
+      invoke<MiningStatus>("get_mining_status")
+        .then((ms) => {
+          setStatus(ms);
+          setStatusError(null);
+        })
+        .catch((e: unknown) => {
+          setStatus(null);
+          setStatusError(String(e));
+        }),
+    [],
+  );
 
   useEffect(() => {
     fetchStatus();

@@ -44,30 +44,34 @@ export function WalletProvider({ children }: { children: ReactNode }) {
    * list's to decide. A folder that cannot be read (a file in its place, a
    * refused permission) is said, never shown as no wallets.
    */
-  const loadWallets = useCallback(async () => {
+  const loadWallets = useCallback((): Promise<void> => {
     const read = ++folderRead.current;
     const newest = () => read === folderRead.current;
-    try {
-      await invoke<void>("check_wallet_dir");
-      const resp = await invoke<WalletDirResponse>("get_wallet_dir");
-      const files = await invoke<WalletFileInfo[]>("check_wallet_files");
-      if (!newest()) return;
-      setWalletDir(resp.dir);
-      setWalletDirFallbackFrom(resp.fallback_from ?? null);
-      setWalletFiles(files);
-      setError(null);
-      setPhase((prev) => (prev === "ready" ? prev : phaseFor(files)));
-    } catch (e) {
-      if (!newest()) return;
-      setWalletFiles([]);
-      setError(
-        `Could not start wallet service: ${String(e)}. ` +
-          "The wallet runs inside this app — nothing separate to install. " +
-          "This step only finds the wallet folder, so choose a different " +
-          "folder in Settings if the current one can't be used.",
-      );
-      setPhase((prev) => (prev === "ready" ? prev : "no_wallet"));
-    }
+    // A chain, not awaits: state is set only in its callbacks, after the
+    // reads answer, never in the effect that starts it.
+    return invoke<void>("check_wallet_dir")
+      .then(() => invoke<WalletDirResponse>("get_wallet_dir"))
+      .then((resp) =>
+        invoke<WalletFileInfo[]>("check_wallet_files").then((files) => {
+          if (!newest()) return;
+          setWalletDir(resp.dir);
+          setWalletDirFallbackFrom(resp.fallback_from ?? null);
+          setWalletFiles(files);
+          setError(null);
+          setPhase((prev) => (prev === "ready" ? prev : phaseFor(files)));
+        }),
+      )
+      .catch((e: unknown) => {
+        if (!newest()) return;
+        setWalletFiles([]);
+        setError(
+          `Could not start wallet service: ${String(e)}. ` +
+            "The wallet runs inside this app — nothing separate to install. " +
+            "This step only finds the wallet folder, so choose a different " +
+            "folder in Settings if the current one can't be used.",
+        );
+        setPhase((prev) => (prev === "ready" ? prev : "no_wallet"));
+      });
   }, []);
 
   /** The folder in effect alone, for a view that has none yet. */

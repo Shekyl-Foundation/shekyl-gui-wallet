@@ -2,6 +2,16 @@
 
 ## [Unreleased]
 
+- **The two React hooks rules that were off are on.** ESLint now runs
+  `react-hooks/set-state-in-effect` and `react-hooks/purity`, and the
+  fourteen places they flagged are fixed. Reads set state when they answer,
+  not as their effect starts; retries say "loading" from their own button. A
+  closed or reopened wallet drops the staking page's status and drainable
+  figure during render, so a read made for one wallet session is never shown
+  in another. The multisig page's time-left countdown now moves, from a
+  clock ticked each minute. The seed-phrase quiz draws its four positions
+  once, when the wallet is created. Rule 252 states both rules.
+
 - **The rules are shekyl-core's estate set plus the GUI's own series, and CI
   holds both.** The estate rules (00-99) and their three gates are copied
   verbatim from shekyl-core. One light job in `ci.yml` runs all three

@@ -113,43 +113,46 @@ export default function TransactionHistory({
   /** Monotonic generation so overlapping loads discard stale results. */
   const loadGen = useRef(0);
 
-  const load = useCallback(
-    async (reason: "query" | "refresh" | "retry") => {
-      const gen = ++loadGen.current;
-      const requested: HistoryQuery = { direction, state, sinceHeight, attribution };
-      if (reason === "query") {
-        setView({ kind: "loading", query: requested });
-      } else if (reason === "retry") {
-        setView((current) =>
-          current.kind === "fault" || current.kind === "retrying"
-            ? { kind: "retrying", query: requested, message: current.message }
-            : { kind: "loading", query: requested },
-        );
-      }
-      try {
-        const { transfers } = await invoke<Transfers>("get_transfers", {
-          direction: requested.direction,
-          state: requested.state,
-          sinceHeight: requested.sinceHeight,
-          attribution: requested.attribution,
-        });
+  /**
+   * Reads the history for the current query, and sets state only when the
+   * read answers. A new query needs no "loading" set here: `visible` below
+   * shows a view of another query as loading until this one answers.
+   */
+  const fetchHistory = useCallback(() => {
+    const gen = ++loadGen.current;
+    const requested: HistoryQuery = { direction, state, sinceHeight, attribution };
+    invoke<Transfers>("get_transfers", {
+      direction: requested.direction,
+      state: requested.state,
+      sinceHeight: requested.sinceHeight,
+      attribution: requested.attribution,
+    })
+      .then(({ transfers }) => {
         if (gen !== loadGen.current) return;
         setView({ kind: "ready", query: requested, transfers });
-      } catch (err) {
+      })
+      .catch((err: unknown) => {
         if (gen !== loadGen.current) return;
         setView({ kind: "fault", query: requested, message: loadErrorMessage(err) });
-      }
-    },
-    [direction, state, sinceHeight, attribution],
-  );
+      });
+  }, [direction, state, sinceHeight, attribution]);
+
+  /** A retry keeps the fault's sentence beside "Retrying…", then reads. */
+  const retry = useCallback(() => {
+    const requested: HistoryQuery = { direction, state, sinceHeight, attribution };
+    setView((current) =>
+      current.kind === "fault" || current.kind === "retrying"
+        ? { kind: "retrying", query: requested, message: current.message }
+        : { kind: "loading", query: requested },
+    );
+    fetchHistory();
+  }, [direction, state, sinceHeight, attribution, fetchHistory]);
 
   useEffect(() => {
-    void load("query");
-    const id = window.setInterval(() => {
-      void load("refresh");
-    }, REFRESH_MS);
+    fetchHistory();
+    const id = window.setInterval(fetchHistory, REFRESH_MS);
     const onFocus = () => {
-      void load("refresh");
+      fetchHistory();
     };
     window.addEventListener("focus", onFocus);
     return () => {
@@ -159,7 +162,7 @@ export default function TransactionHistory({
       window.clearInterval(id);
       window.removeEventListener("focus", onFocus);
     };
-  }, [load]);
+  }, [fetchHistory]);
 
   const visible: HistoryView = sameQuery(view.query, query)
     ? view
@@ -178,9 +181,7 @@ export default function TransactionHistory({
             type="button"
             className="mt-3 text-xs font-medium text-purple-200 underline underline-offset-2 hover:text-white disabled:cursor-not-allowed disabled:opacity-50"
             disabled={visible.kind === "retrying"}
-            onClick={() => {
-              void load("retry");
-            }}
+            onClick={retry}
           >
             {visible.kind === "retrying" ? "Retrying…" : "Try again"}
           </button>

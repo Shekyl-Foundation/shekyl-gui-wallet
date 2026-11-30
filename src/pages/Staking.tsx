@@ -46,7 +46,7 @@ export default function Staking() {
   const { phase } = useWallet();
   const walletOpen = phase === "ready";
 
-  const [status, setStatus] = useState<StakerStatusInfo | null>(null);
+  const [statusRead, setStatus] = useState<StakerStatusInfo | null>(null);
   const [drain, setDrain] = useState<DrainBalance | null>(null);
   const [password, setPassword] = useState("");
   const [activating, setActivating] = useState(false);
@@ -55,11 +55,27 @@ export default function Staking() {
     null,
   );
 
+  // A read made for another wallet session is never shown. When the wallet
+  // opens or closes, the status and the drain are dropped; when staking
+  // turns on or off, the drain is. Done during render (React's "adjusting
+  // state when a prop changes"), so no effect sets state as it starts.
+  const [statusFor, setStatusFor] = useState(walletOpen);
+  if (statusFor !== walletOpen) {
+    setStatusFor(walletOpen);
+    setStatus(null);
+    setDrain(null);
+  }
+  // A status read that answers after the wallet closed is not shown.
+  const status = walletOpen ? statusRead : null;
+  const drainKey = walletOpen && status?.staking_enabled === true;
+  const [drainFor, setDrainFor] = useState(drainKey);
+  if (drainFor !== drainKey) {
+    setDrainFor(drainKey);
+    setDrain(null);
+  }
+
   const refreshStatus = useCallback(() => {
-    if (!walletOpen) {
-      setStatus(null);
-      return;
-    }
+    if (!walletOpen) return;
     invoke<StakerStatusInfo>("get_staker_status")
       .then(setStatus)
       .catch(() => setStatus(null));
@@ -72,16 +88,14 @@ export default function Staking() {
   // Drainable (P) is a staker-only figure; poll it alongside status, but only
   // once the wallet is an active staker (a non-staker's core read is a plain
   // Ok(0) — no point showing it outside the active panel). A fault or a closed
-  // wallet resets to null → the panel renders "—", never a fabricated zero; the
-  // transient "syncing" arm is the only non-value render (DS-PR-3, rule 82).
+  // wallet resets to null (above, in render) → the panel renders "—", never a
+  // fabricated zero; the transient "syncing" arm is the only non-value render
+  // (DS-PR-3, rule 82).
   // The `cancelled` guard (matching ShardCoverageGallery) drops a late-resolving read if
   // the wallet closes / staking is disabled / the component unmounts first, so
   // a stale in-flight value can never re-populate `drain` after the reset.
   useEffect(() => {
-    if (!walletOpen || !status?.staking_enabled) {
-      setDrain(null);
-      return;
-    }
+    if (!drainKey) return;
     let cancelled = false;
     invoke<DrainBalance>("get_drain_balance")
       .then((d) => {
@@ -93,7 +107,7 @@ export default function Staking() {
     return () => {
       cancelled = true;
     };
-  }, [walletOpen, status?.staking_enabled, health]);
+  }, [drainKey, health]);
 
   const emSharePct = health ? (health.stake_share / 1_000_000) * 100 : 0;
 

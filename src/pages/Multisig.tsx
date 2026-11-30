@@ -82,23 +82,33 @@ export default function Multisig() {
     { outputIndex: number; outputPubkey: string; assignedProver: number; amount: string }[]
   >([]);
 
-  const loadInfo = useCallback(async () => {
-    try {
-      const result = await invoke<MultisigInfo>("get_multisig_info");
-      setInfo(result);
-      if (result.is_multisig) setTab("dashboard");
-    } catch {
-      setInfo(null);
-    } finally {
-      setLoading(false);
-    }
-  }, []);
+  const loadInfo = useCallback(
+    (): Promise<void> =>
+      invoke<MultisigInfo>("get_multisig_info")
+        .then((result) => {
+          setInfo(result);
+          if (result.is_multisig) setTab("dashboard");
+        })
+        .catch(() => {
+          setInfo(null);
+        })
+        .finally(() => {
+          setLoading(false);
+        }),
+    [],
+  );
 
   useEffect(() => {
-    loadInfo();
+    void loadInfo();
   }, [loadInfo]);
 
-  const nowSecs = Math.floor(Date.now() / 1000);
+  // The clock an intent's time left is read against: state, ticked each
+  // minute, so a render never reads the time and the countdown moves.
+  const [nowSecs, setNowSecs] = useState(() => Math.floor(Date.now() / 1000));
+  useEffect(() => {
+    const id = setInterval(() => setNowSecs(Math.floor(Date.now() / 1000)), 60_000);
+    return () => clearInterval(id);
+  }, []);
   const stuckIntents = intents.filter((i) => i.state === "signed");
   const fingerprintChanged =
     provenanceHistory.length > 1 &&
@@ -428,7 +438,8 @@ function AlertBanner({ severity, icon, title, children, onDismiss }: AlertBanner
 function SetupGroup({ onCreated }: { onCreated: () => void }) {
   const [nTotal, setNTotal] = useState(2);
   const [mRequired, setMRequired] = useState(2);
-  const [keys, setKeys] = useState<string[]>([""]);
+  // One key field per participant: resized where nTotal changes.
+  const [keys, setKeys] = useState<string[]>(() => Array.from({ length: nTotal }, () => ""));
   const [error, setError] = useState<string | null>(null);
   const [creating, setCreating] = useState(false);
 
@@ -436,13 +447,14 @@ function SetupGroup({ onCreated }: { onCreated: () => void }) {
     setKeys((prev) => prev.map((k, i) => (i === idx ? value : k)));
   }
 
-  useEffect(() => {
+  function changeTotal(n: number) {
+    setNTotal(n);
     setKeys((prev) => {
       const next = [...prev];
-      while (next.length < nTotal) next.push("");
-      return next.slice(0, nTotal);
+      while (next.length < n) next.push("");
+      return next.slice(0, n);
     });
-  }, [nTotal]);
+  }
 
   async function handleCreate(e: React.FormEvent) {
     e.preventDefault();
@@ -480,7 +492,7 @@ function SetupGroup({ onCreated }: { onCreated: () => void }) {
             min={1}
             max={7}
             value={nTotal}
-            onChange={(e) => setNTotal(Number(e.target.value))}
+            onChange={(e) => changeTotal(Number(e.target.value))}
           />
         </div>
         <div className="space-y-2">
