@@ -17,11 +17,13 @@ export function rejected(value: CommandRejection): Promise<never> {
 /**
  * An `invoke` mock that answers each call from `answer`, called at once.
  * `answer` returns the command's value, or `rejected(...)` for a failure.
+ * A throw from `answer` becomes a rejection, as it does in an async
+ * function, so `invoke` never throws where the app awaits it.
  */
 export function answering<A extends unknown[]>(
   answer: (...args: A) => unknown,
 ): (...args: A) => Promise<unknown> {
-  return (...args) => Promise.resolve(answer(...args));
+  return (...args) => new Promise((resolve) => resolve(answer(...args)));
 }
 
 /** Runs `step` inside `act`, then lets what it resolved settle. */

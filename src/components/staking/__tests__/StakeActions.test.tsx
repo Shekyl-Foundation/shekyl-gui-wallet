@@ -43,8 +43,9 @@ function route(handlers: Record<string, Handler>) {
   vi.mocked(invoke).mockImplementation((cmd, args) => {
     const handler = handlers[cmd];
     if (!handler) return Promise.reject(new Error(`unrouted invoke ${String(cmd)}`));
-    // A handler fails a command by returning rejected(...), never by throwing.
-    return Promise.resolve(handler(args as Record<string, unknown>));
+    // A handler fails a command with rejected(...); a throw becomes a
+    // rejection too, as in an async function.
+    return new Promise((resolve) => resolve(handler(args as Record<string, unknown>)));
   });
 }
 
