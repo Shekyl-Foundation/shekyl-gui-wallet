@@ -5852,6 +5852,10 @@ dependencies = [
 [[package]]
 name = "shekyl-standoff"
 version = "3.1.0"
+dependencies = [
+ "shekyl-economics",
+ "shekyl-wire",
+]
 
 [[package]]
 name = "shekyl-store-codec"
@@ -5963,8 +5967,8 @@ name = "shekyl-tx-weight"
 version = "3.1.0"
 dependencies = [
  "shekyl-crypto-pq",
+ "shekyl-curve-generators",
  "shekyl-curve-io",
- "shekyl-fcmp",
  "shekyl-types",
  "shekyl-wire",
 ]
