@@ -100,10 +100,10 @@ jobs:
             --out core-archives
 
       # The commit the Engine crates compile against: the tag's, or for a
-      # dry run the commit its archives were built from (their shared
-      # suffix, gitian's tag input, resolved in core and matched to what the
-      # Linux daemon reports). Never the run's head_sha: a dispatch on one
-      # commit can build another.
+      # dry run the commit its archives were built from (the version they
+      # share, as core's `cargo xtask archive-version` names a build,
+      # resolved in core and matched to what the Linux daemon reports).
+      # Never the run's head_sha: a dispatch on one commit can build another.
       - name: The core commit
         id: commit
         env:

@@ -2,6 +2,15 @@
 
 ## [Unreleased]
 
+- **A release dry run reads core's archive names again.** Core's release
+  grammar changed how gitian names its archives: a commit build is now
+  `<version>-<nine hex digits>` (`3.1.0-989107dc1`) and a release
+  `v<version>`. `core_archive.py archive-commit` read the old bare commit
+  prefix, took `3.1.0-989107dc1` for a tag, and refused every dry run. It
+  now resolves both forms, refuses any other name without asking GitHub, and
+  checks that the Linux daemon reports the same build, release or commit,
+  that the archives are named with.
+
 - **The rules are shekyl-core's estate set plus the GUI's own series, and CI
   holds both.** The estate rules (00-99) and their three gates are copied
   verbatim from shekyl-core. One light job in `ci.yml` runs all three
