@@ -222,8 +222,7 @@ mod tests {
                 "height": 10,
                 "reward": "5000000000",
                 "difficulty": "0x2a3f1c",
-                "cause": null,
-                "txpool_retired": false
+                "cause": null
             }))
             .expect("a 4.0 mine_status reply");
         let m = mining_status(ms);
