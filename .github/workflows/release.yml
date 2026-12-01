@@ -433,9 +433,27 @@ jobs:
       # build and the dry run alike. The installed tree above must carry this
       # exact exe. The gate, its allowlists and the source its line tables
       # name are the core checkout this build compiled against. It reads the
-      # PDB with LLVM's native reader (llvm-symbolizer), validated at LLVM 22
-      # on PR C's MSVC binaries; an older LLVM is refused rather than trusted,
-      # since a reader that drops inline frames would hide branches.
+      # PDB with LLVM's native reader (llvm-symbolizer), pinned at 22.1.3 by
+      # the step above: a reader that drops inline frames would hide branches,
+      # so another version is refused rather than trusted.
+      # The gate's PDB reader is pinned: LLVM 22.1.3, the release the pre-fix
+      # negative control ran (shekyl-core CRYPTO_AUDIT.md §2.2; Rick,
+      # 2026-11-30). The official installer is checked against its published
+      # SHA-256 before it runs. A change of pin re-runs that control first.
+      - name: Install the pinned LLVM for the branch gate (Windows)
+        if: startsWith(matrix.platform, 'windows')
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $url = 'https://github.com/llvm/llvm-project/releases/download/llvmorg-22.1.3/LLVM-22.1.3-win64.exe'
+          $want = '72ca54c3b7940615776d8994c0b918a1d8c4981bdcf13b439eaa86a1bd477001'
+          $exe = Join-Path $env:RUNNER_TEMP 'LLVM-22.1.3-win64.exe'
+          Invoke-WebRequest -Uri $url -OutFile $exe -MaximumRetryCount 3
+          $got = (Get-FileHash -Algorithm SHA256 $exe).Hash.ToLower()
+          if ($got -ne $want) { throw "LLVM installer SHA-256 $got, pinned $want" }
+          $p = Start-Process -FilePath $exe -ArgumentList '/S', '/D=C:\llvm-22.1.3' -Wait -PassThru
+          if ($p.ExitCode -ne 0) { throw "the LLVM installer exited $($p.ExitCode)" }
+
       - name: Constant-time branch gate on the wallet exe (Windows)
         if: startsWith(matrix.platform, 'windows')
         shell: bash
@@ -450,16 +468,11 @@ jobs:
             [ -f "$f" ] && [ "$(sha256sum "$f" | cut -d' ' -f1)" = "$want" ] && found=1
           done
           [ "$found" = 1 ] || { echo "::error::the installer does not carry the exe the gate reads"; exit 1; }
-          llvm=""
-          vswhere="/c/Program Files (x86)/Microsoft Visual Studio/Installer/vswhere.exe"
-          vs="$("$vswhere" -latest -products '*' -find 'VC/Tools/Llvm/x64/bin' 2>/dev/null | head -n 1 | tr -d '\r' || true)"
-          for d in "${vs:+$(cygpath -u "$vs")}" "/c/Program Files/LLVM/bin"; do
-            if [ -n "$d" ] && [ -x "$d/llvm-symbolizer.exe" ] && [ -x "$d/llvm-objdump.exe" ]; then llvm="$d"; break; fi
-          done
-          [ -n "$llvm" ] || { echo "::error::no LLVM with llvm-symbolizer and llvm-objdump on the runner"; exit 1; }
-          major="$("$llvm/llvm-symbolizer.exe" --version | sed -n 's/.*LLVM version \([0-9]*\).*/\1/p' | head -n 1)"
-          echo "LLVM $major at $llvm"
-          [ -n "$major" ] && [ "$major" -ge 22 ] || { echo "::error::LLVM $major: the gate's PDB reader is validated from LLVM 22"; exit 1; }
+          llvm="/c/llvm-22.1.3/bin"
+          version="$("$llvm/llvm-symbolizer.exe" --version | sed -n 's/.*LLVM version \([0-9.]*\).*/\1/p' | head -n 1)"
+          echo "llvm-symbolizer: LLVM $version at $llvm"
+          "$llvm/llvm-objdump.exe" --version | head -n 3
+          [ "$version" = "22.1.3" ] || { echo "::error::LLVM $version: the gate's reader is pinned at 22.1.3"; exit 1; }
           export PATH="$llvm:$PATH"
           cd ../shekyl-core
           python scripts/ci/ct_branch_gate.py "$exe" x86_64-msvc \
