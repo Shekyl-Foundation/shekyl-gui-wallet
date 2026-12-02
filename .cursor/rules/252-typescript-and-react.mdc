@@ -48,9 +48,11 @@ Every rule of the hooks set is on (ruled 2026-11-30), these two among them:
 
 - `react-hooks/set-state-in-effect`: an effect never sets state as it
   starts. A read sets state in its promise's callbacks; a retry sets
-  "loading" in its click handler; state that follows a prop (the wallet
-  opening, a new query) is reset during render or derived, never by an
-  effect.
+  "loading" in its click handler; state that follows a prop is reset
+  during render or derived, never by an effect. A transaction history of
+  another query shows as loading. A shard frame shows the answer for this
+  shard and attempt. The staking page drops its drainable figure when
+  staking turns on or off.
 - `react-hooks/purity`: render calls nothing impure. The time is state
   ticked by an interval, and a random draw is made in the handler that
   needs it.
