@@ -23,6 +23,11 @@ of these is a change to that gate or file, made in the same pull request.
   `npm ci` stops on any other Node. Its comment gives the reason: on an
   unsupported Node every vitest worker crashed inside undici.
 - **`.nvmrc` is a version inside that range,** or CI's own install refuses.
+- **That range is `.nvmrc`'s major line** (ruled 2026-11-30): `^24.15.0`,
+  the 24 line from the floor jsdom requires. A Node of another major is
+  refused at install, so the only line that installs is the one CI tests.
+  Moving `.nvmrc` to another major moves `engines` with it in the same
+  change, or CI's own `npm ci` refuses.
 
 ## Dependencies
 

@@ -331,6 +331,5 @@ mod tests {
         "peer_inbound_count",
         "alt_count",
         "rpc_connections",
-        "txpool_retired",
     ];
 }
