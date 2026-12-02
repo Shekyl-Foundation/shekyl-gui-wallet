@@ -158,6 +158,11 @@ jobs:
       # The release-only Tauri config: `tor/` and `tor-licenses/` as their
       # own resource directories (TB-7: nothing else in `tor/`).
       RELEASE_CONFIG: src-tauri/tauri.release.conf.json
+      # The Windows branch gate's PDB reader. One pin, read by the install
+      # step and by the version check. 22.1.3 is the release the pre-fix
+      # negative control ran (shekyl-core CRYPTO_AUDIT.md §2.2).
+      LLVM_BRANCH_GATE_RELEASE: "22.1.3"
+      LLVM_BRANCH_GATE_SHA256: "72ca54c3b7940615776d8994c0b918a1d8c4981bdcf13b439eaa86a1bd477001"
     steps:
       - uses: actions/checkout@v7
 
@@ -428,32 +433,40 @@ jobs:
             --shekyld "$dir\shekyld.exe" --tor-file "$dir\tor\tor.exe"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
-      # shekyl-core's shipped-binary branch gate (CA-2, CRYPTO_AUDIT.md §2.2)
-      # on the wallet exe, in this job, before anything is uploaded: a tag
-      # build and the dry run alike. The installed tree above must carry this
-      # exact exe. The gate, its allowlists and the source its line tables
-      # name are the core checkout this build compiled against. It reads the
-      # PDB with LLVM's native reader (llvm-symbolizer), pinned at 22.1.3 by
-      # the step above: a reader that drops inline frames would hide branches,
-      # so another version is refused rather than trusted.
-      # The gate's PDB reader is pinned: LLVM 22.1.3, the release the pre-fix
-      # negative control ran (shekyl-core CRYPTO_AUDIT.md §2.2; Rick,
-      # 2026-11-30). The official installer is checked against its published
-      # SHA-256 before it runs. A change of pin re-runs that control first.
+      # The gate's PDB reader. LLVM_BRANCH_GATE_RELEASE is the version, and
+      # LLVM_BRANCH_GATE_SHA256 is the official installer's digest. The
+      # installer is checked before it runs. The next step refuses any other
+      # version: a reader that drops inline frames would hide branches. A
+      # change of pin re-runs the pre-fix negative control first.
       - name: Install the pinned LLVM for the branch gate (Windows)
         if: startsWith(matrix.platform, 'windows')
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
-          $url = 'https://github.com/llvm/llvm-project/releases/download/llvmorg-22.1.3/LLVM-22.1.3-win64.exe'
-          $want = '72ca54c3b7940615776d8994c0b918a1d8c4981bdcf13b439eaa86a1bd477001'
-          $exe = Join-Path $env:RUNNER_TEMP 'LLVM-22.1.3-win64.exe'
+          $version = $env:LLVM_BRANCH_GATE_RELEASE
+          $want = $env:LLVM_BRANCH_GATE_SHA256
+          if (-not $version -or -not $want) { throw "the branch gate's LLVM pin is unset" }
+          $url = "https://github.com/llvm/llvm-project/releases/download/llvmorg-$version/LLVM-$version-win64.exe"
+          $exe = Join-Path $env:RUNNER_TEMP "LLVM-$version-win64.exe"
           Invoke-WebRequest -Uri $url -OutFile $exe -MaximumRetryCount 3
           $got = (Get-FileHash -Algorithm SHA256 $exe).Hash.ToLower()
-          if ($got -ne $want) { throw "LLVM installer SHA-256 $got, pinned $want" }
-          $p = Start-Process -FilePath $exe -ArgumentList '/S', '/D=C:\llvm-22.1.3' -Wait -PassThru
+          if ($got -ne $want.ToLower()) { throw "LLVM installer SHA-256 $got, pinned $want" }
+          $dest = "C:\llvm-$version"
+          $p = Start-Process -FilePath $exe -ArgumentList '/S', "/D=$dest" -Wait -PassThru
           if ($p.ExitCode -ne 0) { throw "the LLVM installer exited $($p.ExitCode)" }
+          foreach ($tool in 'llvm-symbolizer.exe', 'llvm-objdump.exe') {
+            $path = Join-Path $dest "bin\$tool"
+            if (-not (Test-Path $path)) { throw "LLVM $version installed without $tool" }
+          }
 
+      # shekyl-core's shipped-binary branch gate (CA-2, CRYPTO_AUDIT.md §2.2)
+      # on the wallet exe, in this job, before anything is uploaded: a tag
+      # build and the dry run alike. The installed tree above must carry this
+      # exact exe. The gate, its release subject set, its allowlists and the
+      # source its line tables name are the core checkout this build compiled
+      # against. Omitting --subject takes that script's release set, the same
+      # one core's own release legs take. A checkout whose script still
+      # requires --subject fails here.
       - name: Constant-time branch gate on the wallet exe (Windows)
         if: startsWith(matrix.platform, 'windows')
         shell: bash
@@ -468,17 +481,37 @@ jobs:
             [ -f "$f" ] && [ "$(sha256sum "$f" | cut -d' ' -f1)" = "$want" ] && found=1
           done
           [ "$found" = 1 ] || { echo "::error::the installer does not carry the exe the gate reads"; exit 1; }
-          llvm="/c/llvm-22.1.3/bin"
-          version="$("$llvm/llvm-symbolizer.exe" --version | sed -n 's/.*LLVM version \([0-9.]*\).*/\1/p' | head -n 1)"
-          echo "llvm-symbolizer: LLVM $version at $llvm"
-          "$llvm/llvm-objdump.exe" --version | head -n 3
-          [ "$version" = "22.1.3" ] || { echo "::error::LLVM $version: the gate's reader is pinned at 22.1.3"; exit 1; }
+          pin="${LLVM_BRANCH_GATE_RELEASE:?LLVM_BRANCH_GATE_RELEASE is unset}"
+          llvm="/c/llvm-${pin}/bin"
+          # Read each banner whole, then take its one version line. A pipe to
+          # head closes early; llvm-objdump then exits EX_IOERR, and under
+          # pipefail that status fails the step before the pin is compared.
+          llvm_release() {
+            local banner release
+            banner="$("$1" --version)" || return 1
+            release="$(printf '%s\n' "$banner" | sed -n 's/.*LLVM version \([0-9.]*\).*/\1/p')" || return 1
+            case "$release" in
+              ""|*$'\n'*) return 1 ;;
+            esac
+            printf '%s\n' "$release"
+          }
+          symbolizer="$(llvm_release "$llvm/llvm-symbolizer.exe")" || {
+            echo "::error::llvm-symbolizer at $llvm did not report one LLVM version"
+            exit 1
+          }
+          objdump="$(llvm_release "$llvm/llvm-objdump.exe")" || {
+            echo "::error::llvm-objdump at $llvm did not report one LLVM version"
+            exit 1
+          }
+          echo "llvm-symbolizer: LLVM ${symbolizer} at $llvm"
+          echo "llvm-objdump: LLVM ${objdump}"
+          [ "$symbolizer" = "$pin" ] && [ "$objdump" = "$pin" ] || {
+            echo "::error::LLVM symbolizer ${symbolizer}, objdump ${objdump}: the gate's reader is pinned at ${pin}"
+            exit 1
+          }
           export PATH="$llvm:$PATH"
           cd ../shekyl-core
           python scripts/ci/ct_branch_gate.py "$exe" x86_64-msvc \
-            --subject helioselene-field --subject fips203 --subject fips204-helpers \
-            --subject divisors --subject ff-batch \
-            --report-only prover --report-only fips204 \
             --allow scripts/ci/ct-branch-gate/allowlist.tsv \
             --allow scripts/ci/ct-branch-gate/allowlist-divisors.tsv
 
