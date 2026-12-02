@@ -5,12 +5,12 @@
 - **The two React hooks rules that were off are on.** ESLint now runs
   `react-hooks/set-state-in-effect` and `react-hooks/purity`, and the
   fourteen places they flagged are fixed. Reads set state when they answer,
-  not as their effect starts; retries say "loading" from their own button. A
-  closed or reopened wallet drops the staking page's status and drainable
-  figure during render, so a read made for one wallet session is never shown
-  in another. The multisig page reads the time from a clock held in state,
-  not during render. The seed-phrase quiz draws its four positions once,
-  when the wallet is created. Rule 252 states both rules.
+  not as their effect starts; retries say "loading" from their own button.
+  The staking page drops its drainable figure when staking turns on or off.
+  The wallet closing unmounts that page, so the figure is never carried
+  into another wallet. The multisig page reads the time from a clock held
+  in state, not during render. The seed-phrase quiz draws its four positions
+  once, when the wallet is created. Rule 252 states both rules.
 
 - **The front end installs on Node 24 only.** `package.json`'s `engines` is
   `^24.15.0`, the major line `.nvmrc` pins and CI tests. It admitted Node 22
