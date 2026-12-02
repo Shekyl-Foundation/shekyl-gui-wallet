@@ -47,20 +47,24 @@ export function WalletProvider({ children }: { children: ReactNode }) {
   const loadWallets = useCallback((): Promise<void> => {
     const read = ++folderRead.current;
     const newest = () => read === folderRead.current;
-    // A chain, not awaits: state is set only in its callbacks, after the
-    // reads answer, never in the effect that starts it.
-    return invoke<void>("check_wallet_dir")
-      .then(() => invoke<WalletDirResponse>("get_wallet_dir"))
-      .then((resp) =>
-        invoke<WalletFileInfo[]>("check_wallet_files").then((files) => {
-          if (!newest()) return;
-          setWalletDir(resp.dir);
-          setWalletDirFallbackFrom(resp.fallback_from ?? null);
-          setWalletFiles(files);
-          setError(null);
-          setPhase((prev) => (prev === "ready" ? prev : phaseFor(files)));
-        }),
-      )
+    // The three reads stay a straight sequence. State is committed in the
+    // callbacks below: the effect calls this function, and a setState after
+    // an await inside it still counts as setting state in the effect.
+    const readFolder = async () => {
+      await invoke<void>("check_wallet_dir");
+      const resp = await invoke<WalletDirResponse>("get_wallet_dir");
+      const files = await invoke<WalletFileInfo[]>("check_wallet_files");
+      return { resp, files };
+    };
+    return readFolder()
+      .then(({ resp, files }) => {
+        if (!newest()) return;
+        setWalletDir(resp.dir);
+        setWalletDirFallbackFrom(resp.fallback_from ?? null);
+        setWalletFiles(files);
+        setError(null);
+        setPhase((prev) => (prev === "ready" ? prev : phaseFor(files)));
+      })
       .catch((e: unknown) => {
         if (!newest()) return;
         setWalletFiles([]);
@@ -102,7 +106,7 @@ export function WalletProvider({ children }: { children: ReactNode }) {
   }, [loadWallets]);
 
   useEffect(() => {
-    loadWallets();
+    void loadWallets();
     // Leaving numbers out the read in flight.
     return () => {
       folderRead.current += 1;
