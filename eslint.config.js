@@ -31,4 +31,13 @@ export default defineConfig([
       '@typescript-eslint/no-floating-promises': 'error',
     },
   },
+  {
+    // invoke rejects with the command's own value, never an Error.
+    // rejected() is that delivery, so the rule that wants an Error is off
+    // for this file alone (rule 252).
+    files: ['src/test/tauri.ts'],
+    rules: {
+      '@typescript-eslint/prefer-promise-reject-errors': 'off',
+    },
+  },
 ])

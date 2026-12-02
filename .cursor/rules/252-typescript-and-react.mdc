@@ -42,7 +42,8 @@ The type-checked set and two more of its rules are on (ruled 2026-11-30):
   catches its own failure and says it.
 - In tests, a command fails as `invoke` delivers it, with the command's own
   value (a string or an object, never an `Error`): `rejected(...)` in
-  `src/test/tauri.ts`.
+  `src/test/tauri.ts`. `@typescript-eslint/prefer-promise-reject-errors`
+  is off for that file alone, because that value is not an `Error`.
 
 Every rule of the hooks set is on (ruled 2026-11-30), these two among them:
 
