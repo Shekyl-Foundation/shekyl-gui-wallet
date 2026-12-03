@@ -44,30 +44,38 @@ export function WalletProvider({ children }: { children: ReactNode }) {
    * list's to decide. A folder that cannot be read (a file in its place, a
    * refused permission) is said, never shown as no wallets.
    */
-  const loadWallets = useCallback(async () => {
+  const loadWallets = useCallback((): Promise<void> => {
     const read = ++folderRead.current;
     const newest = () => read === folderRead.current;
-    try {
+    // The three reads stay a straight sequence. State is committed in the
+    // callbacks below: the effect calls this function, and a setState after
+    // an await inside it still counts as setting state in the effect.
+    const readFolder = async () => {
       await invoke<void>("check_wallet_dir");
       const resp = await invoke<WalletDirResponse>("get_wallet_dir");
       const files = await invoke<WalletFileInfo[]>("check_wallet_files");
-      if (!newest()) return;
-      setWalletDir(resp.dir);
-      setWalletDirFallbackFrom(resp.fallback_from ?? null);
-      setWalletFiles(files);
-      setError(null);
-      setPhase((prev) => (prev === "ready" ? prev : phaseFor(files)));
-    } catch (e) {
-      if (!newest()) return;
-      setWalletFiles([]);
-      setError(
-        `Could not start wallet service: ${String(e)}. ` +
-          "The wallet runs inside this app — nothing separate to install. " +
-          "This step only finds the wallet folder, so choose a different " +
-          "folder in Settings if the current one can't be used.",
-      );
-      setPhase((prev) => (prev === "ready" ? prev : "no_wallet"));
-    }
+      return { resp, files };
+    };
+    return readFolder()
+      .then(({ resp, files }) => {
+        if (!newest()) return;
+        setWalletDir(resp.dir);
+        setWalletDirFallbackFrom(resp.fallback_from ?? null);
+        setWalletFiles(files);
+        setError(null);
+        setPhase((prev) => (prev === "ready" ? prev : phaseFor(files)));
+      })
+      .catch((e: unknown) => {
+        if (!newest()) return;
+        setWalletFiles([]);
+        setError(
+          `Could not start wallet service: ${String(e)}. ` +
+            "The wallet runs inside this app — nothing separate to install. " +
+            "This step only finds the wallet folder, so choose a different " +
+            "folder in Settings if the current one can't be used.",
+        );
+        setPhase((prev) => (prev === "ready" ? prev : "no_wallet"));
+      });
   }, []);
 
   /** The folder in effect alone, for a view that has none yet. */
@@ -98,7 +106,7 @@ export function WalletProvider({ children }: { children: ReactNode }) {
   }, [loadWallets]);
 
   useEffect(() => {
-    loadWallets();
+    void loadWallets();
     // Leaving numbers out the read in flight.
     return () => {
       folderRead.current += 1;

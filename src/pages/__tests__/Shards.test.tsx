@@ -195,6 +195,30 @@ describe("Shards", () => {
     expect(document.querySelector("img")).toBeNull();
   });
 
+  // A frame shows only the answer to its own request. A retry is a new
+  // request, so until it answers the frame is fetching, never the fault it
+  // replaces. Red edit: show any answer, whatever request it answers.
+  it("shows a retry as fetching until its own answer comes", async () => {
+    const user = userEvent.setup();
+    let views = 0;
+    vi.mocked(invoke).mockImplementation((cmd: string) => {
+      if (cmd === "list_shards") return Promise.resolve(SAMPLE_LIST);
+      if (cmd === "get_shard_view") {
+        views += 1;
+        if (views === 1) {
+          return Promise.reject({ code: "SHARD_UNAVAILABLE", message: "no holder served it" });
+        }
+        return new Promise<never>(() => {});
+      }
+      return Promise.resolve(null);
+    });
+    renderShards();
+    await user.click(await screen.findByRole("button", { name: /Archive #2/i }));
+    await user.click(await screen.findByLabelText("Could not be retrieved; retry"));
+    expect(await screen.findByLabelText("Fetching")).toBeInTheDocument();
+    expect(screen.queryByLabelText("Could not be retrieved; retry")).toBeNull();
+  });
+
   it("retries a shard that could not be retrieved when asked", async () => {
     const user = userEvent.setup();
     let views = 0;

@@ -21,9 +21,9 @@ export default function CreatedWalletAddress() {
   /** Monotonic generation so a late response cannot overwrite a retry. */
   const gen = useRef(0);
 
-  const readAddress = useCallback(() => {
+  /** Reads, and sets state only when the read answers. */
+  const fetchAddress = useCallback(() => {
     const mine = ++gen.current;
-    setRead({ kind: "loading" });
     invoke<PrimaryAddress>("get_primary_address")
       .then((response) => {
         if (mine === gen.current) setRead({ kind: "ready", address: response.address });
@@ -33,12 +33,18 @@ export default function CreatedWalletAddress() {
       });
   }, []);
 
+  /** A retry says it is reading again, then reads. */
+  const retryAddress = useCallback(() => {
+    setRead({ kind: "loading" });
+    fetchAddress();
+  }, [fetchAddress]);
+
   useEffect(() => {
-    readAddress();
+    fetchAddress();
     return () => {
       gen.current += 1;
     };
-  }, [readAddress]);
+  }, [fetchAddress]);
 
   return (
     <div className="space-y-2">
@@ -52,7 +58,7 @@ export default function CreatedWalletAddress() {
           <p className="text-xs text-red-200">{ADDRESS_UNREAD}</p>
           <button
             type="button"
-            onClick={readAddress}
+            onClick={retryAddress}
             className="text-xs font-medium text-purple-200 underline underline-offset-2 hover:text-white"
           >
             Try again
