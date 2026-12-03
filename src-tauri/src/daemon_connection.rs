@@ -187,7 +187,7 @@ pub struct ChainHealth {
     /// A 128-bit value, as a decimal string.
     pub difficulty: String,
     pub tx_count: u64,
-    /// `null` while the node's pool is retired.
+    /// `null` when the node withholds the pool part from this wallet.
     pub txpool_count: Option<u64>,
     pub synchronized: bool,
     /// Coins emitted so far.
