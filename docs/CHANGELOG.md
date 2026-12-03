@@ -11,6 +11,21 @@
   checks that the Linux daemon reports the same build, release or commit,
   that the archives are named with.
 
+- **The two React hooks rules that were off are on.** ESLint now runs
+  `react-hooks/set-state-in-effect` and `react-hooks/purity`, and the
+  fourteen places they flagged are fixed. Reads set state when they answer,
+  not as their effect starts; retries say "loading" from their own button.
+  The staking page drops its drainable figure when staking turns on or off.
+  The wallet closing unmounts that page, so the figure is never carried
+  into another wallet. The multisig page reads the time from a clock held
+  in state, not during render. The seed-phrase quiz draws its four positions
+  once, when the wallet is created. Rule 252 states both rules.
+
+- **The front end installs on Node 24 only.** `package.json`'s `engines` is
+  `^24.15.0`, the major line `.nvmrc` pins and CI tests. It admitted Node 22
+  and 26 too, which no CI run installs on. `.npmrc`'s `engine-strict=true`
+  refuses any other Node at `npm install` and `npm ci`. Rule 251 states it.
+
 - **The rules are shekyl-core's estate set plus the GUI's own series, and CI
   holds both.** The estate rules (00-99) and their three gates are copied
   verbatim from shekyl-core. One light job in `ci.yml` runs all three

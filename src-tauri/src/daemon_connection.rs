@@ -279,7 +279,7 @@ fn chain_health(
             .get()
             .to_string(),
         tx_count: status.tx_count.shown().ok_or_else(withheld)?.0,
-        txpool_count: status.txpool_count.shown().and_then(|c| c.0).map(|c| c.0),
+        txpool_count: status.txpool_count.shown().map(|c| c.0),
         synchronized: status.synchronized,
         emission: status.emission.shown().ok_or_else(withheld)?,
         emission_multiplier: status.emission_multiplier.shown().ok_or_else(withheld)?.0,
