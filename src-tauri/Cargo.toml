@@ -32,6 +32,12 @@ shekyl-scanner = { path = "../../shekyl-core/rust/shekyl-scanner" }
 shekyl-rpc-client = { path = "../../shekyl-core/rust/shekyl-rpc-client" }
 shekyl-rpc-types = { path = "../../shekyl-core/rust/shekyl-rpc-types" }
 shekyl-rpc-transport = { path = "../../shekyl-core/rust/shekyl-rpc-transport" }
+# A node on another computer is named with core's own option kinds
+# (`daemon-endpoint`, `daemon-socks`), so the GUI accepts what the CLI does.
+shekyl-options = { path = "../../shekyl-core/rust/shekyl-options" }
+# The grant a node refused, read from its refusal's typed parameter, and the
+# ceiling the operator's command restores (RT-W12).
+shekyl-rpc-grants = { path = "../../shekyl-core/rust/shekyl-rpc-grants" }
 # The launcher the wallet starts its node with, holding the node's owning
 # connection (GUI_SYNC_LANE.md GS-2). One copy per process: it holds the
 # process's one spawn lock (scripts/ci/check_one_spawn_lock.py).
@@ -97,6 +103,8 @@ shekyl-rpc-rendezvous = { path = "../../shekyl-core/rust/shekyl-rpc-rendezvous" 
 # A live test holds a data directory's lock as a daemon does (`Lock::take`),
 # so the wallet's node meets a held directory with no second daemon.
 shekyl-daemon-config = { path = "../../shekyl-core/rust/shekyl-daemon-config" }
+# A test makes a node's real key pair to export its bundle.
+shekyl-rpc-channel = { path = "../../shekyl-core/rust/shekyl-rpc-channel" }
 
 # fips204 0.5.0 with no conditional branch on a secret coefficient under
 # `overflow-checks = true`, and with the NTT path's range hardened (the record

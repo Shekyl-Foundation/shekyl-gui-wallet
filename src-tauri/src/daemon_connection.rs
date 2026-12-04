@@ -4,19 +4,19 @@
 // BSD-3-Clause
 
 //! The daemon this wallet talks to: where it points, what pointing there
-//! discloses, and how the node is doing.
+//! discloses, the key this account presents, and how the node is doing.
 //!
 //! Carved out of `commands.rs` when the disclosure surface pushed that file
-//! back over its ratchet ceiling. The three belong together: they are the
-//! same question asked three ways, and every one of them reads
-//! `AppState::node_address`. Splitting by feature is what the ratchet asks
-//! for instead of a raised ceiling
-//! (`.cursor/rules/227-composition-decomposition.mdc`).
+//! back over its ratchet ceiling. They belong together: they are the same
+//! question asked several ways, and every one of them reads which node the
+//! wallet reads. Splitting by feature is what the ratchet asks for instead
+//! of a raised ceiling (`.cursor/rules/227-composition-decomposition.mdc`).
 
 use serde::Serialize;
 use tauri::State;
 
 use crate::daemon_rpc;
+use crate::remote_node::{NodeAccess, RemoteInput, RemoteNode};
 use crate::state::{AppState, NetworkType};
 use shekyl_rpc_client::wire::block::{BlockHeader, BlockSelect, HeaderSelect};
 use shekyl_rpc_client::wire::chain::{Curve, CurveSelect};
@@ -26,152 +26,157 @@ use shekyl_rpc_client::wire::{BlockHeaderShow, CurveShow, DaemonStatus};
 use shekyl_rpc_types::kinds::NoParams;
 use shekyl_units::AtomicUnitsString;
 
-/// What setting a daemon URL exposes, returned to the panel that set it.
+/// Which node the wallet reads, and what reading it discloses, returned to
+/// the panel that set it.
 ///
-/// `warnings` is empty for a daemon on this machine, which is the default
-/// and the supported configuration. A daemon that is not loopback carries
-/// the §1 operator statement of shekyl-core's `RPC_TRANSPORT_POSTURE.md`:
-/// whoever runs that daemon sees which blocks this wallet asks for and what
-/// it broadcasts. The wallet does not refuse it — the operator may well own
-/// the far end — it says what is true, where the address was typed
-/// (RT-W7: discouragement where it is consumed).
+/// `warnings` is empty for this computer's node, the default. A node on
+/// another computer carries core's disclosures for its route (RT-W7): what
+/// the network path shows, and that whoever runs that node sees which
+/// blocks this wallet asks for and what it broadcasts. The wallet does not
+/// refuse it, since the person may well run the far end; it says what is
+/// true, where the node was named.
 #[derive(Debug, Clone, Serialize)]
 pub struct DaemonConnection {
-    /// The node address a person typed; `None`: this computer's node, the
-    /// one the wallet starts, which has no address to show.
-    pub url: Option<String>,
-    /// Disclosures for a typed address; never an assurance, only ever
-    /// warnings. None for this computer's node.
+    /// The node on another computer, as the person typed it; `None`: this
+    /// computer's node, the one the wallet starts.
+    pub remote: Option<RemoteInput>,
+    /// Disclosures for a node on another computer; never an assurance,
+    /// only ever warnings. None for this computer's node.
     pub warnings: Vec<String>,
     /// The network the wallet is on: the one source for the page, since
     /// the node's own status follows a switch only once it has restarted.
     pub network: &'static str,
+    /// Whether a bundle is imported for this network.
+    pub bundle_imported: bool,
 }
 
-/// What a change of node address says while a wallet is open. The open
-/// wallet's engine keeps the node it was opened on for its scans and its
-/// sends, so a change under it would have the status read from one node
-/// and the wallet from another.
+/// What a change of node says while a wallet is open. The open wallet's
+/// engine keeps the node it was opened on for its scans and its sends, so
+/// a change under it would have the status read from one node and the
+/// wallet from another.
 pub(crate) const NODE_CHANGE_WAITS_FOR_CLOSE: &str =
     "Close the wallet before changing the node it uses: an open wallet keeps the node it was \
      opened on.";
 
-/// The disclosures for a daemon URL the wallet is about to use.
-///
-/// This wallet dials the daemon directly and has no proxy, so the
-/// network-path half of the disclosure is judged with no proxy configured
-/// and `AlwaysRemote` is the honest resolution: there is no proxy for a
-/// hostname to leak *past*, and claiming a local-resolver leak would assert
-/// a lookup no configured transport performs.
-fn daemon_disclosures(url: &str) -> Vec<String> {
-    shekyl_rpc_transport::network_posture::daemon_disclosures(
-        "daemon URL",
-        url,
-        None,
-        shekyl_rpc_transport::network_posture::ProxyResolution::AlwaysRemote,
-    )
-    .into_iter()
-    .collect()
+/// The connection in effect, for the page.
+async fn in_effect(state: &AppState, net: NetworkType) -> DaemonConnection {
+    let remote = state.remote().await;
+    DaemonConnection {
+        warnings: remote
+            .as_ref()
+            .map(RemoteNode::disclosures)
+            .unwrap_or_default(),
+        remote: remote.map(|node| node.input),
+        network: net.as_str(),
+        bundle_imported: state
+            .root
+            .settings_dir()
+            .is_ok_and(|dir| crate::remote_node::bundle_path(&dir, net.network()).is_file()),
+    }
 }
 
-/// Point the wallet at `network`, and at `url` when a person typed one,
-/// otherwise at this computer's node. The GUI's own node follows the
-/// network: a change relaunches it on the new network. With a wallet open,
-/// a change of network or of node is refused: the wallet stays on its
-/// network, and its engine on the node it was opened on.
+/// Point the wallet at `network`, and at the node on another computer
+/// `remote` names, otherwise at this computer's node. The GUI's own node
+/// follows the network: a change relaunches it on the new network. With a
+/// wallet open, a change of network or of node is refused: the wallet
+/// stays on its network, and its engine on the node it was opened on.
 #[tauri::command]
 pub async fn set_daemon_connection(
     state: State<'_, AppState>,
     dm: State<'_, std::sync::Arc<crate::daemon_manager::DaemonManager>>,
     network: String,
-    url: Option<String>,
+    remote: Option<RemoteInput>,
 ) -> Result<DaemonConnection, String> {
     let net = NetworkType::from_name(&network)
         .ok_or("Invalid network: must be mainnet, testnet, or stagenet")?;
-    point_at(&state, &dm, net, url).await
+    point_at(&state, &dm, net, remote).await
 }
 
-/// [`set_daemon_connection`]'s work: the typed address (or none), the
-/// network, kept for the next launch, and the node relaunched on it.
+/// [`set_daemon_connection`]'s work: the node named (or none), the network,
+/// kept for the next launch, the held channel dropped, and the node
+/// relaunched on the network.
 pub(crate) async fn point_at(
     state: &AppState,
     dm: &std::sync::Arc<crate::daemon_manager::DaemonManager>,
     net: NetworkType,
-    url: Option<String>,
+    remote: Option<RemoteInput>,
 ) -> Result<DaemonConnection, String> {
-    let url = url.map(|u| u.trim().to_owned()).filter(|u| !u.is_empty());
-    let warnings = url.as_deref().map(daemon_disclosures).unwrap_or_default();
+    let typed = remote.map(|input| input.trimmed());
     // The session guard, from the check to the last write: no wallet opens
     // between them on the network or the node being replaced.
     let session = state.engine.lock().await;
     if session.is_open() {
         crate::daemon_manager::may_switch(session.open_network(), net)?;
-        if url != state.node_address().await {
+        let current = state.remote().await.map(|node| node.input);
+        if typed != current {
             return Err(NODE_CHANGE_WAITS_FOR_CLOSE.to_owned());
         }
         // The node the open wallet already uses: nothing changes.
-        return Ok(DaemonConnection {
-            url,
-            warnings,
-            network: net.as_str(),
-        });
+        return Ok(in_effect(state, net).await);
     }
-    *state.node_address.write().await = url.clone();
+    let remote = match &typed {
+        Some(input) => Some(RemoteNode::named(input, &state.root, net.network())?),
+        None => None,
+    };
+    state
+        .settings
+        .save_connection(net, remote.as_ref().map(|node| &node.input));
+    *state.remote.write().await = remote;
     *state.network.write().await = net;
-    // The node starts on this network at the next launch too.
-    state.settings.save_network(net);
+    state.link.reset().await;
     // The relaunch waits for the running node to be gone and the new one to
     // start; the page does not.
     let dm = std::sync::Arc::clone(dm);
     tauri::async_runtime::spawn(async move { dm.relaunch(net).await });
     drop(session);
-    Ok(DaemonConnection {
-        url,
-        warnings,
-        network: net.as_str(),
-    })
+    Ok(in_effect(state, net).await)
 }
 
-/// Point the wallet at the service node on this computer: its view
-/// listener, as the service's rendezvous record names it, becomes the typed
-/// address (Rick, 2026-11-18). Until wallets reach a service over the
-/// channel (RT-W12), that listener is how a wallet on this computer reads
-/// it.
+/// Import the bundle a node's operator exported, for `network`, from the
+/// file at `path` the person picked. The node is named with it once the
+/// endpoint is saved.
 #[tauri::command]
-pub async fn use_service_node(
+pub async fn import_node_bundle(
     state: State<'_, AppState>,
-    dm: State<'_, std::sync::Arc<crate::daemon_manager::DaemonManager>>,
+    network: String,
+    path: String,
 ) -> Result<DaemonConnection, String> {
-    point_at_service(&state, &dm).await
+    let net = NetworkType::from_name(&network)
+        .ok_or("Invalid network: must be mainnet, testnet, or stagenet")?;
+    crate::remote_node::import_bundle(
+        &state.root.settings_dir()?,
+        net.network(),
+        std::path::Path::new(&path),
+    )?;
+    Ok(in_effect(&state, net).await)
 }
 
-/// [`use_service_node`]'s work.
-pub(crate) async fn point_at_service(
-    state: &AppState,
-    dm: &std::sync::Arc<crate::daemon_manager::DaemonManager>,
-) -> Result<DaemonConnection, String> {
-    let view = dm
-        .service_view()
-        .await
-        .ok_or("No service node with a view listener runs on this network.")?;
-    let net = *state.network.read().await;
-    point_at(state, dm, net, Some(format!("http://{view}"))).await
-}
-
-/// The disclosures for the daemon URL already in effect, so a wallet that
-/// starts with a non-loopback daemon says so too — not only the session in
-/// which it was typed.
+/// The connection in effect and its disclosures, so a wallet that starts
+/// pointed at a node on another computer says so too, not only in the
+/// session in which it was named.
 #[tauri::command]
 pub async fn daemon_connection_disclosures(
     state: State<'_, AppState>,
 ) -> Result<DaemonConnection, String> {
-    let url = state.node_address().await;
-    let warnings = url.as_deref().map(daemon_disclosures).unwrap_or_default();
-    Ok(DaemonConnection {
-        url,
-        warnings,
-        network: state.network.read().await.as_str(),
-    })
+    let net = *state.network.read().await;
+    Ok(in_effect(&state, net).await)
+}
+
+/// This account's key for the wallet's network, and the command a node's
+/// operator runs to enroll it: read, or made now, without dialling.
+#[tauri::command]
+pub async fn node_access(state: State<'_, AppState>) -> Result<NodeAccess, String> {
+    let network = state.network.read().await.network();
+    crate::remote_node::key_access(&state.root.client_key_file(network)?)
+}
+
+/// Connect to the node again: the held channel is dropped, so the next
+/// read asks the node anew. How an enrollment, or a grant the operator
+/// added, is taken up; nothing reconnects by itself.
+#[tauri::command]
+pub async fn reconnect_node(state: State<'_, AppState>) -> Result<(), String> {
+    state.link.reset().await;
+    Ok(())
 }
 
 /// The chain as the node reports it (`daemon_status`), with the tip's

@@ -99,10 +99,11 @@ pub async fn get_tor_status(
         daemon_rpc::node_call::<DaemonStatus>(&state, &node, NoParams, "the node's Tor state")
             .await?;
     let mut read = tor_read(&status);
-    // The fixes are acts on the node this wallet starts. A node address a
-    // person typed is someone's own to fix: its read is shown, and no fix
-    // of its is offered against the wallet's launch line.
-    if !state.targets_this_computer().await {
+    // The fixes are acts on the node this wallet starts. A node it did not
+    // start, on another computer or a service on this one, is its
+    // operator's to fix: its read is shown, and no fix of its is offered
+    // against the wallet's launch line.
+    if daemon_rpc::channel_door(&state, &node).await.is_some() {
         read.fixes.clear();
     }
     Ok(read)

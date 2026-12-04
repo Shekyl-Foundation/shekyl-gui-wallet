@@ -18,39 +18,39 @@ use std::sync::Arc;
 
 use shekyl_engine_core::{DaemonClient, DaemonExpectation, Network};
 use shekyl_rpc_client::{DaemonFault, Rpc};
-use shekyl_rpc_transport::channel::RemoteNode;
+#[cfg(test)]
 use shekyl_rpc_transport::local::LocalTarget;
 use shekyl_rpc_transport::{DaemonTarget, DaemonTransport};
 use shekyl_wallet_contract::error::from_daemon_rpc_error;
 
 use crate::daemon_manager::DaemonManager;
+use crate::node_link::{Door, NodeLink};
 use crate::state::AppState;
 
 /// This computer's account rendezvous, as core names it.
 ///
-/// `key_file` overrides the account key. `None` selects the account default
-/// (`rpc-client.key` under the account root) when resolution falls through
-/// to a service channel. The owner socket wins when its path exists, and
-/// the key is not read. This is the one construction of
-/// [`DaemonTarget::ThisComputer`]: the engine, the manager, and the app
-/// state all name this computer through it.
+/// `key_file` overrides the account key. `None` selects core's account
+/// default for the network when resolution falls through to a service
+/// channel. The owner socket wins when its path exists, and the key is not
+/// read. This is the one construction of [`DaemonTarget::ThisComputer`]:
+/// the engine, the manager, and the channel door all name this computer
+/// through it.
 #[must_use]
 pub(crate) fn this_computer(network: Network, key_file: Option<PathBuf>) -> DaemonTarget {
     DaemonTarget::ThisComputer { network, key_file }
 }
 
-/// The node the wallet engine reads (core RT-W10 step 5).
+/// The node the wallet engine reads (core RT-W10 step 5, RT-W12).
 ///
-/// One variant per door core names in [`DaemonTarget`]. [`Self::ThisComputer`]
-/// is the account rendezvous the wallet starts: the manager latches a failed
-/// peer check there, and a test may substitute its own socket. [`Self::Owner`]
-/// is an already-resolved owner socket (a harness, or a test node's leg).
-/// [`Self::Channel`] is an enrolled channel; the desktop wallet does not build
-/// one yet, and the variant is the door so a later caller is not folded into
-/// another. [`Self::Address`] is a plaintext address a person typed.
+/// [`Self::ThisComputer`] is the account rendezvous the wallet starts: the
+/// manager latches a failed peer check there, and a test may substitute its
+/// own socket. [`Self::Owner`] is an already-resolved owner socket (a
+/// harness, or a test node's leg). [`Self::Channel`] is the channel the GUI
+/// holds: to a node on another computer, or to the service node on this
+/// one. No door is plaintext.
 ///
 /// The transport is the RPC door. It does not choose a proof system, so the
-/// same four doors hold through the mining era and the lattice transition.
+/// same doors hold through the mining era and the lattice transition.
 #[derive(Clone)]
 pub(crate) enum EngineNode {
     /// This computer's account rendezvous. `key_file` is the target's, kept
@@ -61,26 +61,19 @@ pub(crate) enum EngineNode {
         /// Account key file. `None` is the account default; see [`this_computer`].
         key_file: Option<PathBuf>,
     },
-    /// An already-resolved owner socket. Dial this rendezvous. The manager's
-    /// latch does not apply: the socket is not the account rendezvous the
-    /// manager watches.
+    /// An already-resolved owner socket, a test node's leg. Dial this
+    /// rendezvous. The manager's latch does not apply: the socket is not the
+    /// account rendezvous the manager watches.
+    #[cfg(test)]
     Owner(LocalTarget),
-    /// An enrolled channel. Dial this target. The latch does not apply.
+    /// The channel the GUI holds to `door`: the engine uses a clone of the
+    /// same transport as every other read, so one pool serves them all. The
+    /// latch does not apply.
     Channel {
-        /// The channel's network, which is the target's, not the session's.
-        network: Network,
-        /// The endpoint and the operator's bundle.
-        node: RemoteNode,
-        /// Account key file. `None` is the account default.
-        key_file: Option<PathBuf>,
-    },
-    /// A plaintext address a person typed. Dial it. The latch does not apply,
-    /// loopback included: an address they typed is theirs.
-    Address {
-        /// The daemon's base URL; may carry digest credentials.
-        url: String,
-        /// The SOCKS5h proxy; `None` is direct.
-        proxy: Option<String>,
+        /// Where the channel goes.
+        door: Door,
+        /// The held channel.
+        link: Arc<NodeLink>,
     },
 }
 
@@ -93,58 +86,33 @@ impl std::fmt::Debug for EngineNode {
                 .debug_struct("ThisComputer")
                 .field("key_file", key_file)
                 .finish_non_exhaustive(),
+            #[cfg(test)]
             Self::Owner(target) => f.debug_tuple("Owner").field(target).finish(),
-            Self::Channel {
-                network,
-                node,
-                key_file,
-            } => f
+            Self::Channel { door, .. } => f
                 .debug_struct("Channel")
-                .field("network", network)
-                .field("node", node)
-                .field("key_file", key_file)
-                .finish(),
-            // Core's `Debug` redacts digest credentials in the URL.
-            Self::Address { url, proxy } => f
-                .debug_tuple("Address")
-                .field(&DaemonTarget::Address {
-                    url: url.clone(),
-                    proxy: proxy.clone(),
-                })
-                .finish(),
+                .field("door", door)
+                .finish_non_exhaustive(),
         }
     }
 }
 
 impl EngineNode {
-    /// `door` becomes the engine's node. `manager` is attached only for this
-    /// computer: that is the rendezvous the manager starts and watches.
-    /// An owner socket, a channel, and a typed address keep the target
-    /// itself, and the manager is not latched for them.
-    pub(crate) fn from_target(door: DaemonTarget, manager: &Arc<DaemonManager>) -> Self {
-        match door {
-            DaemonTarget::ThisComputer { key_file, .. } => Self::ThisComputer {
-                manager: Arc::clone(manager),
-                key_file,
-            },
-            DaemonTarget::Owner(owner) => Self::Owner(owner),
-            DaemonTarget::Channel {
-                network,
-                node,
-                key_file,
-            } => Self::Channel {
-                network,
-                node,
-                key_file,
-            },
-            DaemonTarget::Address { url, proxy } => Self::Address { url, proxy },
-        }
-    }
-
     /// The node the wallet is pointed at now. Read inside the session
-    /// guard by whatever opens a wallet (see [`AppState::engine`]).
+    /// guard by whatever opens a wallet (see [`AppState::engine`]): the
+    /// channel door when there is one, else this computer's node, whose
+    /// manager is attached because that is the rendezvous it starts and
+    /// watches.
     pub(crate) async fn of(state: &AppState, manager: &Arc<DaemonManager>) -> Self {
-        Self::from_target(state.engine_target().await, manager)
+        match crate::daemon_rpc::channel_door(state, manager).await {
+            Some(door) => Self::Channel {
+                door,
+                link: Arc::clone(&state.link),
+            },
+            None => Self::ThisComputer {
+                manager: Arc::clone(manager),
+                key_file: None,
+            },
+        }
     }
 
     /// The target core dials, with no latch applied.
@@ -156,27 +124,16 @@ impl EngineNode {
     fn target(&self, session_network: Network) -> DaemonTarget {
         match self {
             Self::ThisComputer { key_file, .. } => this_computer(session_network, key_file.clone()),
+            #[cfg(test)]
             Self::Owner(owner) => DaemonTarget::Owner(owner.clone()),
-            Self::Channel {
-                network,
-                node,
-                key_file,
-            } => DaemonTarget::Channel {
-                network: *network,
-                node: node.clone(),
-                key_file: key_file.clone(),
-            },
-            Self::Address { url, proxy } => DaemonTarget::Address {
-                url: url.clone(),
-                proxy: proxy.clone(),
-            },
+            Self::Channel { door, .. } => door.target(),
         }
     }
 
     /// Core's target for this node, for a call core dials itself (the
     /// stake's body-store fill). Refused while a failed peer check at this
-    /// computer is latched. An owner socket, a channel, and a typed address
-    /// are not that rendezvous, so the latch does not stand in front of them.
+    /// computer is latched. An owner socket and a channel are not that
+    /// rendezvous, so the latch does not stand in front of them.
     pub(crate) async fn core_target(
         &self,
         session_network: Network,
@@ -204,12 +161,13 @@ pub(crate) async fn core_target(
         .await
 }
 
-/// Build the engine's verified client for `node`. A failed peer check or a
-/// service at "this computer" refuses here, in core's words, and nothing
-/// is written for a wallet against such a node. The failed check is
-/// latched in the node's manager as well as in the client, so the notice
-/// says it and no later client dials that address (Rick, 2026-11-18:
-/// latched as a refusal, never retried).
+/// Build the engine's verified client for `node`. A failed peer check at
+/// "this computer", and a refusal of this account's key on a channel,
+/// refuse here, in their own words, and nothing is written for a wallet
+/// against such a node. The failed check is latched in the node's manager
+/// as well as in the client, so the notice says it and no later client
+/// dials that address (Rick, 2026-11-18: latched as a refusal, never
+/// retried). A channel's refusal is the held pool's, which dials no more.
 pub(crate) async fn make_daemon(
     node: &EngineNode,
     network: Network,
@@ -218,10 +176,14 @@ pub(crate) async fn make_daemon(
         EngineNode::ThisComputer { manager, key_file } => {
             manager.engine_transport(network, key_file.clone()).await?
         }
-        direct => direct
+        EngineNode::Channel { door, link } => link
+            .transport(door)
+            .await
+            .map_err(|e| crate::daemon_rpc::said(&e, "the node"))?,
+        #[cfg(test)]
+        owner @ EngineNode::Owner(_) => owner
             .target(network)
             .connect(None)
-            .await
             .map_err(|e| format!("daemon unreachable: {e}"))?,
     };
     let daemon = DaemonClient::verifying(rpc, DaemonExpectation { network });
@@ -229,8 +191,10 @@ pub(crate) async fn make_daemon(
     // refuses here so create/restore never write a file the person cannot
     // recover (the phrase is create-once; there is no seed-returning
     // command). The verdict is read from its type; the refusal is said in
-    // the wallet contract's words for its axis. Any other failure — an
-    // outage above all — is not a mismatch, and create/open proceed offline.
+    // the wallet contract's words for its axis. A channel that refuses this
+    // account's key (not enrolled, revoked, not the bundle's node) refuses
+    // here too, with what to do. Any other failure — an outage above all —
+    // is not a mismatch, and create/open proceed offline.
     match daemon.get_height().await {
         Err(e) if matches!(e.fault(), DaemonFault::Identity(_)) => {
             Err(from_daemon_rpc_error(&e).message())
@@ -244,6 +208,9 @@ pub(crate) async fn make_daemon(
                 Err(words)
             }
             DaemonFault::Service(_) => Err(crate::daemon_rpc::said(&e, "the node")),
+            DaemonFault::Channel(fault) if fault.terminal() => {
+                Err(crate::node_link::channel_words(fault))
+            }
             _ => Ok(daemon),
         },
         Ok(_) => Ok(daemon),

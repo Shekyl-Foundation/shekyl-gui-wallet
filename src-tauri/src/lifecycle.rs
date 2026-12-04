@@ -421,7 +421,10 @@ mod tests {
         let state = AppState::new();
         *state.wallet_dir.write().await = Some(dir.0.clone());
         *state.network.write().await = NetworkType::Testnet;
-        *state.node_address.write().await = Some("http://127.0.0.1:1/json_rpc".into());
+        *state.remote.write().await = Some(crate::remote_node::offline_for_test(
+            &crate::account_root::AccountRoot::Ready(dir.0.join("root")),
+            shekyl_engine_core::Network::Testnet,
+        ));
 
         let node = DaemonManager::new(
             Ok(dir.0.join("settings")),
@@ -442,9 +445,10 @@ mod tests {
         assert!(state.wallet_name.read().await.is_none());
     }
 
-    /// A scratch directory, the state on testnet pointed at a node address
-    /// nothing answers at (an outage lets a wallet be made and opened), and
-    /// a node's manager that starts nothing.
+    /// A scratch directory, the state on testnet pointed at a node on
+    /// another computer that nothing answers for (an outage lets a wallet be
+    /// made and opened), its account root in the scratch directory, and a
+    /// node's manager that starts nothing.
     async fn offline(what: &str) -> (ScratchDir, AppState, Arc<DaemonManager>) {
         let dir = ScratchDir(std::env::temp_dir().join(format!(
             "shekyl-gui-{what}-{}-{}",
@@ -454,13 +458,16 @@ mod tests {
         std::fs::create_dir_all(&dir.0).unwrap();
         // Its own settings file: a change of network or node is kept
         // there, never in the settings of the account the tests run under.
+        let root = crate::account_root::AccountRoot::Ready(dir.0.join("root"));
+        let remote =
+            crate::remote_node::offline_for_test(&root, shekyl_engine_core::Network::Testnet);
         let state = AppState::on(
             NetworkType::Testnet,
             crate::gui_config::Store::at(dir.0.join("gui-config.json")),
-            crate::account_root::AccountRoot::NoHome,
+            root,
         );
         *state.wallet_dir.write().await = Some(dir.0.clone());
-        *state.node_address.write().await = Some("http://127.0.0.1:1".into());
+        *state.remote.write().await = Some(remote);
         // Its own "this computer", so a change of network here never
         // dials the account's.
         let env = crate::daemon_manager::LaunchEnv {
@@ -523,7 +530,10 @@ mod tests {
             crate::gui_config::Store::none(),
             crate::account_root::AccountRoot::Ready(root.clone()),
         );
-        *state.node_address.write().await = Some("http://127.0.0.1:1".into());
+        *state.remote.write().await = Some(crate::remote_node::offline_for_test(
+            &state.root,
+            shekyl_engine_core::Network::Testnet,
+        ));
         let password = engine_session::test_password();
         {
             let mut eng = state.engine.lock().await;
@@ -634,14 +644,16 @@ mod tests {
 
     /// **With a wallet open, the node it uses does not change under it.**
     /// The open wallet's engine keeps the node it was opened on, so a
-    /// change of node address is refused in words until the wallet is
-    /// closed; saving the address already in use changes nothing and is
-    /// accepted; a change of network is refused as before. The connection
-    /// names the network. Red edit: in `point_at`, drop the open-wallet
-    /// check (the address changes while the engine reads the old node).
+    /// change of node is refused in words until the wallet is closed;
+    /// saving the node already in use changes nothing and is accepted; a
+    /// change of network is refused as before. The connection names the
+    /// network, and the node is kept in the settings file for the next
+    /// launch. Red edit: in `point_at`, drop the open-wallet check (the node
+    /// changes while the engine reads the old one).
     #[tokio::test(flavor = "multi_thread")]
     async fn with_a_wallet_open_the_node_it_uses_does_not_change() {
         use crate::daemon_connection::{point_at, NODE_CHANGE_WAITS_FOR_CLOSE};
+        use crate::remote_node::{offline_input, RemoteInput};
         let (dir, state, node) = offline("target").await;
         let password = engine_session::test_password();
         {
@@ -652,10 +664,13 @@ mod tests {
                 .await
                 .expect("a wallet made offline");
         }
-        let opened_on = state.node_address().await;
+        let opened_on = state.remote().await;
 
-        let other = Some("http://127.0.0.1:2".to_owned());
-        let refused = point_at(&state, &node, NetworkType::Testnet, other.clone())
+        let other = RemoteInput {
+            endpoint: "127.0.0.1:2".to_owned(),
+            socks: None,
+        };
+        let refused = point_at(&state, &node, NetworkType::Testnet, Some(other.clone()))
             .await
             .expect_err("a change of node under an open wallet");
         assert_eq!(refused, NODE_CHANGE_WAITS_FOR_CLOSE);
@@ -663,31 +678,30 @@ mod tests {
             .await
             .expect_err("this computer's node is a change too");
         assert_eq!(refused, NODE_CHANGE_WAITS_FOR_CLOSE);
-        assert_eq!(state.node_address().await, opened_on);
+        assert_eq!(state.remote().await, opened_on);
 
-        let same = point_at(&state, &node, NetworkType::Testnet, opened_on.clone())
+        let same = point_at(&state, &node, NetworkType::Testnet, Some(offline_input()))
             .await
-            .expect("the address already in use");
-        assert_eq!(same.url, opened_on);
+            .expect("the node already in use");
+        assert_eq!(same.remote, Some(offline_input()));
         assert_eq!(same.network, "testnet");
 
-        let refused = point_at(&state, &node, NetworkType::Stagenet, opened_on.clone())
+        let refused = point_at(&state, &node, NetworkType::Stagenet, Some(offline_input()))
             .await
             .expect_err("another network under an open wallet");
         assert!(refused.contains("Close it before switching"), "{refused}");
         assert_eq!(*state.network.read().await, NetworkType::Testnet);
 
         close_wallet_in(&state, &node).await.expect("it closes");
-        let applied = point_at(&state, &node, NetworkType::Testnet, other.clone())
+        let applied = point_at(&state, &node, NetworkType::Testnet, Some(other.clone()))
             .await
             .expect("with no wallet open the node changes");
-        assert_eq!(applied.url, other);
-        assert_eq!(state.node_address().await, other);
-        // The network is kept in the state's own settings file.
-        assert_eq!(
-            state.settings.load().startup_network(),
-            NetworkType::Testnet
-        );
+        assert_eq!(applied.remote, Some(other.clone()));
+        assert_eq!(state.remote().await.map(|n| n.input), Some(other.clone()));
+        // The network and the node are kept in the state's own settings file.
+        let kept = state.settings.load();
+        assert_eq!(kept.startup_network(), NetworkType::Testnet);
+        assert_eq!(kept.remote_node.map(|k| k.input), Some(other));
         assert!(dir.0.join("gui-config.json").is_file());
     }
 }

@@ -13,7 +13,8 @@ import { useDaemon } from "../context/useDaemon";
 import { coinbaseLockText, formatSkl, formatHashRate } from "../lib/format";
 import { useChainConstants } from "../hooks/useChainConstants";
 import EmissionGauge from "../components/EmissionGauge";
-import type { MiningStatus } from "../types/daemon";
+import OperatorCommand from "../components/OperatorCommand";
+import type { MiningRead, MiningStatus, MissingGrant } from "../types/daemon";
 
 /** Whose address the miner pays, under the address itself. */
 const PAYOUT_WORDS: Record<MiningStatus["payout"], string> = {
@@ -37,6 +38,11 @@ export default function Mining() {
   // Why the node's miner could not be read: the node's own sentence, such
   // as a node that does not let this wallet see or change mining.
   const [statusError, setStatusError] = useState<string | null>(null);
+  // The grant the node did not give this wallet. While it is missing the
+  // page asks the node nothing: it would only refuse again. The person
+  // connects again once the node's operator has run the command.
+  const [missing, setMissing] = useState<MissingGrant | null>(null);
+  const [reconnecting, setReconnecting] = useState(false);
 
   const maxThreads =
     typeof navigator !== "undefined" && navigator.hardwareConcurrency
@@ -47,9 +53,15 @@ export default function Mining() {
   // actions await it so their own state follows the fresh status.
   const fetchStatus = useCallback(
     (): Promise<void> =>
-      invoke<MiningStatus>("get_mining_status")
-        .then((ms) => {
-          setStatus(ms);
+      invoke<MiningRead>("get_mining_status")
+        .then((read) => {
+          if (read.kind === "grant-missing") {
+            setStatus(null);
+            setMissing({ grant: read.grant, command: read.command });
+          } else {
+            setStatus(read);
+            setMissing(null);
+          }
           setStatusError(null);
         })
         .catch((e: unknown) => {
@@ -59,11 +71,31 @@ export default function Mining() {
     [],
   );
 
+  // Polled while the node answers; never while a grant is missing.
+  useEffect(() => {
+    if (missing) return;
+    const id = setInterval(() => void fetchStatus(), 5_000);
+    return () => clearInterval(id);
+  }, [fetchStatus, missing]);
+
   useEffect(() => {
     void fetchStatus();
-    const id = setInterval(fetchStatus, 5_000);
-    return () => clearInterval(id);
   }, [fetchStatus]);
+
+  // The held connection is dropped, so the node's grants are read anew,
+  // and the miner is read once: polling resumes only if it answers.
+  async function handleReconnect() {
+    setReconnecting(true);
+    setError(null);
+    try {
+      await invoke("reconnect_node");
+      await fetchStatus();
+    } catch (e) {
+      setError(String(e));
+    } finally {
+      setReconnecting(false);
+    }
+  }
 
   async function handleStart() {
     setLoading(true);
@@ -280,7 +312,27 @@ export default function Mining() {
           </p>
         )}
 
-        {status?.active ? (
+        {missing ? (
+          <div role="alert" className="space-y-2 rounded-lg border border-amber-500/40 bg-amber-500/10 p-3 text-xs text-amber-100">
+            <p>
+              This node has not given this wallet the{" "}
+              <span className="font-mono font-semibold">{missing.grant}</span>{" "}
+              grant, which mining needs. On the node’s computer, its operator
+              runs:
+            </p>
+            <OperatorCommand command={missing.command} />
+            <p className="text-amber-200/80">
+              The wallet does not ask the node again until you connect again.
+            </p>
+            <button
+              onClick={() => void handleReconnect()}
+              disabled={reconnecting}
+              className="btn btn-secondary w-full text-xs"
+            >
+              {reconnecting ? "Connecting..." : "Connect again"}
+            </button>
+          </div>
+        ) : status?.active ? (
           <button
             onClick={() => void handleStop()}
             disabled={loading}

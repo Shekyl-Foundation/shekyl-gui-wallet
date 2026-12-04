@@ -18,6 +18,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::time::{Duration, Instant};
 
+use shekyl_engine_core::Network;
 use shekyl_rpc_client::wire::block::{BlockSelect, HeaderSelect};
 use shekyl_rpc_client::wire::chain::CurveSelect;
 use shekyl_rpc_client::wire::shared::Selector;
@@ -26,9 +27,12 @@ use shekyl_rpc_client::wire::{
 };
 use shekyl_rpc_transport::local::LocalTarget;
 use shekyl_rpc_types::kinds::NoParams;
+use shekyl_rpc_types::wire::rpc::{CeilingWord, ClientCeiling};
 
+use crate::account_root::AccountRoot;
 use crate::daemon_manager::{sidecar_args, DaemonConfig, LaunchNames};
-use crate::daemon_rpc;
+use crate::node_link::{Door, NodeLink};
+use crate::remote_node::{RemoteInput, RemoteNode};
 use crate::state::NetworkType;
 
 /// The bundled sidecar: the one non-empty `binaries/shekyld-*` (CI's
@@ -55,27 +59,79 @@ pub(crate) fn sidecar() -> PathBuf {
     found.into_iter().next().unwrap()
 }
 
-/// A running regtest daemon, stopped and its directory removed on drop.
+/// A running daemon, stopped and its directory removed on drop.
 struct Daemon {
     child: Child,
-    /// The node's owner's leg, for a node the wallet launches; the typed
-    /// node's tests read [`Self::url`].
-    owner: Option<LocalTarget>,
+    /// The node's owner's leg.
+    owner: LocalTarget,
     /// The node's own instance on Windows, whose record the guard removes:
     /// the guard kills the node, and a killed node leaves its record.
     instance: Option<String>,
     dir: PathBuf,
-    /// The view listener's URL, for a node started with one (`start`). A
-    /// node the wallet launches has none.
-    view: Option<String>,
+    /// The channel listener, for a node started with one (`start`). A node
+    /// the wallet launches has none: it is read over its owner's leg.
+    channel: Option<std::net::SocketAddr>,
 }
 
 impl Daemon {
-    /// The view listener's URL: a typed node's tests read the node there.
-    fn url(&self) -> &str {
-        self.view
-            .as_deref()
-            .expect("this node was started with a view listener")
+    /// Call `M` on the owner's leg: the node's operator, on its computer
+    /// (exporting the bundle, enrolling a key), and the harness's reads of
+    /// the node it started. These are not the wallet's calls, so they are
+    /// not spelled as one: `grant_reach_tests` reads `call::<` sites as the
+    /// wallet's.
+    async fn on_owner_leg<M>(&self, request: M::Request) -> M::Reply
+    where
+        M: shekyl_rpc_client::RpcMethod,
+        M::Request: Send + 'static,
+        M::Reply: Send + 'static,
+    {
+        let owner = self.owner.clone();
+        tokio::task::spawn_blocking(move || {
+            owner.call::<M>(&request, shekyl_rpc_transport::local::CALL_WITHIN)
+        })
+        .await
+        .unwrap()
+        .unwrap_or_else(|e| panic!("{} on the owner's leg: {e}", M::NAME))
+    }
+
+    /// The node on another computer as the wallet names it: this node's
+    /// channel listener, its bundle as its operator exports it, imported
+    /// into `root`'s settings, and the key of `root`'s account. Nothing is
+    /// enrolled here.
+    async fn named_in(&self, root: &AccountRoot) -> RemoteNode {
+        let exported = self
+            .on_owner_leg::<shekyl_rpc_client::wire::RpcBundleShow>(NoParams)
+            .await;
+        let settings = root.settings_dir().unwrap();
+        std::fs::create_dir_all(&settings).unwrap();
+        let file = settings.join("from-operator.txt");
+        std::fs::write(
+            &file,
+            shekyl_rpc_transport::channel::bundle_text(&exported.bundle.0),
+        )
+        .unwrap();
+        crate::remote_node::import_bundle(&settings, Network::Regtest, &file).unwrap();
+        let input = RemoteInput {
+            endpoint: self.channel.expect("a channel listener").to_string(),
+            socks: None,
+        };
+        RemoteNode::named(&input, root, Network::Regtest).unwrap()
+    }
+
+    /// Enroll `fingerprint` (hex) with `ceiling`, or set its ceiling when
+    /// `set`, as the operator's command does.
+    async fn enroll(&self, fingerprint: &str, ceiling: &[CeilingWord], set: bool) {
+        let request = ClientCeiling {
+            fingerprint: shekyl_rpc_types::hash::HashHex::from_hex(fingerprint).unwrap(),
+            ceiling: ceiling.to_vec(),
+        };
+        if set {
+            self.on_owner_leg::<shekyl_rpc_client::wire::RpcClientSet>(request)
+                .await;
+        } else {
+            self.on_owner_leg::<shekyl_rpc_client::wire::RpcClientAdd>(request)
+                .await;
+        }
     }
 }
 
@@ -132,20 +188,37 @@ pub(crate) fn free_port() -> u16 {
         .port()
 }
 
-/// Regtest with no network, on the wallet's listeners (no admin listener,
-/// one view listener on loopback). The wallet has no regtest network, so
-/// this is the harness's own command line for the read tests.
+/// Regtest with no network, with a channel listener on loopback: the node
+/// on another computer, as the wallet reaches one. The wallet has no
+/// regtest network, so this is the harness's own command line for the
+/// channel tests.
 async fn start() -> Daemon {
     let port = free_port();
     let dir = run_dir();
-    let mut args: Vec<OsString> = ["--network", "regtest", "--rpc-admin-listen", "none"]
-        .map(OsString::from)
-        .into();
-    args.push("--rpc-view-listen".into());
+    let mut args: Vec<OsString> = ["--network", "regtest"].map(OsString::from).into();
+    args.push("--rpc-listen".into());
     args.push(format!("127.0.0.1:{port}").into());
     args.push("--data-dir".into());
     args.push(dir.join("data").into());
-    launch(args, dir, port, None).await
+    let owner = owner_of(Network::Regtest, &dir, port);
+    let mut d = launch(args, dir, port, owner).await;
+    d.channel = Some(std::net::SocketAddr::from(([127, 0, 0, 1], port)));
+    d
+}
+
+/// The owner's leg of a test node on `network` in `dir`: its own socket
+/// directory (Unix) or instance (Windows).
+fn owner_of(network: Network, dir: &Path, port: u16) -> LocalTarget {
+    LocalTarget::test_override(
+        network,
+        &crate::daemon_manager::test_instance_of(
+            cfg!(windows)
+                .then(|| crate::daemon_manager::test_instance(port))
+                .as_deref(),
+        ),
+        cfg!(unix).then(|| socket_dir(dir)).as_deref(),
+        None,
+    )
 }
 
 /// The node the wallet launches on `network`: `daemon_manager::sidecar_args`
@@ -160,27 +233,12 @@ async fn start_on(network: NetworkType) -> Daemon {
         ..DaemonConfig::default()
     };
     let args = sidecar_args(&config, network, &LaunchNames::default());
-    let owner = LocalTarget::test_override(
-        network.network(),
-        &crate::daemon_manager::test_instance_of(
-            cfg!(windows)
-                .then(|| crate::daemon_manager::test_instance(port))
-                .as_deref(),
-        ),
-        cfg!(unix).then(|| socket_dir(&dir)).as_deref(),
-        None,
-    );
-    launch(args, dir, port, Some(owner)).await
+    let owner = owner_of(network.network(), &dir, port);
+    launch(args, dir, port, owner).await
 }
 
-/// Launch the node and wait until it answers: on its owner's leg when
-/// `owner` names it, otherwise on the view listener at `port`.
-async fn launch(
-    mut args: Vec<OsString>,
-    dir: PathBuf,
-    port: u16,
-    owner: Option<LocalTarget>,
-) -> Daemon {
+/// Launch the node and wait until it answers on its owner's leg.
+async fn launch(mut args: Vec<OsString>, dir: PathBuf, port: u16, owner: LocalTarget) -> Daemon {
     args.extend(["--clearnet", "off", "--tor", "off", "--log-file"].map(OsString::from));
     args.push(dir.join("shekyld.log").into());
     // Its own socket directory (Unix), so two tests' nodes on one network
@@ -211,27 +269,17 @@ async fn launch(
         child,
         instance,
         dir,
-        // A node the wallet launches opens no view listener.
-        view: owner
-            .is_none()
-            .then(|| format!("http://127.0.0.1:{port}/json_rpc")),
+        channel: None,
         owner,
     };
     let deadline = Instant::now() + Duration::from_secs(60);
     while Instant::now() < deadline {
-        let answered = match &daemon.owner {
-            Some(owner) => {
-                let owner = owner.clone();
-                tokio::task::spawn_blocking(move || {
-                    owner.call::<Version>(&NoParams, shekyl_rpc_transport::local::CALL_WITHIN)
-                })
-                .await
-                .is_ok_and(|reply| reply.is_ok())
-            }
-            None => daemon_rpc::call::<Version>(daemon.url(), NoParams, "the node's version")
-                .await
-                .is_ok(),
-        };
+        let owner = daemon.owner.clone();
+        let answered = tokio::task::spawn_blocking(move || {
+            owner.call::<Version>(&NoParams, shekyl_rpc_transport::local::CALL_WITHIN)
+        })
+        .await
+        .is_ok_and(|reply| reply.is_ok());
         if answered {
             return daemon;
         }
@@ -269,58 +317,108 @@ fn a_run_directory_is_one_the_daemon_accepts() {
 async fn the_wallet_s_node_runs_the_wallet_s_network() {
     for network in NetworkType::ALL {
         let d = start_on(network).await;
-        let owner = d.owner.clone().expect("the wallet's node");
-        let version = tokio::task::spawn_blocking(move || {
-            owner.call::<Version>(&NoParams, shekyl_rpc_transport::local::CALL_WITHIN)
-        })
-        .await
-        .unwrap()
-        .expect("version");
+        let version = d.on_owner_leg::<Version>(NoParams).await;
         assert_eq!(version.network, network.network(), "{}", network.as_str());
     }
 }
 
-/// Every read the wallet makes decodes from the bundled daemon, through
-/// the listener the wallet uses.
+/// **A node on another computer, over the channel, as the wallet reads
+/// it.** Before its operator enrolls this account's key, the first read is
+/// refused with the command that enrolls it, and the held channel asks no
+/// more until the person connects again. Enrolled with the `wallet`
+/// preset, every read the wallet makes decodes from the bundled daemon over
+/// that channel (core RT-W12, D1 and D5). Red edits: in `channel_words`,
+/// drop the command from `NotEnrolled`; in `NodeLink::transport`, build a
+/// new transport per call (the read after the enrollment then succeeds
+/// without a reconnect, which the second assertion forbids).
 #[tokio::test(flavor = "multi_thread")]
 #[ignore = "needs the bundled shekyld sidecar"]
-async fn the_wallet_s_reads_decode_from_the_bundled_daemon() {
+async fn a_node_on_another_computer_is_read_over_its_channel_once_enrolled() {
     let d = start().await;
-    let status = daemon_rpc::call::<DaemonStatus>(d.url(), NoParams, "the node's status")
+    let root = AccountRoot::Ready(d.dir.join("root"));
+    let remote = d.named_in(&root).await;
+    let access = crate::remote_node::key_access(remote.key_file()).unwrap();
+    let door = Door::Remote(remote, Network::Regtest);
+    let link = NodeLink::default();
+
+    let refused = crate::node_link::call::<DaemonStatus>(&link, &door, NoParams, "the status")
         .await
-        .expect("daemon_status");
+        .expect_err("a key the node has not enrolled");
+    assert!(refused.words.ends_with(&access.command), "{refused:?}");
+
+    d.enroll(&access.fingerprint, &[CeilingWord::Wallet], false)
+        .await;
+    let still = crate::node_link::call::<DaemonStatus>(&link, &door, NoParams, "the status")
+        .await
+        .expect_err("the held channel stopped at the refusal and asks no more");
+    assert_eq!(still.words, refused.words);
+
+    link.reset().await;
+    let status = crate::node_link::call::<DaemonStatus>(&link, &door, NoParams, "the status")
+        .await
+        .expect("daemon_status over the channel");
     assert!(status.offline, "started with no network");
     let tip = HeaderSelect(BlockSelect {
         select: Selector::Tip,
         pow: false,
         prune: None,
     });
-    let header = daemon_rpc::call::<BlockHeaderShow>(d.url(), tip, "the last block")
+    let header = crate::node_link::call::<BlockHeaderShow>(&link, &door, tip, "the last block")
         .await
         .expect("block_header_show at the tip");
     assert_eq!(header.height, status.height, "the tip the status names");
-    daemon_rpc::call::<CurveShow>(d.url(), CurveSelect(Selector::Tip), "the curve tree")
+    crate::node_link::call::<CurveShow>(&link, &door, CurveSelect(Selector::Tip), "the curve")
         .await
         .expect("curve_show at the tip");
-    daemon_rpc::call::<ShardCoverage>(d.url(), NoParams, "the shard coverage")
+    crate::node_link::call::<ShardCoverage>(&link, &door, NoParams, "the shard coverage")
         .await
         .expect("shard_coverage");
 }
 
-/// A node address a person typed is called on its view listener, which
-/// holds no `mining-control`: the wallet says so in words. (The wallet's own
-/// node is called on its owner's leg, below.)
+/// **A node that has not given this wallet `mining-control` says which
+/// grant and the operator's exact command** (Rick, 2026-12-04). Enrolled
+/// with the `wallet` preset, the mining read is refused with the grant
+/// named and the command that adds it to what the node already gives this
+/// key. The command, run as printed, gives the grant: after a reconnect
+/// the read succeeds. Red edit: in `missing_grant`, build the command from
+/// the missing grant alone (the operator's other grants would be dropped,
+/// and the status read after it is refused).
 #[tokio::test(flavor = "multi_thread")]
 #[ignore = "needs the bundled shekyld sidecar"]
-async fn a_view_listener_refuses_mining_control_in_words() {
+async fn a_missing_mining_grant_names_itself_and_the_command_that_adds_it() {
     let d = start().await;
-    let refused = daemon_rpc::call::<MineStatus>(d.url(), NoParams, "mining")
+    let root = AccountRoot::Ready(d.dir.join("root"));
+    let remote = d.named_in(&root).await;
+    let access = crate::remote_node::key_access(remote.key_file()).unwrap();
+    let door = Door::Remote(remote, Network::Regtest);
+    let link = NodeLink::default();
+    d.enroll(&access.fingerprint, &[CeilingWord::Wallet], false)
+        .await;
+
+    let refused = crate::node_link::call::<MineStatus>(&link, &door, NoParams, "mining")
         .await
-        .expect_err("mine_status is outside the view listener's grants");
-    assert_eq!(
-        refused,
-        "This node does not let this wallet see or change mining."
-    );
+        .expect_err("mine_status is outside the wallet preset");
+    let missing = refused.missing.expect("the grant is named");
+    assert_eq!(missing.grant, "mining-control");
+    let prefix = format!("shekyl-cli rpc client set {} ", access.fingerprint);
+    let words: Vec<CeilingWord> = missing
+        .command
+        .strip_prefix(&prefix)
+        .unwrap_or_else(|| panic!("{}", missing.command))
+        .split(" --ceiling ")
+        .map(|w| w.trim_start_matches("--ceiling ").trim())
+        .map(|w| CeilingWord::from_name(w).unwrap_or_else(|| panic!("{w:?}")))
+        .collect();
+    assert!(words.contains(&CeilingWord::MiningControl), "{words:?}");
+
+    d.enroll(&access.fingerprint, &words, true).await;
+    link.reset().await;
+    crate::node_link::call::<MineStatus>(&link, &door, NoParams, "mining")
+        .await
+        .expect("mine_status once the command has run");
+    crate::node_link::call::<DaemonStatus>(&link, &door, NoParams, "the status")
+        .await
+        .expect("the grants the node gave before are kept");
 }
 
 /// The wallet's own pathway against the bundled node: a wallet created
@@ -357,7 +455,7 @@ async fn a_wallet_on_a_genesis_only_chain_has_scanned_nothing() {
             "live",
             &password,
             NetworkType::Testnet,
-            &crate::engine_daemon::EngineNode::Owner(d.owner.clone().expect("the wallet's node")),
+            &crate::engine_daemon::EngineNode::Owner(d.owner.clone()),
         )
         .await
         .expect("a wallet created against the bundled node");
@@ -382,13 +480,7 @@ async fn a_wallet_on_a_genesis_only_chain_has_scanned_nothing() {
         .synced_count()
         .expect("a chain count")
         .to_raw();
-    let owner = d.owner.clone().expect("the wallet's node");
-    let status = tokio::task::spawn_blocking(move || {
-        owner.call::<DaemonStatus>(&NoParams, shekyl_rpc_transport::local::CALL_WITHIN)
-    })
-    .await
-    .unwrap()
-    .expect("daemon_status");
+    let status = d.on_owner_leg::<DaemonStatus>(NoParams).await;
     assert_eq!(status.height.0, 0, "no traffic: the chain is genesis alone");
     assert_eq!(summary.blocks_processed, 0, "nothing past genesis to scan");
     assert_eq!(synced, 0, "the wallet's count: nothing scanned");

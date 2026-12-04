@@ -79,11 +79,14 @@ impl NetworkType {
 
 pub struct AppState {
     // Daemon
-    /// The node address a person typed, which the wallet then uses, local
-    /// or not: their choice (Rick, 2026-11-18). `None`: "this computer",
-    /// the one target (core `RPC_CHANNEL.md` RT-15), reached over its
-    /// owner's leg.
-    pub node_address: RwLock<Option<String>>,
+    /// The node on another computer the person named, reached over the
+    /// channel (core RT-W12). `None`: "this computer", the one target (core
+    /// `RPC_CHANNEL.md` RT-15), reached over its owner's leg, or over its
+    /// loopback channel when it runs as a service.
+    pub remote: RwLock<Option<crate::remote_node::RemoteNode>>,
+    /// The one channel held to the node the wallet reads, when that is a
+    /// channel; shared by every read and the engine.
+    pub link: std::sync::Arc<crate::node_link::NodeLink>,
     pub network: RwLock<NetworkType>,
     /// Where the GUI's settings are kept: this account's file, named once
     /// at the start; a test's state names its own or none.
@@ -134,9 +137,15 @@ impl AppState {
     /// settings kept in `settings` and its default wallet directory read
     /// off `root`.
     pub fn on(net: NetworkType, settings: gui_config::Store, root: AccountRoot) -> Self {
-        let resolved = gui_config::resolve_wallet_dir(settings.load());
+        let saved = settings.load();
+        let remote = saved
+            .remote_node
+            .as_ref()
+            .and_then(|kept| crate::remote_node::restore(kept, &root, net.network()));
+        let resolved = gui_config::resolve_wallet_dir(saved);
         Self {
-            node_address: RwLock::new(None),
+            remote: RwLock::new(remote),
+            link: std::sync::Arc::default(),
             network: RwLock::new(net),
             settings,
             root,
@@ -169,43 +178,10 @@ impl AppState {
         }
     }
 
-    /// The node address a person typed, if any.
-    pub async fn node_address(&self) -> Option<String> {
-        self.node_address.read().await.clone()
+    /// The node on another computer the person named, if any.
+    pub async fn remote(&self) -> Option<crate::remote_node::RemoteNode> {
+        self.remote.read().await.clone()
     }
-
-    /// Whether the wallet is pointed at the node on this computer, the
-    /// default, and not at a node address a person typed. An address a
-    /// person typed is theirs even when it names this computer: it is
-    /// called as any explicit node is, over HTTP, with what it grants.
-    pub async fn targets_this_computer(&self) -> bool {
-        self.node_address.read().await.is_none()
-    }
-
-    /// The node the wallet engine reads, one target with no fallback (core
-    /// `RPC_CHANNEL.md` RT-15): "this computer", through
-    /// [`crate::engine_daemon::this_computer`] with the account's default
-    /// key file, or the node address a person typed.
-    pub async fn engine_target(&self) -> shekyl_rpc_transport::DaemonTarget {
-        match self.node_address().await {
-            Some(address) => {
-                shekyl_rpc_transport::DaemonTarget::address(strip_json_rpc(&address).to_owned())
-            }
-            None => crate::engine_daemon::this_computer(self.network.read().await.network(), None),
-        }
-    }
-}
-
-/// Strip a trailing `/json_rpc` (with any surrounding slashes) from a daemon
-/// URL, leaving the plain HTTP base. Slashes are trimmed on both sides of the
-/// suffix so `http://host/json_rpc`, `http://host/json_rpc/`, and
-/// `http://host/` all collapse to `http://host`.
-fn strip_json_rpc(url: &str) -> &str {
-    let trimmed = url.trim_end_matches('/');
-    trimmed
-        .strip_suffix("/json_rpc")
-        .unwrap_or(trimmed)
-        .trim_end_matches('/')
 }
 
 #[cfg(test)]

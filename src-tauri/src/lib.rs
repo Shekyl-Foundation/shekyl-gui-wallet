@@ -63,8 +63,10 @@ mod mining;
 mod multisig;
 mod node_commands;
 mod node_launch;
+mod node_link;
 mod proofs;
 mod receiving;
+mod remote_node;
 mod seed_phrase;
 mod send;
 mod shard_coverage;
@@ -132,7 +134,9 @@ pub fn run() {
             commands::get_wallet_status,
             daemon_connection::get_chain_health,
             daemon_connection::set_daemon_connection,
-            daemon_connection::use_service_node,
+            daemon_connection::import_node_bundle,
+            daemon_connection::node_access,
+            daemon_connection::reconnect_node,
             daemon_connection::daemon_connection_disclosures,
             commands::get_pqc_status,
             commands::get_security_status,

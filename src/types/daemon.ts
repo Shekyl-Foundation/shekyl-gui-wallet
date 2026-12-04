@@ -47,7 +47,9 @@ export interface WalletStatus {
   connected: boolean;
   wallet_open: boolean;
   wallet_name: string | null;
-  daemon_address: string | null;
+  /** The node on another computer the wallet reads, as typed; `null` for
+   * this computer's node. */
+  remote_endpoint: string | null;
   network: string;
   synced: boolean;
 }
@@ -142,6 +144,26 @@ export interface MiningStatus {
    */
   start_pays_the_open_wallet: boolean;
 }
+
+/**
+ * A grant the node did not give this wallet, and the command its operator
+ * runs on the node's computer to give it (`node_link.rs`, `MissingGrant`).
+ */
+export interface MissingGrant {
+  /** The grant's name, as the operator's command spells it. */
+  grant: string;
+  command: string;
+}
+
+/**
+ * What `get_mining_status` reads: the miner's state, or the grant the node
+ * did not give this wallet. Once a grant is missing the page asks no more:
+ * the node refuses until its operator runs the command and the person
+ * connects again.
+ */
+export type MiningRead =
+  | ({ kind: "status" } & MiningStatus)
+  | ({ kind: "grant-missing" } & MissingGrant);
 
 export interface PqcStatus {
   enabled: boolean;

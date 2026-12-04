@@ -166,11 +166,13 @@ export default function Help() {
           <div>
             <h4 className="font-semibold text-white">Requirements</h4>
             <p>
-              Mining requires the daemon&apos;s <strong>admin listener</strong>
-              (<code>rpc-admin-listen</code>; a view listener refuses it). The
-              bundled sidecar opens a view listener only. Solo mining on
-              mainnet with a single CPU is unlikely to find blocks frequently,
-              but it contributes to network decentralization and security.
+              The wallet&apos;s own node mines for it. A node on another
+              computer, or this computer&apos;s node run as a service, mines
+              for this wallet only once its operator gives the wallet the
+              mining grant: the Mining page shows the command they run. Solo
+              mining on mainnet with a single CPU is unlikely to find blocks
+              frequently, but it contributes to network decentralization and
+              security.
             </p>
           </div>
         </div>

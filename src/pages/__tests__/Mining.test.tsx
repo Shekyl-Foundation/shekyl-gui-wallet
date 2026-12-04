@@ -1,4 +1,4 @@
-import { render, screen, fireEvent, waitFor } from "@testing-library/react";
+import { act, render, screen, fireEvent, waitFor } from "@testing-library/react";
 import { MemoryRouter } from "react-router";
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { invoke } from "@tauri-apps/api/core";
@@ -23,6 +23,7 @@ function renderMining() {
 /** A 4.0 `get_mining_status` answer: the node's `mine_status`. */
 function miningStatus(active: boolean) {
   return {
+    kind: "status",
     active,
     hash_rate: active ? 1200 : null,
     threads: active ? 4 : 2,
@@ -197,5 +198,51 @@ describe("Mining", () => {
     await waitFor(() => {
       expect(screen.getByText("RandomX")).toBeInTheDocument();
     });
+  });
+
+  /**
+   * A node that has not given this wallet the mining-control grant: the
+   * controls name the grant and the exact command its operator runs, and
+   * the page asks the node nothing more until the person connects again.
+   * Red edit: keep the interval running while a grant is missing.
+   */
+  it("names a missing grant and its command, and never asks again on its own", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      const command = `shekyl-cli rpc client set ${"cd".repeat(32)} --ceiling wallet mining-control`;
+      let enrolled = false;
+      vi.mocked(invoke).mockImplementation(answering((cmd: string) => {
+        if (cmd === "get_mining_status") {
+          return enrolled
+            ? miningStatus(false)
+            : { kind: "grant-missing", grant: "mining-control", command };
+        }
+        return null;
+      }));
+      renderMining();
+      expect(await screen.findByText(command)).toBeInTheDocument();
+      expect(screen.getByText("mining-control")).toBeInTheDocument();
+      expect(screen.queryByText("Start Mining")).toBeNull();
+      const reads = () =>
+        vi.mocked(invoke).mock.calls.filter(([cmd]) => cmd === "get_mining_status").length;
+      expect(reads()).toBe(1);
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(20_000);
+      });
+      expect(reads()).toBe(1);
+
+      enrolled = true;
+      fireEvent.click(screen.getByRole("button", { name: "Connect again" }));
+      await waitFor(() => expect(vi.mocked(invoke)).toHaveBeenCalledWith("reconnect_node"));
+      expect(await screen.findByText("Start Mining")).toBeInTheDocument();
+      expect(screen.queryByText(command)).toBeNull();
+      expect(reads()).toBe(2);
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(5_000);
+      });
+      expect(reads()).toBe(3);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

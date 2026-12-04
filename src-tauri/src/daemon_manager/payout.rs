@@ -63,7 +63,7 @@ impl DaemonManager {
                     return Ok(())
                 }
                 state @ (NodeState::Found
-                | NodeState::Service(_)
+                | NodeState::Service
                 | NodeState::Waiting(_)
                 | NodeState::Refused(_)
                 | NodeState::Unavailable(_)) => {
@@ -191,7 +191,7 @@ impl DaemonManager {
                 | NodeState::Found
                 | NodeState::Failed(_)
                 | NodeState::Unavailable(_)
-                | NodeState::Service(_) => return Ok(None),
+                | NodeState::Service => return Ok(None),
             }
         }
         let miner = self
@@ -267,7 +267,7 @@ impl DaemonManager {
             let inner = self.inner.read().await;
             match &inner.state {
                 state @ (NodeState::Found
-                | NodeState::Service(_)
+                | NodeState::Service
                 | NodeState::Waiting(_)
                 | NodeState::Refused(_)
                 | NodeState::Unavailable(_)) => {
