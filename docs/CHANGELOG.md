@@ -12,6 +12,14 @@
   clipboard refused. Tests fail a command with the value `invoke` really
   delivers, a string or an object, through `src/test/tauri.ts`. Rule 252
   states the set.
+- **A release dry run reads core's archive names again.** Core's release
+  grammar changed how gitian names its archives: a commit build is now
+  `<version>-<nine hex digits>` (`3.1.0-989107dc1`) and a release
+  `v<version>`. `core_archive.py archive-commit` read the old bare commit
+  prefix, took `3.1.0-989107dc1` for a tag, and refused every dry run. It
+  now resolves both forms, refuses any other name without asking GitHub, and
+  checks that the Linux daemon reports the same build, release or commit,
+  that the archives are named with.
 
 - **The two React hooks rules that were off are on.** ESLint now runs
   `react-hooks/set-state-in-effect` and `react-hooks/purity`, and the

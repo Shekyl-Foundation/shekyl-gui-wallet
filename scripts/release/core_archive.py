@@ -29,10 +29,10 @@ Commands:
 
   archive-commit --archives DIR
                            print the core commit a dry run's archives were
-                           built from: the suffix they share (gitian's tag
-                           input), resolved in core, and the commit their
-                           Linux daemon reports. The Engine crates compile
-                           against it.
+                           built from: the version they share (core's
+                           `cargo xtask archive-version`), resolved in core,
+                           and matched to what their Linux daemon reports.
+                           The Engine crates compile against it.
   fetch ... --out DIR      fetch the archive for each named host and check
                            its digest. One Linux job runs this for every
                            installer, so the signature check has one home.
@@ -86,6 +86,20 @@ HOSTS = {
 
 
 
+# How core's xtask names a build (`cargo xtask archive-version`, from
+# rust/xtask/src/version.rs). A commit carrying one release tag is that
+# release, `v<version>`; the tag matches RELEASE_TAG_GRAMMAR there, copied
+# here verbatim. Any other commit is `<version>-<its first nine hex digits>`,
+# where the version is one a release tag could carry: the grammar without
+# its `v`.
+RELEASE_TAG_GRAMMAR = (
+    r"^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-[0-9A-Za-z.]+)?$"
+)
+VERSION = RELEASE_TAG_GRAMMAR[len("^v"):-len("$")]
+RELEASE_TAG = re.compile(RELEASE_TAG_GRAMMAR)
+COMMIT_BUILD = re.compile(rf"^{VERSION}-(?P<commit>[0-9a-f]{{9}})$")
+
+
 class Refused(Exception):
     pass
 
@@ -126,7 +140,8 @@ def check_run(run_json, run_id):
 
 
 def archive_suffix(name, host):
-    """What gitian named the archive after: its `tag` input, which the run's
+    """The version the archive is named with: core's xtask names it from
+    the commit it built (`RELEASE_TAG` or `COMMIT_BUILD`), which the run's
     `head_sha` need not be (a dispatch on one commit can build another)."""
     _, ext = HOSTS[host]
     prefix = f"shekyl-{host}-"
@@ -188,28 +203,42 @@ def fetch_from_run(run_id, host, work):
 
 
 def resolve_suffix(suffix):
-    """The full core commit a gitian `tag` input names. A commit prefix or a
-    tag, never a branch: a branch's head moves after the build."""
-    if re.fullmatch(r"[0-9a-f]{7,40}", suffix):
-        commit = gh_json(f"repos/{CORE_REPO}/commits/{suffix}").get("sha", "")
-        if not commit.startswith(suffix):
-            raise Refused(f"{suffix!r} names no core commit")
-    else:
+    """The full core commit an archive's version names, never a branch (a
+    branch's head moves after the build). A release `v<version>` is that
+    tag's commit; `<version>-<nine hex digits>` is the commit those digits
+    begin. Anything else is not a name core's xtask gives a build."""
+    if RELEASE_TAG.fullmatch(suffix):
         obj = gh_json(f"repos/{CORE_REPO}/git/ref/tags/{suffix}").get("object", {})
         if obj.get("type") == "tag":
             obj = gh_json(f"repos/{CORE_REPO}/git/tags/{obj.get('sha')}").get("object", {})
         commit = obj.get("sha", "") if obj.get("type") == "commit" else ""
+    elif m := COMMIT_BUILD.fullmatch(suffix):
+        prefix = m.group("commit")
+        commit = gh_json(f"repos/{CORE_REPO}/commits/{prefix}").get("sha", "")
+        if not commit.startswith(prefix):
+            raise Refused(f"{suffix!r}: {prefix} names no core commit")
+    else:
+        raise Refused(
+            f"{suffix!r} is not a name core's xtask gives a build "
+            "(a release `v<version>`, or `<version>-<nine hex digits>`)"
+        )
     if not re.fullmatch(r"[0-9a-f]{40}", commit):
-        raise Refused(f"{suffix!r} names no core commit or tag")
+        raise Refused(f"{suffix!r} names no core commit")
     return commit
 
 
-def version_commit(line):
-    """The commit `shekyld --version` reports: `(v3.1.0-<hex>, protocol N)`."""
-    m = re.search(r"\(v[0-9][^,\s]*-([0-9a-f]{7,40}),", line)
+def daemon_build(line):
+    """What `shekyld --version` says it was built from: its identity in
+    `(v<identity>, protocol N)` is `<version>-release` at a release, else
+    `<version>-<nine hex digits>`. Returns the archive name that identity
+    gives the build, as core's xtask writes it."""
+    m = re.search(r"\(v([0-9][^,\s]*), protocol ", line)
     if not m:
-        raise Refused(f"`shekyld --version` reports no commit: {line.strip()[:200]!r}")
-    return m.group(1)
+        raise Refused(f"`shekyld --version` reports no build: {line.strip()[:200]!r}")
+    identity = m.group(1)
+    if identity.endswith("-release"):
+        return "v" + identity[: -len("-release")]
+    return identity
 
 
 def archive_commit(args):
@@ -228,9 +257,9 @@ def archive_commit(args):
     proc = run([str(root / "shekyld"), "--version"])
     if proc.returncode != 0:
         raise Refused(f"`shekyld --version` exited {proc.returncode}")
-    reported = version_commit(proc.stdout)
-    if not commit.startswith(reported):
-        raise Refused(f"the archives name {commit}, but their daemon reports {reported}")
+    reported = daemon_build(proc.stdout)
+    if reported != suffix:
+        raise Refused(f"the archives are named {suffix}, but their daemon reports {reported}")
     shutil.rmtree(work)
     print(commit)
 
