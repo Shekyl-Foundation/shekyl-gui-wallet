@@ -1,4 +1,4 @@
-import { act, render, screen, waitFor } from "@testing-library/react";
+import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { invoke } from "@tauri-apps/api/core";
@@ -8,6 +8,7 @@ import { WalletContext } from "../../context/walletState";
 import type { WalletContextValue } from "../../context/walletState";
 import type { ChainHealth } from "../../types/daemon";
 import Staking from "../Staking";
+import { answering, rejected, settle } from "../../test/tauri";
 
 /** The read of an open wallet that is not staking and has no staking work. */
 function notStakingView(overrides: Record<string, unknown> = {}) {
@@ -27,7 +28,7 @@ function notStakingView(overrides: Record<string, unknown> = {}) {
 
 beforeEach(() => {
   vi.mocked(invoke).mockReset();
-  vi.mocked(invoke).mockImplementation(async (cmd: string) => {
+  vi.mocked(invoke).mockImplementation(answering((cmd: string) => {
     if (cmd === "get_chain_health" || cmd === "get_wallet_status") {
       return null;
     }
@@ -49,7 +50,7 @@ beforeEach(() => {
       return notStakingView();
     }
     return null;
-  });
+  }));
 });
 
 const walletStub: WalletContextValue = {
@@ -57,16 +58,16 @@ const walletStub: WalletContextValue = {
   walletFiles: [],
   walletName: null,
   error: null,
-  openWallet: () => Promise.reject("stub"),
-  createWallet: () => Promise.reject("stub"),
-  restoreWallet: () => Promise.reject("stub"),
+  openWallet: () => Promise.reject(new Error("stub")),
+  createWallet: () => Promise.reject(new Error("stub")),
+  restoreWallet: () => Promise.reject(new Error("stub")),
   lockWallet: () => Promise.resolve(),
   setPhase: () => {},
   walletDir: null,
   walletDirFallbackFrom: null,
-  setCustomWalletDir: async () => "",
-  resetWalletDir: async () => "",
-  refreshWalletDir: async () => "",
+  setCustomWalletDir: () => Promise.resolve(""),
+  resetWalletDir: () => Promise.resolve(""),
+  refreshWalletDir: () => Promise.resolve(""),
   networkChanged: async () => {},
 };
 
@@ -98,7 +99,7 @@ describe("Staking (archival activation)", () => {
   });
 
   it("shows password activation when wallet is ready on Engine", async () => {
-    vi.mocked(invoke).mockImplementation(async (cmd: string) => {
+    vi.mocked(invoke).mockImplementation(answering((cmd: string) => {
       if (
         cmd === "list_shard_preview_fixtures" ||
         cmd === "list_shards"
@@ -117,7 +118,7 @@ describe("Staking (archival activation)", () => {
         return notStakingView();
       }
       return null;
-    });
+    }));
     renderStaking({ phase: "ready", walletName: "alice" });
     expect(
       await screen.findByPlaceholderText("Wallet password"),
@@ -131,7 +132,7 @@ describe("Staking (archival activation)", () => {
   it("sends stake with only the password", async () => {
     const user = userEvent.setup();
     let captured: unknown;
-    vi.mocked(invoke).mockImplementation(async (cmd: string, args?: unknown) => {
+    vi.mocked(invoke).mockImplementation(answering((cmd: string, args?: unknown) => {
       if (cmd === "list_shard_preview_fixtures" || cmd === "list_shards") {
         return [];
       }
@@ -156,7 +157,7 @@ describe("Staking (archival activation)", () => {
         };
       }
       return null;
-    });
+    }));
     renderStaking({ phase: "ready", walletName: "alice" });
     await user.type(await screen.findByPlaceholderText("Wallet password"), "pw");
     await user.click(screen.getByRole("button", { name: /Activate staker/i }));
@@ -247,7 +248,7 @@ describe("Staking drainable figure across staking turning off and on", () => {
     await waitFor(() => expect(drains.length).toBeGreaterThan(0));
     const first = drains[0];
     if (first === undefined) throw new Error("the drain was not read");
-    await act(async () => {
+    await settle(() => {
       first({ status: "ready", spendable: "1500000000" });
     });
     expect(await screen.findByText(/1\.500000 SKL/)).toBeInTheDocument();
@@ -267,8 +268,8 @@ describe("Staking drainable figure across staking turning off and on", () => {
 });
 
 describe("Staking drainable-P (DS-PR-3 PR-B)", () => {
-  function mockStakerWithDrain(drain: unknown | (() => Promise<never>)) {
-    vi.mocked(invoke).mockImplementation(async (cmd: string) => {
+  function mockStakerWithDrain(drain: unknown) {
+    vi.mocked(invoke).mockImplementation(answering((cmd: string) => {
       if (cmd === "list_shard_preview_fixtures" || cmd === "list_shards") {
         return [];
       }
@@ -301,7 +302,7 @@ describe("Staking drainable-P (DS-PR-3 PR-B)", () => {
         };
       }
       return null;
-    });
+    }));
   }
 
   it("renders the anchored drainable figure for an active staker", async () => {
@@ -321,7 +322,7 @@ describe("Staking drainable-P (DS-PR-3 PR-B)", () => {
   });
 
   it("renders '—' (never a fabricated zero) when the read faults", async () => {
-    mockStakerWithDrain(() => Promise.reject("read fault"));
+    mockStakerWithDrain(() => rejected("read fault"));
     renderStaking({ phase: "ready", walletName: "alice" });
     const line = await screen.findByText(/Drainable \(P\)/);
     await waitFor(() => expect(line.textContent).toContain("—"));
@@ -336,8 +337,8 @@ describe("Staking drainable-P (DS-PR-3 PR-B)", () => {
 // fault message — never an empty/zero panel over a bad seal (rule 82,
 // mirroring the core's fail-closed StakingReadError).
 describe("Staking view panel (GUI-PR3b)", () => {
-  function mockStakerWithView(view: unknown | (() => Promise<never>)) {
-    vi.mocked(invoke).mockImplementation(async (cmd: string) => {
+  function mockStakerWithView(view: unknown) {
+    vi.mocked(invoke).mockImplementation(answering((cmd: string) => {
       if (cmd === "list_shard_preview_fixtures" || cmd === "list_shards") {
         return [];
       }
@@ -358,7 +359,7 @@ describe("Staking view panel (GUI-PR3b)", () => {
           : view;
       }
       return null;
-    });
+    }));
   }
 
   it("renders the three balance legs distinctly and the output rows", async () => {
@@ -540,7 +541,7 @@ describe("Staking view panel (GUI-PR3b)", () => {
   });
 
   it("renders a fault message (never an empty/zero panel) when the read faults", async () => {
-    mockStakerWithView(() => Promise.reject("seal failed to open"));
+    mockStakerWithView(() => rejected("seal failed to open"));
     renderStaking({ phase: "ready", walletName: "alice" });
 
     expect(
@@ -558,7 +559,7 @@ describe("Staking view panel (GUI-PR3b)", () => {
 // ending, and a zero-fee reward claim reserves nothing.
 describe("Staking view panel for a wallet that is not staking", () => {
   function mockNotStaking(view: unknown) {
-    vi.mocked(invoke).mockImplementation(async (cmd: string) => {
+    vi.mocked(invoke).mockImplementation(answering((cmd: string) => {
       if (cmd === "list_shard_preview_fixtures" || cmd === "list_shards") {
         return [];
       }
@@ -574,7 +575,7 @@ describe("Staking view panel for a wallet that is not staking", () => {
         return view;
       }
       return null;
-    });
+    }));
   }
 
   /**

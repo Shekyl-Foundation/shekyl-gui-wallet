@@ -1,8 +1,9 @@
-import { act, render, screen } from "@testing-library/react";
+import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { invoke } from "@tauri-apps/api/core";
 import PaymentProof from "../PaymentProof";
+import { settle } from "../../../test/tauri";
 
 beforeEach(() => {
   vi.mocked(invoke).mockReset();
@@ -59,7 +60,7 @@ describe("PaymentProof", () => {
     await user.type(screen.getByLabelText("Address"), "addr");
     await user.click(screen.getByRole("button", { name: "Prove payment" }));
     await user.type(screen.getByLabelText("Payment proof"), "typed");
-    await act(async () => {
+    await settle(() => {
       finish({ proof: "from-server", direction: "OUTBOUND" });
     });
     expect(screen.getByLabelText("Payment proof")).toHaveValue("typed");

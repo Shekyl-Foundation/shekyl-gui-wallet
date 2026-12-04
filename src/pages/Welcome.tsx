@@ -29,7 +29,7 @@ export default function Welcome() {
         {/* Actions */}
         <div className="space-y-4">
           <button
-            onClick={() => navigate("/create")}
+            onClick={() => void navigate("/create")}
             className="btn btn-primary w-full gap-3 py-4 text-base"
           >
             <Plus className="h-5 w-5" />
@@ -52,7 +52,7 @@ export default function Welcome() {
           </div>
 
           <button
-            onClick={() => navigate("/import")}
+            onClick={() => void navigate("/import")}
             className="btn btn-secondary w-full gap-3 py-4 text-base"
           >
             <Download className="h-5 w-5" />

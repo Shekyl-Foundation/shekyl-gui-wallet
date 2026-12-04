@@ -49,7 +49,7 @@ export default function NodeAddress({ connection, onApplied }: Props) {
     }
   }
   const save = () => apply(field.trim() === "" ? undefined : field.trim());
-  const useThisComputer = () => apply(undefined);
+  const takeThisComputer = () => apply(undefined);
 
   return (
     <div className="space-y-2">
@@ -72,7 +72,7 @@ export default function NodeAddress({ connection, onApplied }: Props) {
         </p>
       </div>
       <button
-        onClick={save}
+        onClick={() => void save()}
         disabled={saving || !connection}
         className="btn btn-secondary w-full text-xs"
       >
@@ -80,7 +80,7 @@ export default function NodeAddress({ connection, onApplied }: Props) {
       </button>
       {typedNode && (
         <button
-          onClick={useThisComputer}
+          onClick={() => void takeThisComputer()}
           disabled={saving}
           className="btn btn-ghost w-full text-xs"
         >

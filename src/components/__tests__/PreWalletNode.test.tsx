@@ -1,9 +1,10 @@
-import { act, render, screen, waitFor } from "@testing-library/react";
+import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { invoke } from "@tauri-apps/api/core";
 import PreWalletNode from "../PreWalletNode";
 import type { NodeStatus } from "../../types/node";
+import { answering, rejected, settle } from "../../test/tauri";
 
 const FOUND =
   "A Shekyl node of yours is already running on mainnet. This wallet uses only the node it starts itself.";
@@ -32,9 +33,9 @@ describe("PreWalletNode", () => {
    * where a wallet is created or opened. Red edit: drop `<NodeNotice />`.
    */
   it("shows the node's notice and its acts before a wallet is open", async () => {
-    vi.mocked(invoke).mockImplementation(async (cmd: string) =>
+    vi.mocked(invoke).mockImplementation(answering((cmd: string) =>
       cmd === "daemon_status" ? status({}) : null,
-    );
+    ));
     render(<PreWalletNode />);
     expect(await screen.findByText(FOUND)).toBeInTheDocument();
     expect(screen.getByText("Stop it and start the wallet’s own")).toBeInTheDocument();
@@ -43,7 +44,7 @@ describe("PreWalletNode", () => {
   /** The network a wallet will be made on can be chosen before one is open. */
   it("switches the node's network before a wallet is open", async () => {
     let current = { url: null, warnings: [], network: "mainnet" };
-    vi.mocked(invoke).mockImplementation(async (cmd: string, args?: unknown) => {
+    vi.mocked(invoke).mockImplementation(answering((cmd: string, args?: unknown) => {
       if (cmd === "daemon_status") return status({ state: "running", message: null });
       if (cmd === "daemon_connection_disclosures") return current;
       if (cmd === "set_daemon_connection") {
@@ -51,7 +52,7 @@ describe("PreWalletNode", () => {
         return current;
       }
       return null;
-    });
+    }));
     render(<PreWalletNode />);
     const mainnet = await screen.findByRole("button", { name: "mainnet" });
     await waitFor(() => expect(mainnet).toHaveAttribute("aria-pressed", "true"));
@@ -103,7 +104,7 @@ describe("PreWalletNode", () => {
         "true",
       ),
     );
-    await act(async () => {
+    await settle(() => {
       answerHeld({ url: null, warnings: [], network: "mainnet" });
     });
     expect(screen.getByRole("button", { name: "testnet" })).toHaveAttribute(
@@ -130,19 +131,19 @@ describe("PreWalletNode", () => {
       network: "testnet",
     };
     let refuse = false;
-    vi.mocked(invoke).mockImplementation(async (cmd: string, args?: unknown) => {
+    vi.mocked(invoke).mockImplementation(answering((cmd: string, args?: unknown) => {
       if (cmd === "daemon_status") {
         return status({ state: "service", message: "no view listener", network: "testnet" });
       }
       if (cmd === "daemon_connection_disclosures") return current;
       if (cmd === "set_daemon_connection") {
-        if (refuse) throw "That address is not a node address.";
+        if (refuse) return rejected("That address is not a node address.");
         const { url, network } = args as { url?: string; network: string };
         current = { url: url ?? null, warnings: [], network };
         return current;
       }
       return null;
-    });
+    }));
     render(<PreWalletNode />);
     expect(await screen.findByText("Node: this computer’s")).toBeInTheDocument();
     await userEvent.click(screen.getByRole("button", { name: "Change node" }));

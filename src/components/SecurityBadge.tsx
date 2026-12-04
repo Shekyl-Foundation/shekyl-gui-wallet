@@ -21,7 +21,7 @@ export default function SecurityBadge() {
 
   return (
     <button
-      onClick={() => navigate("/settings")}
+      onClick={() => void navigate("/settings")}
       className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-[10px] font-semibold transition-colors hover:brightness-125 ${
         hasTree
           ? "border-emerald-500/30 bg-emerald-500/10 text-emerald-300"

@@ -47,5 +47,12 @@ export function TorProvider({ children }: { children: ReactNode }) {
     };
   }, [refresh]);
 
-  return <TorContext.Provider value={{ read, error, refresh }}>{children}</TorContext.Provider>;
+  // The context's refresh returns nothing; the read catches its own failure.
+  const askRefresh = useCallback(() => {
+    void refresh();
+  }, [refresh]);
+
+  return (
+    <TorContext.Provider value={{ read, error, refresh: askRefresh }}>{children}</TorContext.Provider>
+  );
 }

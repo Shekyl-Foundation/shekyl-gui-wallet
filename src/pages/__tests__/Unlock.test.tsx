@@ -2,6 +2,7 @@ import { render, screen, fireEvent, act } from "@testing-library/react";
 import { MemoryRouter } from "react-router";
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { WalletGate } from "../../App";
+import { settle } from "../../test/tauri";
 
 const { openWallet, setPhase, files } = vi.hoisted(() => ({
   openWallet: vi.fn(),
@@ -184,7 +185,7 @@ describe("Unlock", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "alpha11" }));
     fireEvent.click(screen.getByRole("button", { name: "current" }));
-    await act(async () => {
+    await settle(() => {
       rejectOpen({ kind: "earlier_release", message: EARLIER });
     });
 

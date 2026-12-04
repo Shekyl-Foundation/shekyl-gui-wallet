@@ -151,7 +151,7 @@ export default function CreateWallet() {
     // has no /create entry, so leaving the URL on /create would unmount this
     // page into an unmatched route and expose the body's bg-purple-900 as a
     // blank screen.
-    navigate("/", { replace: true });
+    void navigate("/", { replace: true });
     setPhase("ready");
   }, [navigate, setPhase]);
 
@@ -162,7 +162,7 @@ export default function CreateWallet() {
         <div className="flex items-center gap-3">
           {step === "setup" && (
             <button
-              onClick={() => navigate("/")}
+              onClick={() => void navigate("/")}
               className="rounded-lg p-2 text-purple-300 hover:bg-purple-800"
             >
               <ArrowLeft className="h-4 w-4" />
@@ -261,7 +261,7 @@ export default function CreateWallet() {
             </div>
 
             <button
-              onClick={handleCreate}
+              onClick={() => void handleCreate()}
               disabled={!canProceedSetup || loading}
               className="btn btn-primary w-full"
             >
@@ -306,7 +306,7 @@ export default function CreateWallet() {
             </div>
 
             <button
-              onClick={handleCopySeed}
+              onClick={() => void handleCopySeed()}
               className="btn btn-ghost w-full text-xs"
             >
               {copied ? (

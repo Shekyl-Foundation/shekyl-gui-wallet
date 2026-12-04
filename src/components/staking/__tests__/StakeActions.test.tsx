@@ -11,6 +11,7 @@ import {
   VERDICT_NOT_SAVED,
 } from "../../../types/send";
 import type { BuiltPendingTx, SendError } from "../../../types/send";
+import { rejected } from "../../../test/tauri";
 
 const BUILT: BuiltPendingTx = { pending_tx_id: "42", fee: "250000000", content_gen: 3 };
 const REBUILT: BuiltPendingTx = { pending_tx_id: "43", fee: "350000000", content_gen: 4 };
@@ -40,13 +41,11 @@ type Handler = (args?: Record<string, unknown>) => unknown;
 
 function route(handlers: Record<string, Handler>) {
   vi.mocked(invoke).mockImplementation((cmd, args) => {
-    const handler = handlers[cmd as string];
+    const handler = handlers[cmd];
     if (!handler) return Promise.reject(new Error(`unrouted invoke ${String(cmd)}`));
-    try {
-      return Promise.resolve(handler(args as Record<string, unknown>));
-    } catch (err) {
-      return Promise.reject(err);
-    }
+    // A handler fails a command with rejected(...); a throw becomes a
+    // rejection too, as in an async function.
+    return new Promise((resolve) => resolve(handler(args as Record<string, unknown>)));
   });
 }
 
@@ -86,7 +85,7 @@ describe("StakeActions fund reservation", () => {
     route({
       stake_in: () => BUILT,
       discard_pending_tx: () => {
-        throw DISCARD_FAILED;
+        return rejected(DISCARD_FAILED);
       },
     });
     const user = await review();
@@ -108,7 +107,7 @@ describe("StakeActions fund reservation", () => {
       stake_in: () => BUILT,
       submit_pending_tx: () => {
         submits += 1;
-        if (submits === 1) throw NOT_SAVED;
+        if (submits === 1) return rejected(NOT_SAVED);
         return { tx_hash: "ab".repeat(32), verdict: "ACCEPTED", verdict_saved: true, confirmed_height: null };
       },
     });
@@ -152,7 +151,7 @@ describe("StakeActions fund reservation", () => {
     route({
       stake_in: () => BUILT,
       submit_pending_tx: () => {
-        throw AMBIGUOUS;
+        return rejected(AMBIGUOUS);
       },
     });
     const user = await review();
@@ -177,7 +176,7 @@ describe("StakeActions fund reservation", () => {
     route({
       stake_in: () => (builds++ === 0 ? BUILT : REBUILT),
       submit_pending_tx: () => {
-        throw MISMATCH;
+        return rejected(MISMATCH);
       },
       discard_pending_tx: () => ({}),
     });
@@ -201,7 +200,7 @@ describe("StakeActions fund reservation", () => {
         throw new Error("stake build failed");
       },
       submit_pending_tx: () => {
-        throw MISMATCH;
+        return rejected(MISMATCH);
       },
       discard_pending_tx: () => ({}),
     });

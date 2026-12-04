@@ -4,6 +4,7 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
 import { invoke } from "@tauri-apps/api/core";
 import { DaemonProvider } from "../../context/DaemonContext";
 import Mining from "../Mining";
+import { answering, rejected } from "../../test/tauri";
 
 beforeEach(() => {
   vi.mocked(invoke).mockReset();
@@ -37,10 +38,10 @@ function miningStatus(active: boolean) {
 }
 
 function mockMiningStatus(active: boolean) {
-  vi.mocked(invoke).mockImplementation(async (cmd: string) => {
+  vi.mocked(invoke).mockImplementation(answering((cmd: string) => {
     if (cmd === "get_mining_status") return miningStatus(active);
     return null;
-  });
+  }));
 }
 
 describe("Mining", () => {
@@ -51,11 +52,11 @@ describe("Mining", () => {
   });
 
   it("names the lock window and its time with no node: both are core's constants", async () => {
-    vi.mocked(invoke).mockImplementation(async (cmd: string) => {
+    vi.mocked(invoke).mockImplementation(answering((cmd: string) => {
       if (cmd === "get_chain_constants") return { coinbase_lock_window: 60, block_spacing: 120 };
-      if (cmd === "get_mining_status") throw "Could not reach the node for mining";
+      if (cmd === "get_mining_status") return rejected("Could not reach the node for mining");
       return null;
-    });
+    }));
     renderMining();
     expect(screen.getByText("Mining and Privacy")).toBeInTheDocument();
     // The node is down: the window and its time are still named.
@@ -114,12 +115,12 @@ describe("Mining", () => {
   });
 
   it("shows the node's sentence when it refuses the miner's status", async () => {
-    vi.mocked(invoke).mockImplementation(async (cmd: string) => {
+    vi.mocked(invoke).mockImplementation(answering((cmd: string) => {
       if (cmd === "get_mining_status") {
-        throw "This node does not let this wallet see or change mining.";
+        return rejected("This node does not let this wallet see or change mining.");
       }
       return null;
-    });
+    }));
     renderMining();
     expect(
       await screen.findByText("This node does not let this wallet see or change mining."),
@@ -136,7 +137,7 @@ describe("Mining", () => {
    * `start_pays_the_open_wallet: true`).
    */
   it("never promises the open wallet on a typed node with no address", async () => {
-    vi.mocked(invoke).mockImplementation(async (cmd: string) => {
+    vi.mocked(invoke).mockImplementation(answering((cmd: string) => {
       if (cmd === "get_mining_status") {
         return {
           ...miningStatus(false),
@@ -145,7 +146,7 @@ describe("Mining", () => {
         };
       }
       return null;
-    });
+    }));
     renderMining();
     expect(
       await screen.findByText(
@@ -157,25 +158,25 @@ describe("Mining", () => {
   });
 
   it("shows why no job is posted", async () => {
-    vi.mocked(invoke).mockImplementation(async (cmd: string) => {
+    vi.mocked(invoke).mockImplementation(answering((cmd: string) => {
       if (cmd === "get_mining_status") {
         return { ...miningStatus(false), cause: "the node is still syncing" };
       }
       return null;
-    });
+    }));
     renderMining();
     expect(await screen.findByText("the node is still syncing")).toBeInTheDocument();
   });
 
   it("takes the lock window and spacing from core, and names no ring", async () => {
-    vi.mocked(invoke).mockImplementation(async (cmd: string) => {
+    vi.mocked(invoke).mockImplementation(answering((cmd: string) => {
       if (cmd === "get_wallet_status") return { connected: true };
       if (cmd === "get_chain_constants") return { coinbase_lock_window: 7, block_spacing: 60 };
       // The node's own figure is not what the time is read from.
       if (cmd === "get_chain_health") return { block_spacing: 600, difficulty: "0" };
       if (cmd === "get_mining_status") return miningStatus(false);
       return null;
-    });
+    }));
     renderMining();
     expect(
       await screen.findByText(/Mining rewards can be spent after 7 blocks \(about 7 minutes\)\./),

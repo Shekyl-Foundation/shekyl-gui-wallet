@@ -191,7 +191,7 @@ export default function Multisig() {
             onAcknowledge={() => setLossAcknowledged(true)}
             acknowledged={lossAcknowledged}
           />
-          {lossAcknowledged && <SetupGroup onCreated={loadInfo} />}
+          {lossAcknowledged && <SetupGroup onCreated={() => void loadInfo()} />}
         </div>
       )}
 
@@ -475,7 +475,7 @@ function SetupGroup({ onCreated }: { onCreated: () => void }) {
   }
 
   return (
-    <form onSubmit={handleCreate} className="card space-y-5">
+    <form onSubmit={(e) => void handleCreate(e)} className="card space-y-5">
       <p className="text-sm text-purple-300">
         Create a new PQC multisig group. You need the hybrid public key (hex)
         from each participant.
@@ -573,7 +573,7 @@ function SignRequest() {
   }
 
   return (
-    <form onSubmit={handleSign} className="card space-y-5">
+    <form onSubmit={(e) => void handleSign(e)} className="card space-y-5">
       <p className="text-sm text-purple-300">
         Paste a signing request from another participant, review, and sign with
         your key.
@@ -616,7 +616,11 @@ function SignRequest() {
             </label>
             <button
               type="button"
-              onClick={() => navigator.clipboard.writeText(response)}
+              onClick={() =>
+                void navigator.clipboard
+                  .writeText(response)
+                  .catch(() => setError("Could not copy the response. Select it and copy it by hand."))
+              }
               className="flex items-center gap-1 text-xs text-purple-400 hover:text-white"
             >
               <Copy className="h-3 w-3" />
@@ -718,7 +722,7 @@ function ImportAndSign() {
             onChange={(e) => setImportPath(e.target.value)}
           />
           <button
-            onClick={handleImportFile}
+            onClick={() => void handleImportFile()}
             disabled={!importPath.trim()}
             className="btn btn-secondary shrink-0"
           >
@@ -741,7 +745,7 @@ function ImportAndSign() {
 
           <div className="flex gap-3">
             <button
-              onClick={handleSign}
+              onClick={() => void handleSign()}
               disabled={signing}
               className="btn btn-primary flex-1"
             >
@@ -768,7 +772,11 @@ function ImportAndSign() {
             <div className="flex gap-2">
               <button
                 type="button"
-                onClick={() => navigator.clipboard.writeText(response)}
+                onClick={() =>
+                void navigator.clipboard
+                  .writeText(response)
+                  .catch(() => setError("Could not copy the response. Select it and copy it by hand."))
+              }
                 className="flex items-center gap-1 text-xs text-purple-400 hover:text-white"
               >
                 <Copy className="h-3 w-3" />
@@ -776,7 +784,7 @@ function ImportAndSign() {
               </button>
               <button
                 type="button"
-                onClick={handleExportResponse}
+                onClick={() => void handleExportResponse()}
                 className="flex items-center gap-1 text-xs text-gold-400 hover:text-white"
               >
                 <FileDown className="h-3 w-3" />

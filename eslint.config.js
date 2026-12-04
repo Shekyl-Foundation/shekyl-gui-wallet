@@ -11,7 +11,7 @@ export default defineConfig([
     files: ['**/*.{ts,tsx}'],
     extends: [
       js.configs.recommended,
-      tseslint.configs.recommended,
+      tseslint.configs.recommendedTypeChecked,
       // eslint-plugin-react-hooks ≥7.1 folds React Compiler rules into
       // `recommended`, set-state-in-effect and purity among them; every
       // rule in the set is on (ruled 2026-11-30).
@@ -21,6 +21,23 @@ export default defineConfig([
     languageOptions: {
       ecmaVersion: 2020,
       globals: globals.browser,
+      parserOptions: {
+        projectService: true,
+        tsconfigRootDir: import.meta.dirname,
+      },
+    },
+    rules: {
+      '@typescript-eslint/switch-exhaustiveness-check': 'error',
+      '@typescript-eslint/no-floating-promises': 'error',
+    },
+  },
+  {
+    // invoke rejects with the command's own value, never an Error.
+    // rejected() is that delivery, so the rule that wants an Error is off
+    // for this file alone (rule 252).
+    files: ['src/test/tauri.ts'],
+    rules: {
+      '@typescript-eslint/prefer-promise-reject-errors': 'off',
     },
   },
 ])

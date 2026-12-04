@@ -7,6 +7,7 @@ import { DaemonProvider } from "../../context/DaemonContext";
 import { TorProvider } from "../../context/TorContext";
 import { WalletContext } from "../../context/walletState";
 import Settings from "../Settings";
+import { answering, rejected } from "../../test/tauri";
 
 /** The §1 operator statement, as the backend returns it. */
 const OPERATOR_WARNING =
@@ -26,7 +27,7 @@ function mockDaemon(warnings: string[], applied: string[] = warnings) {
     warnings,
     network: "mainnet",
   };
-  vi.mocked(invoke).mockImplementation(async (cmd: string, args?: unknown) => {
+  vi.mocked(invoke).mockImplementation(answering((cmd: string, args?: unknown) => {
     if (cmd === "daemon_connection_disclosures") return current;
     if (cmd === "set_daemon_connection") {
       const { url, network } = args as { url?: string; network: string };
@@ -36,7 +37,7 @@ function mockDaemon(warnings: string[], applied: string[] = warnings) {
       return current;
     }
     return null;
-  });
+  }));
 }
 
 beforeEach(() => {
@@ -85,7 +86,7 @@ describe("Settings — daemon disclosure", () => {
    * `setDaemonUrl(current.url)` from the load path.
    */
   it("loads the daemon URL in effect, not the default", async () => {
-    vi.mocked(invoke).mockImplementation(async (cmd: string) => {
+    vi.mocked(invoke).mockImplementation(answering((cmd: string) => {
       if (cmd === "daemon_connection_disclosures") {
         return {
           url: "http://node.example.com:11029/json_rpc",
@@ -94,7 +95,7 @@ describe("Settings — daemon disclosure", () => {
         };
       }
       return null;
-    });
+    }));
     renderSettings();
     const field = await screen.findByDisplayValue(
       "http://node.example.com:11029/json_rpc",
@@ -178,15 +179,15 @@ describe("Settings — network", () => {
   });
 
   it("shows why a switch waits while a wallet is open", async () => {
-    vi.mocked(invoke).mockImplementation(async (cmd: string) => {
+    vi.mocked(invoke).mockImplementation(answering((cmd: string) => {
       if (cmd === "daemon_connection_disclosures") {
         return { url: null, warnings: [], network: "testnet" };
       }
       if (cmd === "set_daemon_connection") {
-        throw "The open wallet is on testnet. Close it before switching to mainnet: a wallet belongs to one network.";
+        return rejected("The open wallet is on testnet. Close it before switching to mainnet: a wallet belongs to one network.");
       }
       return null;
-    });
+    }));
     renderSettings();
     const mainnet = await screen.findByRole("button", { name: "mainnet" });
     await waitFor(() => expect(mainnet).toBeEnabled());
@@ -206,17 +207,17 @@ describe("Settings — network", () => {
    */
   it("takes the network from the backend, with no node answering", async () => {
     let asked: unknown = null;
-    vi.mocked(invoke).mockImplementation(async (cmd: string, args?: unknown) => {
+    vi.mocked(invoke).mockImplementation(answering((cmd: string, args?: unknown) => {
       if (cmd === "daemon_connection_disclosures") {
         return { url: null, warnings: [], network: "testnet" };
       }
-      if (cmd === "get_chain_health") throw "The wallet's node is not running.";
+      if (cmd === "get_chain_health") return rejected("The wallet's node is not running.");
       if (cmd === "set_daemon_connection") {
         asked = args;
         return { url: (args as { url: string }).url, warnings: [], network: "testnet" };
       }
       return null;
-    });
+    }));
     renderSettings();
     await waitFor(() =>
       expect(screen.getByRole("button", { name: "testnet" })).toHaveClass("border-gold-500"),
@@ -241,13 +242,13 @@ describe("Settings — network", () => {
   it("shows why a node address was not saved", async () => {
     const refusal =
       "Close the wallet before changing the node it uses: an open wallet keeps the node it was opened on.";
-    vi.mocked(invoke).mockImplementation(async (cmd: string) => {
+    vi.mocked(invoke).mockImplementation(answering((cmd: string) => {
       if (cmd === "daemon_connection_disclosures") {
         return { url: null, warnings: [], network: "testnet" };
       }
-      if (cmd === "set_daemon_connection") throw refusal;
+      if (cmd === "set_daemon_connection") return rejected(refusal);
       return null;
-    });
+    }));
     renderSettings();
     const field = await screen.findByPlaceholderText("Empty: this computer’s node");
     await userEvent.type(field, "http://127.0.0.1:12030");
@@ -308,7 +309,7 @@ describe("Settings — the wallet's node", () => {
     { url = null, torFix = null }: { url?: string | null; torFix?: unknown } = {},
   ) {
     inbound = false;
-    vi.mocked(invoke).mockImplementation(async (cmd: string, args?: unknown) => {
+    vi.mocked(invoke).mockImplementation(answering((cmd: string, args?: unknown) => {
       if (cmd === "daemon_connection_disclosures") {
         return { url, warnings: [], network: "testnet" };
       }
@@ -325,13 +326,13 @@ describe("Settings — the wallet's node", () => {
           return { data_dir: null, clearnet_inbound: inbound };
         }
         expect(asked).toEqual({ keepRunningOnExit: true });
-        throw NOT_YET;
+        return rejected(NOT_YET);
       }
       if (cmd === "get_tor_status") {
         return { shown: true, text: TOR_TEXT, sends: "held", fixes: [] };
       }
       return null;
-    });
+    }));
   }
 
   it("says where the wallet's node stands, and on which network", async () => {
