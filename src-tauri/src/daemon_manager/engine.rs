@@ -62,7 +62,6 @@ impl DaemonManager {
         }
         this_computer(network, key_file)
             .connect(None)
-            .await
             .map_err(|e| format!("daemon unreachable: {e}"))
     }
 }

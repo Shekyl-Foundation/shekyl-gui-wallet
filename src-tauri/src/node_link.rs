@@ -68,8 +68,8 @@ pub(crate) struct NodeLink {
 
 impl NodeLink {
     /// The transport for `door`: the one held, when it reaches `door`;
-    /// otherwise a new one, held in its place. Nothing dials here: the
-    /// first call admits the key.
+    /// otherwise a new one, held in its place. Nothing dials here (core's
+    /// `connect` is synchronous): the first call admits the key.
     ///
     /// # Errors
     ///
@@ -83,7 +83,7 @@ impl NodeLink {
                 return Ok(rpc.clone());
             }
         }
-        let rpc = door.target().connect(Some(CALL_WITHIN)).await?;
+        let rpc = door.target().connect(Some(CALL_WITHIN))?;
         *held = Some((door.clone(), rpc.clone()));
         Ok(rpc)
     }

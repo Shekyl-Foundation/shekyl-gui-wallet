@@ -184,7 +184,6 @@ pub(crate) async fn make_daemon(
         owner @ EngineNode::Owner(_) => owner
             .target(network)
             .connect(None)
-            .await
             .map_err(|e| format!("daemon unreachable: {e}"))?,
     };
     let daemon = DaemonClient::verifying(rpc, DaemonExpectation { network });
