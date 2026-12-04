@@ -4,6 +4,7 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
 import { invoke } from "@tauri-apps/api/core";
 import Receive from "../Receive";
 import type { PaymentRequest } from "../../types/receiving";
+import { rejected } from "../../test/tauri";
 
 const MOCK_ADDRESS = "SKL1mock_account0_subaddr0...placeholder";
 const PENDING_URI = `shekyl:${MOCK_ADDRESS}?amount=1500000000&label=Invoice%201042&rid=42&expiry=1700003600`;
@@ -30,13 +31,11 @@ const PAID: PaymentRequest = {
 type Handler = (args?: Record<string, unknown>) => unknown;
 function route(handlers: Record<string, Handler>) {
   vi.mocked(invoke).mockImplementation((cmd, args) => {
-    const h = handlers[cmd as string];
+    const h = handlers[cmd];
     if (!h) return Promise.reject(new Error(`unrouted invoke ${String(cmd)}`));
-    try {
-      return Promise.resolve(h(args as Record<string, unknown>));
-    } catch (e) {
-      return Promise.reject(e);
-    }
+    // A handler fails a command with rejected(...); a throw becomes a
+    // rejection too, as in an async function.
+    return new Promise((resolve) => resolve(h(args as Record<string, unknown>)));
   });
 }
 const calls = (cmd: string) => vi.mocked(invoke).mock.calls.filter(([c]) => c === cmd);
@@ -166,7 +165,7 @@ describe("Payment requests", () => {
     route({
       ...BASE,
       list_payment_requests: () => {
-        throw "could not read payment requests";
+        return rejected("could not read payment requests");
       },
     });
     render(<Receive />);

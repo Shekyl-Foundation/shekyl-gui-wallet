@@ -76,16 +76,16 @@ export const WalletContext = createContext<WalletContextValue>({
   walletName: null,
   error: null,
 
-  openWallet: () => Promise.reject("Not initialized"),
-  createWallet: () => Promise.reject("Not initialized"),
-  restoreWallet: () => Promise.reject("Not initialized"),
-  lockWallet: () => Promise.reject("Not initialized"),
+  openWallet: () => Promise.reject(new Error("Not initialized")),
+  createWallet: () => Promise.reject(new Error("Not initialized")),
+  restoreWallet: () => Promise.reject(new Error("Not initialized")),
+  lockWallet: () => Promise.reject(new Error("Not initialized")),
   setPhase: () => {},
 
   walletDir: null,
   walletDirFallbackFrom: null,
-  setCustomWalletDir: () => Promise.reject("Not initialized"),
-  resetWalletDir: () => Promise.reject("Not initialized"),
-  refreshWalletDir: () => Promise.reject("Not initialized"),
+  setCustomWalletDir: () => Promise.reject(new Error("Not initialized")),
+  resetWalletDir: () => Promise.reject(new Error("Not initialized")),
+  refreshWalletDir: () => Promise.reject(new Error("Not initialized")),
   networkChanged: () => Promise.resolve(),
 });

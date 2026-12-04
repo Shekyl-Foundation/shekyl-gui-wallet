@@ -3,6 +3,7 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
 import { invoke } from "@tauri-apps/api/core";
 import NodeNotice from "../NodeNotice";
 import type { NodeStatus } from "../../types/node";
+import { answering, rejected } from "../../test/tauri";
 
 const FOUND =
   "A Shekyl node of yours is already running on testnet. This wallet uses only the node it starts itself.";
@@ -22,11 +23,11 @@ function node(over: Partial<NodeStatus>): NodeStatus {
 
 /** `daemon_status` answers `status`; every other command resolves. */
 function mockNode(status: NodeStatus, acts: Record<string, () => unknown> = {}) {
-  vi.mocked(invoke).mockImplementation(async (cmd: string) => {
+  vi.mocked(invoke).mockImplementation(answering((cmd: string) => {
     if (cmd === "daemon_status") return status;
     if (cmd in acts) return acts[cmd]();
     return null;
-  });
+  }));
 }
 
 beforeEach(() => {
@@ -100,7 +101,7 @@ describe("NodeNotice", () => {
   it("shows why the replacement did not happen", async () => {
     mockNode(node({ state: "found", message: FOUND, can_force_stop: false }), {
       replace_found_node: () => {
-        throw "Your node on testnet did not take the stop: it did not answer";
+        return rejected("Your node on testnet did not take the stop: it did not answer");
       },
     });
     render(<NodeNotice />);

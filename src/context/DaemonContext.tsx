@@ -110,6 +110,11 @@ export function DaemonProvider({ children }: { children: ReactNode }) {
     return () => clearInterval(id);
   }, [hasEverConnected, startedAt]);
 
+  // The context's refresh returns nothing; fetchData catches its own failure.
+  const askRefresh = useCallback(() => {
+    void fetchData();
+  }, [fetchData]);
+
   return (
     <DaemonContext.Provider
       value={{
@@ -122,7 +127,7 @@ export function DaemonProvider({ children }: { children: ReactNode }) {
         waitingSeconds,
         loading,
         error,
-        refresh: fetchData,
+        refresh: askRefresh,
       }}
     >
       {children}

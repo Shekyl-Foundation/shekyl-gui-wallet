@@ -77,7 +77,7 @@ export default function RequestPaymentForm({ onCreated }: RequestPaymentFormProp
   }
 
   return (
-    <form onSubmit={handleSubmit} className="card space-y-4" aria-label="Request a payment">
+    <form onSubmit={(e) => void handleSubmit(e)} className="card space-y-4" aria-label="Request a payment">
       <h2 className="text-sm font-semibold text-white">Request a payment</h2>
       <div className="grid grid-cols-2 gap-3">
         <div className="space-y-1.5">

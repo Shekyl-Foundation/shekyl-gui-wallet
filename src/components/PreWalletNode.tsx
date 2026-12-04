@@ -101,7 +101,7 @@ export default function PreWalletNode() {
           <button
             key={n}
             type="button"
-            onClick={() => choose(n)}
+            onClick={() => void choose(n)}
             disabled={switching || network === n}
             aria-pressed={network === n}
             className={`rounded border px-2 py-0.5 font-semibold uppercase tracking-wider ${

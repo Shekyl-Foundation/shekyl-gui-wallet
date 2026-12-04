@@ -138,7 +138,7 @@ export default function Settings() {
       setInboundError(String(e));
     } finally {
       setInboundBusy(false);
-      loadDaemonInfo();
+      void loadDaemonInfo();
     }
   }
 
@@ -146,7 +146,7 @@ export default function Settings() {
   function applied(now: DaemonConnection) {
     setConnection(now);
     refresh();
-    loadDaemonInfo();
+    void loadDaemonInfo();
   }
 
   async function handleNetworkSwitch(net: string) {
@@ -181,7 +181,7 @@ export default function Settings() {
           {NETWORKS.map((n) => (
             <button
               key={n}
-              onClick={() => handleNetworkSwitch(n)}
+              onClick={() => void handleNetworkSwitch(n)}
               disabled={saving || network === null}
               className={`rounded-lg border px-3 py-2 text-xs font-semibold uppercase tracking-wider transition-colors ${
                 network === n
@@ -245,7 +245,7 @@ export default function Settings() {
             node, never beside the read of a node address a person typed. */}
         <TorSettings
           inForce={connection?.url ? null : (daemonSettings?.tor_fix ?? null)}
-          onChanged={loadDaemonInfo}
+          onChanged={() => void loadDaemonInfo()}
         />
 
         {daemonSettings && (
@@ -259,7 +259,7 @@ export default function Settings() {
                 aria-checked={daemonSettings.clearnet_inbound}
                 aria-label="Accept incoming connections over clearnet"
                 disabled={inboundBusy}
-                onClick={() => handleInboundToggle(!daemonSettings.clearnet_inbound)}
+                onClick={() => void handleInboundToggle(!daemonSettings.clearnet_inbound)}
                 className={`relative inline-flex h-5 w-9 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors disabled:opacity-50 ${
                   daemonSettings.clearnet_inbound ? "bg-gold-500" : "bg-purple-700"
                 }`}
@@ -297,7 +297,7 @@ export default function Settings() {
               <button
                 role="switch"
                 aria-checked={false}
-                onClick={handleKeepRunningAsk}
+                onClick={() => void handleKeepRunningAsk()}
                 className="relative inline-flex h-5 w-9 shrink-0 cursor-pointer rounded-full border-2 border-transparent bg-purple-700 transition-colors"
               >
                 <span className="pointer-events-none inline-block h-4 w-4 translate-x-0 transform rounded-full bg-white shadow transition-transform" />
