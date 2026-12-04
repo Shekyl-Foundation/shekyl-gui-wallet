@@ -60,7 +60,9 @@ pub struct WalletStatus {
     pub connected: bool,
     pub wallet_open: bool,
     pub wallet_name: Option<String>,
-    pub daemon_address: Option<String>,
+    /// The node on another computer the wallet reads, as typed; `None`
+    /// for this computer's node.
+    pub remote_endpoint: Option<String>,
     pub network: String,
     /// The node's own flag that it has caught up (`daemon_status`).
     pub synced: bool,
@@ -108,7 +110,7 @@ pub async fn get_wallet_status(
     state: State<'_, AppState>,
     node: State<'_, std::sync::Arc<crate::daemon_manager::DaemonManager>>,
 ) -> Result<WalletStatus, String> {
-    let address = state.node_address().await;
+    let remote = state.remote().await.map(|node| node.input.endpoint);
     let network = state.network.read().await;
     let wallet_open = *state.wallet_open.read().await;
     let wallet_name = state.wallet_name.read().await.clone();
@@ -119,7 +121,7 @@ pub async fn get_wallet_status(
             connected: true,
             wallet_open,
             wallet_name,
-            daemon_address: address.clone(),
+            remote_endpoint: remote.clone(),
             network: network.as_str().into(),
             synced: status.synchronized,
         }),
@@ -127,7 +129,7 @@ pub async fn get_wallet_status(
             connected: false,
             wallet_open,
             wallet_name,
-            daemon_address: address.clone(),
+            remote_endpoint: remote,
             network: network.as_str().into(),
             synced: false,
         }),

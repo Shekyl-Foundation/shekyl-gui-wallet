@@ -1,0 +1,268 @@
+// Copyright (c) 2026, The Shekyl Foundation
+//
+// All rights reserved.
+// BSD-3-Clause
+
+//! The wallet's one channel to the node it reads, held while that node is
+//! the one configured (shekyl-core RT-W12).
+//!
+//! A node on another computer, or a service node on this one, is reached
+//! over the channel with this account's key. The GUI holds one transport
+//! for it, and the status reads, the mining page and the wallet engine all
+//! use clones of it: one pool, inside the node's limit of sessions per key,
+//! which the CLI and the wallet RPC of this account share. The pool itself
+//! stops at a refusal of this key (not enrolled, revoked, not the node of
+//! the bundle) and dials no more: nothing here retries it. It is rebuilt
+//! only when the person names another node or asks to connect again, which
+//! is how a grant the operator added is taken up (grants are read when a
+//! connection opens).
+
+use serde::Serialize;
+use shekyl_engine_core::Network;
+use shekyl_rpc_client::{
+    enrollment_command, ErrorClass, Rpc, RpcError, RpcMethod, WalletChannelFault,
+};
+use shekyl_rpc_grants::{Grant, GrantSet};
+use shekyl_rpc_transport::local::CALL_WITHIN;
+use shekyl_rpc_transport::{DaemonTarget, DaemonTransport};
+
+use crate::remote_node::RemoteNode;
+
+/// Which channel the held transport reaches. Two doors are the same only
+/// when every part of them is.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum Door {
+    /// A node on another computer, on `network`.
+    Remote(RemoteNode, Network),
+    /// The service node on this computer, on `network`, over its loopback
+    /// channel, with this account's key for the network; `None` when the
+    /// account has no root, and core's default then says why.
+    Service(Network, Option<std::path::PathBuf>),
+}
+
+impl Door {
+    /// Core's target for this door.
+    pub(crate) fn target(&self) -> DaemonTarget {
+        match self {
+            Self::Remote(node, network) => node.target(*network),
+            Self::Service(network, key_file) => {
+                crate::engine_daemon::this_computer(*network, key_file.clone())
+            }
+        }
+    }
+
+    /// The account key this door presents, where the account has one.
+    pub(crate) fn key_file(&self) -> Option<&std::path::Path> {
+        match self {
+            Self::Remote(node, _) => Some(node.key_file()),
+            Self::Service(_, key_file) => key_file.as_deref(),
+        }
+    }
+}
+
+/// The held transport and the door it reaches.
+#[derive(Default)]
+pub(crate) struct NodeLink {
+    held: tokio::sync::Mutex<Option<(Door, DaemonTransport)>>,
+}
+
+impl NodeLink {
+    /// The transport for `door`: the one held, when it reaches `door`;
+    /// otherwise a new one, held in its place. Nothing dials here: the
+    /// first call admits the key.
+    ///
+    /// # Errors
+    ///
+    /// The door does not resolve: the key or the bundle cannot be read, or
+    /// a service record is unusable. Nothing is held then, and the next
+    /// read resolves again, which reads files and dials nothing.
+    pub(crate) async fn transport(&self, door: &Door) -> Result<DaemonTransport, RpcError> {
+        let mut held = self.held.lock().await;
+        if let Some((at, rpc)) = held.as_ref() {
+            if at == door {
+                return Ok(rpc.clone());
+            }
+        }
+        let rpc = door.target().connect(Some(CALL_WITHIN)).await?;
+        *held = Some((door.clone(), rpc.clone()));
+        Ok(rpc)
+    }
+
+    /// Drop the held transport: the next read opens a new pool, which
+    /// asks the node again. The person's "Connect again", and a change of
+    /// node.
+    pub(crate) async fn reset(&self) {
+        *self.held.lock().await = None;
+    }
+}
+
+/// A grant the node did not give this account, and the command its
+/// operator runs to give it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct MissingGrant {
+    /// The grant's name, as the operator's command spells it.
+    pub grant: &'static str,
+    /// The command the node's operator runs on the node's computer.
+    pub command: String,
+}
+
+/// A call refused, in the person's words, and the grant it lacked when
+/// that is why.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct Refused {
+    pub words: String,
+    pub missing: Option<MissingGrant>,
+}
+
+impl From<String> for Refused {
+    fn from(words: String) -> Self {
+        Self {
+            words,
+            missing: None,
+        }
+    }
+}
+
+/// Call `M` over the held transport for `door`.
+///
+/// # Errors
+///
+/// [`Refused`]: the call's failure in the person's words, with the grant
+/// it lacked when the node refused it for that.
+pub(crate) async fn call<M: RpcMethod>(
+    link: &NodeLink,
+    door: &Door,
+    request: M::Request,
+    what: &str,
+) -> Result<M::Reply, Refused>
+where
+    M::Request: Send,
+{
+    let rpc = link
+        .transport(door)
+        .await
+        .map_err(|e| crate::daemon_rpc::said(&e, what))?;
+    match rpc.call::<M>(request).await {
+        Ok(reply) => Ok(reply),
+        Err(e) => Err(Refused {
+            words: crate::daemon_rpc::said(&e, what),
+            missing: missing_grant(&e, &rpc, door),
+        }),
+    }
+}
+
+/// The grant a refusal names, when the node refused the call for lacking
+/// it, with the command that adds it to what the node already gives this
+/// key. Read from the refusal's typed parameter, never its message.
+fn missing_grant(e: &RpcError, rpc: &DaemonTransport, door: &Door) -> Option<MissingGrant> {
+    let RpcError::Refused(refusal) = e else {
+        return None;
+    };
+    if refusal.class != ErrorClass::OutsideTheGrant {
+        return None;
+    }
+    let grant = Grant::from_name(refusal.diagnostic.parameter.get("grant")?)?;
+    let DaemonTransport::Channel(channel) = rpc else {
+        return None;
+    };
+    let (ceiling, _) = channel.granted()?;
+    let access = crate::remote_node::key_access(door.key_file()?).ok()?;
+    let fingerprint = hex_fingerprint(&access.fingerprint)?;
+    Some(MissingGrant {
+        grant: grant.name(),
+        command: shekyl_rpc_client::ceiling_command(
+            &fingerprint,
+            ceiling.union(GrantSet::of(&[grant])),
+        ),
+    })
+}
+
+fn hex_fingerprint(text: &str) -> Option<[u8; 32]> {
+    hex::decode(text).ok()?.try_into().ok()
+}
+
+/// A channel failure in the person's words (rule 81: no option names, no
+/// protocol). Exhaustive, so a fault core adds does not compile until it
+/// is said here.
+pub(crate) fn channel_words(fault: WalletChannelFault) -> String {
+    match fault {
+        WalletChannelFault::NotEnrolled(fingerprint) => format!(
+            "This node has not enrolled this wallet yet. On the node's computer, its operator \
+             runs: {}",
+            enrollment_command(&fingerprint)
+        ),
+        WalletChannelFault::Revoked(fingerprint) => format!(
+            "This node no longer admits this wallet. To admit it again, its operator runs: {}",
+            enrollment_command(&fingerprint)
+        ),
+        WalletChannelFault::NotTheDaemon => "The node at this address did not prove it is the \
+             node whose bundle you imported. Check the address, and import the bundle again \
+             from the node's operator."
+            .to_owned(),
+        WalletChannelFault::NotRecognised => "The node closed the connection before proving \
+             who it is: it does not hold the key in the bundle you imported, or it runs another \
+             network or version. Check the bundle, the network and the node's version with its \
+             operator."
+            .to_owned(),
+        WalletChannelFault::Unreachable => "The node did not answer at this address. Check \
+             that it is running, the address, and the SOCKS proxy if you use one."
+            .to_owned(),
+        WalletChannelFault::TimedOut => {
+            "The connection to the node timed out. Check the connection to it.".to_owned()
+        }
+        WalletChannelFault::Busy => "The node is busy right now.".to_owned(),
+        WalletChannelFault::PoolFull => {
+            "This wallet's connections to the node are all in use. Wait for one to finish."
+                .to_owned()
+        }
+        WalletChannelFault::SessionCap => "This account already holds as many connections to \
+             the node as it admits. Close another Shekyl program of this account that uses it."
+            .to_owned(),
+        WalletChannelFault::Closed => "The node closed the connection during the call. Check \
+             its status before sending again."
+            .to_owned(),
+        WalletChannelFault::Budget => "The node did not answer in time. It may still be \
+             working: check its status before sending again."
+            .to_owned(),
+        WalletChannelFault::Local => "The wallet could not open its connection to the node: \
+             its key or the node's bundle could not be read. The wallet's log says which."
+            .to_owned(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A not-enrolled key and a revoked one say the operator's command,
+    /// in core's one spelling, and no option name is spoken for any fault.
+    #[test]
+    fn channel_faults_are_said_without_option_names() {
+        let fingerprint = [7u8; 32];
+        let command = enrollment_command(&fingerprint);
+        for fault in [
+            WalletChannelFault::NotEnrolled(fingerprint),
+            WalletChannelFault::Revoked(fingerprint),
+        ] {
+            assert!(channel_words(fault).ends_with(&command), "{fault:?}");
+        }
+        for fault in [
+            WalletChannelFault::NotEnrolled(fingerprint),
+            WalletChannelFault::Revoked(fingerprint),
+            WalletChannelFault::NotTheDaemon,
+            WalletChannelFault::NotRecognised,
+            WalletChannelFault::Unreachable,
+            WalletChannelFault::TimedOut,
+            WalletChannelFault::Busy,
+            WalletChannelFault::PoolFull,
+            WalletChannelFault::SessionCap,
+            WalletChannelFault::Closed,
+            WalletChannelFault::Budget,
+            WalletChannelFault::Local,
+        ] {
+            let words = channel_words(fault);
+            assert!(!words.contains("daemon-"), "{fault:?}: {words}");
+            assert!(!words.contains("bundle-file"), "{fault:?}: {words}");
+        }
+    }
+}

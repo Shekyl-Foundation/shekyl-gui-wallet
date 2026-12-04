@@ -28,77 +28,53 @@
 
 //! The daemon's wire, read through core's client.
 //!
-//! Two legs, one target (shekyl-core `RPC_CHANNEL.md` RT-15: one target per
+//! One door, one target (shekyl-core `RPC_CHANNEL.md` RT-15: one target per
 //! client, never a ladder). The wallet's own node, the default, is called
-//! on its owner's leg ([`node_call`]): "this computer", peer-checked, with
-//! every grant, since the wallet started that node and is its host's
-//! administrator. A node address a person typed is called over HTTP
-//! ([`call`]), with whatever that node grants.
+//! on its owner's leg (the node's manager): "this computer", peer-checked,
+//! with every grant, since the wallet started that node and is its host's
+//! administrator. A service node on this computer, and a node on another
+//! computer, are called over the channel with this account's key, with
+//! what its operator enrolled (RT-W12; [`crate::node_link`]). No call goes
+//! to a node in plaintext.
 //!
 //! Every call is a row of `shekyl_rpc_types::wire`, made with
-//! [`Rpc::call`] over [`HttpRpc`], and every reply is core's own type
+//! [`shekyl_rpc_client::Rpc::call`], and every reply is core's own type
 //! (shekyl-core RK-D1). The wallet keeps no reply type of its own, so a
 //! wire change is a compile error here, never a field that silently reads
 //! zero.
 
-use std::time::Duration;
-
-use shekyl_rpc_client::{ErrorClass, Rpc, RpcError, RpcMethod};
+use shekyl_rpc_client::{ErrorClass, RpcError, RpcMethod};
 use shekyl_rpc_transport::local::LocalFault;
-use shekyl_rpc_transport::{HttpRpc, JsonRpcError};
+use shekyl_rpc_transport::JsonRpcError;
 
-/// How long one read may take before the wallet treats the node as gone.
-const CALL_TIMEOUT: Duration = Duration::from_secs(10);
+use crate::node_link::{Door, Refused};
 
-/// The node's base URL: the configured daemon URL without `/json_rpc`,
-/// which the client adds itself.
-fn base(url: &str) -> &str {
-    let trimmed = url.trim_end_matches('/');
-    trimmed
-        .strip_suffix("/json_rpc")
-        .unwrap_or(trimmed)
-        .trim_end_matches('/')
+/// The channel door the wallet reads, when it is a channel: the node on
+/// another computer the person named, or the service node on this one.
+/// `None`: the wallet's own node, over its owner's leg.
+pub(crate) async fn channel_door(
+    state: &crate::state::AppState,
+    node: &crate::daemon_manager::DaemonManager,
+) -> Option<Door> {
+    let network = state.network.read().await.network();
+    if let Some(remote) = state.remote().await {
+        return Some(Door::Remote(remote, network));
+    }
+    if !node.is_service().await {
+        return None;
+    }
+    // Without an account root there is no key; core's own default then
+    // says so at the first read.
+    Some(Door::Service(
+        network,
+        state.root.client_key_file(network).ok(),
+    ))
 }
 
-/// Call `M` on the node at `url`. `what` names, in the person's words,
-/// what the call was for; a refusal or failure is said in terms of it.
-pub(crate) async fn call<M: RpcMethod>(
-    url: &str,
-    request: M::Request,
-    what: &str,
-) -> Result<M::Reply, String>
-where
-    M::Request: Send,
-{
-    call_within::<M>(url, request, what, CALL_TIMEOUT).await
-}
-
-async fn call_within<M: RpcMethod>(
-    url: &str,
-    request: M::Request,
-    what: &str,
-    deadline: Duration,
-) -> Result<M::Reply, String>
-where
-    M::Request: Send,
-{
-    // One deadline for the whole exchange: with credentials in the URL,
-    // `HttpRpc::new` already talks to the node (its authentication
-    // challenge), and a node that stalls there must not hold the poll.
-    let exchange = async {
-        let rpc = HttpRpc::new(base(url).to_owned())
-            .await
-            .map_err(|e| format!("Could not reach the node for {what}: {e}"))?;
-        rpc.call::<M>(request).await.map_err(|e| said(&e, what))
-    };
-    tokio::time::timeout(deadline, exchange)
-        .await
-        .unwrap_or_else(|_| Err(format!("The node did not answer in time for {what}.")))
-}
-
-/// Call `M` on the wallet's node: over the owner's leg of the node this
-/// wallet started, or over HTTP at the node address a person typed. The
-/// target decides the leg; a failure on one is never retried on the other.
+/// Call `M` on the wallet's node: over the channel to the node the person
+/// named or the service node on this computer, or over the owner's leg of
+/// the node this wallet started. The door decides the leg; a failure on
+/// one is never retried on another.
 pub(crate) async fn node_call<M: RpcMethod>(
     state: &crate::state::AppState,
     node: &crate::daemon_manager::DaemonManager,
@@ -109,10 +85,30 @@ where
     M::Request: Send + 'static,
     M::Reply: Send + 'static,
 {
-    if let Some(address) = state.node_address().await {
-        return call::<M>(&address, request, what).await;
+    node_read::<M>(state, node, request, what)
+        .await
+        .map_err(|refused| refused.words)
+}
+
+/// [`node_call`], with the grant the node did not give this account when
+/// that is why it refused, for a page that says what to enroll.
+pub(crate) async fn node_read<M: RpcMethod>(
+    state: &crate::state::AppState,
+    node: &crate::daemon_manager::DaemonManager,
+    request: M::Request,
+    what: &str,
+) -> Result<M::Reply, Refused>
+where
+    M::Request: Send + 'static,
+    M::Reply: Send + 'static,
+{
+    match channel_door(state, node).await {
+        Some(door) => crate::node_link::call::<M>(&state.link, &door, request, what).await,
+        None => node
+            .own_call::<M>(request, what)
+            .await
+            .map_err(Refused::from),
     }
-    node.own_call::<M>(request, what).await
 }
 
 /// A failed call on the owner's leg in the person's words. A failed peer
@@ -156,6 +152,7 @@ pub(crate) fn said(e: &RpcError, what: &str) -> String {
         // listens.
         RpcError::PeerCheck(_) => e.to_string(),
         RpcError::Service(view) => shekyl_rpc_client::service_refusal(*view),
+        RpcError::Channel(fault, _) => crate::node_link::channel_words(*fault),
         other => format!("Could not read {what} from the node: {other}"),
     }
 }
@@ -174,20 +171,6 @@ mod tests {
                 message: message.into(),
             },
         ))
-    }
-
-    #[test]
-    fn the_base_drops_json_rpc_and_slashes() {
-        assert_eq!(
-            base("http://127.0.0.1:12029/json_rpc"),
-            "http://127.0.0.1:12029"
-        );
-        assert_eq!(
-            base("http://127.0.0.1:12029/json_rpc/"),
-            "http://127.0.0.1:12029"
-        );
-        assert_eq!(base("http://127.0.0.1:12029/"), "http://127.0.0.1:12029");
-        assert_eq!(base("http://127.0.0.1:12029"), "http://127.0.0.1:12029");
     }
 
     #[test]
@@ -211,42 +194,6 @@ mod tests {
             "the node has no mining address",
         );
         assert_eq!(said(&e, "mining"), "the node has no mining address");
-    }
-
-    /// With credentials in the URL the client's construction already talks
-    /// to the node; a node that accepts and then never answers is still
-    /// bounded by the call's deadline.
-    #[tokio::test]
-    async fn a_node_that_stalls_the_authentication_challenge_times_out() {
-        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-        let port = listener.local_addr().unwrap().port();
-        let held = tokio::spawn(async move {
-            let mut open = Vec::new();
-            loop {
-                let (socket, _) = listener.accept().await.unwrap();
-                open.push(socket);
-            }
-        });
-        let url = format!("http://wallet:secret@127.0.0.1:{port}/json_rpc");
-        let started = std::time::Instant::now();
-        let err = call_within::<shekyl_rpc_client::wire::Version>(
-            &url,
-            shekyl_rpc_types::kinds::NoParams,
-            "the node's version",
-            Duration::from_millis(300),
-        )
-        .await
-        .expect_err("a silent node is not an answer");
-        held.abort();
-        assert_eq!(
-            err,
-            "The node did not answer in time for the node's version."
-        );
-        assert!(
-            started.elapsed() < Duration::from_secs(5),
-            "{:?}",
-            started.elapsed()
-        );
     }
 
     #[test]

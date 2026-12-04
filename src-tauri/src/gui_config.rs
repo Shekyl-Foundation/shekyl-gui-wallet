@@ -66,6 +66,22 @@ pub struct GuiConfig {
     /// start is mainnet (Rick, 2026-11-13, 2026-11-17).
     #[serde(default)]
     pub network: Option<String>,
+
+    /// The node on another computer the wallet reads, with the network it
+    /// was named for: used at launch only on that network, and only while
+    /// its bundle is still imported. `None`: this computer's node.
+    #[serde(default)]
+    pub remote_node: Option<KeptRemote>,
+}
+
+/// The node on another computer as the settings file keeps it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct KeptRemote {
+    /// The network's name.
+    pub network: String,
+    /// What the person typed.
+    #[serde(flatten)]
+    pub input: crate::remote_node::RemoteInput,
 }
 
 impl GuiConfig {
@@ -89,6 +105,7 @@ impl Default for GuiConfig {
             schema_version: SCHEMA_VERSION,
             wallet_dir_override: None,
             network: None,
+            remote_node: None,
         }
     }
 }
@@ -155,11 +172,19 @@ impl Store {
         }
     }
 
-    /// Keep `network` as the network the wallet's node starts on next
-    /// time, leaving the rest of the file as it is.
-    pub fn save_network(&self, network: crate::state::NetworkType) {
+    /// Keep `network` and the node the wallet reads on it, `None` for this
+    /// computer's, leaving the rest of the file as it is.
+    pub fn save_connection(
+        &self,
+        network: crate::state::NetworkType,
+        remote: Option<&crate::remote_node::RemoteInput>,
+    ) {
         let mut cfg = self.load();
         cfg.network = Some(network.as_str().to_owned());
+        cfg.remote_node = remote.map(|input| KeptRemote {
+            network: network.as_str().to_owned(),
+            input: input.clone(),
+        });
         self.save(&cfg);
     }
 }
@@ -348,6 +373,7 @@ mod tests {
             schema_version: SCHEMA_VERSION,
             wallet_dir_override: Some(custom.clone()),
             network: None,
+            remote_node: None,
         };
         save_to_path(&cfg, &path);
         let loaded = load_from_path(&path);
@@ -365,6 +391,7 @@ mod tests {
             schema_version: SCHEMA_VERSION,
             wallet_dir_override: Some(base.join("x")),
             network: None,
+            remote_node: None,
         };
         save_to_path(&cfg, &path);
         assert!(parent.is_dir(), "save_to_path must create the parent dir");
@@ -415,6 +442,7 @@ mod tests {
                 schema_version: SCHEMA_VERSION,
                 wallet_dir_override: Some(override_dir.clone()),
                 network: None,
+                remote_node: None,
             },
             &path,
         );
@@ -438,6 +466,7 @@ mod tests {
                 schema_version: SCHEMA_VERSION,
                 wallet_dir_override: Some(override_path.clone()),
                 network: None,
+                remote_node: None,
             },
             &path,
         );
@@ -474,6 +503,7 @@ mod tests {
                 schema_version: SCHEMA_VERSION,
                 wallet_dir_override: Some(override_path.clone()),
                 network: None,
+                remote_node: None,
             },
             &path,
         );

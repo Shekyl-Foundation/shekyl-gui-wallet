@@ -74,9 +74,10 @@ pub(crate) struct LaunchNames {
 /// command line and the daemon's defaults alone, the same on every machine,
 /// whatever a service install keeps in the shared
 /// `/etc/shekyl/shekyld-<network>.toml` (Rick, 2026-11-18); the GUI's
-/// network; no admin listener; no view listener (the daemon's default:
-/// the wallet and its engine read the node over its owner's leg, which the
-/// daemon serves without being asked; Rick, 2026-11-18); no inbound
+/// network; no view listener (the daemon's default: the wallet and its
+/// engine read the node over its owner's leg, which the daemon serves
+/// without being asked; Rick, 2026-11-18), and no admin listener, which
+/// the daemon no longer has (RT-W12); no inbound
 /// clearnet listener unless the person turned it on (`clearnet-listen
 /// none`: the node only dials out on clearnet); the data directory when
 /// configured.
@@ -96,8 +97,6 @@ pub(crate) fn sidecar_args(
         "none".into(),
         "--network".into(),
         network.as_str().into(),
-        "--rpc-admin-listen".into(),
-        "none".into(),
     ];
     // The wallet's node dials out and takes no inbound clearnet connection
     // unless the person turned it on (Rick, 2026-11-17); on, the daemon's
@@ -180,11 +179,11 @@ pub(crate) enum NodeState {
     Failed(String),
     /// This build has no node to start.
     Unavailable(String),
-    /// "This computer"'s node on this network runs as a service, which the
-    /// wallet reaches only over the channel from RT-W12; until then over
-    /// its view listener, when it has one, as a typed address. The wallet
-    /// starts no node of its own beside it (Rick, 2026-11-18).
-    Service(Option<std::net::SocketAddr>),
+    /// "This computer"'s node on this network runs as a service. The wallet
+    /// reads it over the service's loopback channel with this account's key
+    /// (core RT-W12, D1), and starts no node of its own beside it (Rick,
+    /// 2026-11-18).
+    Service,
 }
 
 impl NodeState {
@@ -199,7 +198,7 @@ impl NodeState {
             Self::Refused(_) => "refused",
             Self::Failed(_) => "failed",
             Self::Unavailable(_) => "unavailable",
-            Self::Service(_) => "service",
+            Self::Service => "service",
         }
     }
 
@@ -207,7 +206,7 @@ impl NodeState {
     fn words(&self, network: NetworkType) -> Option<String> {
         match self {
             Self::Found => Some(found_words(network)),
-            Self::Service(view) => Some(shekyl_rpc_client::service_refusal(*view)),
+            Self::Service => Some(SERVICE_WORDS.to_owned()),
             Self::Waiting(words)
             | Self::Refused(words)
             | Self::Failed(words)
@@ -216,6 +215,14 @@ impl NodeState {
         }
     }
 }
+
+/// What the page says while "this computer"'s node is a service: the wallet
+/// reads it, over the service's channel, and its operator enrolls this
+/// wallet if the node asks.
+pub(crate) const SERVICE_WORDS: &str =
+    "This computer's node runs as a service. The wallet reads it over the service's own \
+     channel; if the node has not enrolled this wallet, Settings shows the command its operator \
+     runs.";
 
 /// What stands at "this computer" when no node of this account answers
 /// there: nothing, so the wallet may start its own node; or something the
@@ -237,7 +244,7 @@ pub(crate) fn standing(fault: LocalFault) -> Standing {
         LocalFault::NoPlace { .. } | LocalFault::NotRunning { .. } | LocalFault::Stale { .. } => {
             Standing::Nothing
         }
-        LocalFault::Service { view, .. } => Standing::Blocked(NodeState::Service(view)),
+        LocalFault::Service { .. } => Standing::Blocked(NodeState::Service),
         fault @ LocalFault::PeerCheck(_) => {
             Standing::Blocked(NodeState::Refused(fault.to_string()))
         }
@@ -266,9 +273,6 @@ pub struct DaemonStatus {
     /// stopped, or may still pay the wallet open before. Said whatever the
     /// node's state, so it is seen without opening the Mining page.
     pub payout_fault: Option<String>,
-    /// A service node's view listener, while "this computer" is a service
-    /// with one: the page offers "Use the service's node".
-    pub service_view: Option<String>,
 }
 
 /// The words for a node of this account the wallet found running.
@@ -442,7 +446,7 @@ impl DaemonManager {
             NodeState::Starting => Err("The wallet's node is starting.".to_owned()),
             NodeState::Stopping => Err("The node is stopping.".to_owned()),
             state @ (NodeState::Found
-            | NodeState::Service(_)
+            | NodeState::Service
             | NodeState::Waiting(_)
             | NodeState::Refused(_)
             | NodeState::Failed(_)
@@ -450,13 +454,10 @@ impl DaemonManager {
         }
     }
 
-    /// The service node's view listener, while "this computer" is a
-    /// service with one: what "Use the service's node" points the wallet at.
-    pub(crate) async fn service_view(&self) -> Option<std::net::SocketAddr> {
-        match self.inner.read().await.state {
-            NodeState::Service(view) => view,
-            _ => None,
-        }
+    /// Whether "this computer"'s node runs as a service: the wallet then
+    /// reads it over the service's channel, not the owner's leg.
+    pub(crate) async fn is_service(&self) -> bool {
+        self.inner.read().await.state == NodeState::Service
     }
 
     /// Call `M` on the owner's leg of the wallet's own node, while it is
@@ -872,10 +873,6 @@ impl DaemonManager {
             state => state.words(inner.network),
         };
         DaemonStatus {
-            service_view: match inner.state {
-                NodeState::Service(view) => view.map(|v| v.to_string()),
-                _ => None,
-            },
             state: inner.state.keyword(),
             message,
             network: inner.network.as_str(),
