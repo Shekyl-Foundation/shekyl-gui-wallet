@@ -108,7 +108,7 @@ export default function WalletDirAdvanced() {
       <div className="flex flex-wrap gap-2">
         <button
           type="button"
-          onClick={handleBrowse}
+          onClick={() => void handleBrowse()}
           disabled={busy}
           className="btn btn-ghost text-xs"
         >
@@ -117,7 +117,7 @@ export default function WalletDirAdvanced() {
         </button>
         <button
           type="button"
-          onClick={handleReset}
+          onClick={() => void handleReset()}
           disabled={busy}
           className="btn btn-ghost text-xs"
         >

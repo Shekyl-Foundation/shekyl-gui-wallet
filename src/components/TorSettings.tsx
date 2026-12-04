@@ -73,7 +73,13 @@ export default function TorSettings({ inForce, onChanged }: TorSettingsProps) {
   async function take(keyword: OfferedFix["keyword"]) {
     switch (keyword) {
       case "restore-managed": {
-        const chosen = await openDialog({ multiple: false, directory: false });
+        let chosen: string | string[] | null;
+        try {
+          chosen = await openDialog({ multiple: false, directory: false });
+        } catch (e) {
+          setError(String(e));
+          return;
+        }
         if (typeof chosen === "string") await setFix({ fix: "restore-managed", tor_file: chosen });
         return;
       }
@@ -109,7 +115,7 @@ export default function TorSettings({ inForce, onChanged }: TorSettingsProps) {
             type="button"
             className="btn btn-ghost text-xs"
             disabled={working}
-            onClick={() => setFix(null)}
+            onClick={() => void setFix(null)}
           >
             {inForce.fix === "operator" ? "Use the bundled Tor again" : "Go back to the bundled Tor"}
           </button>
@@ -140,7 +146,7 @@ export default function TorSettings({ inForce, onChanged }: TorSettingsProps) {
                 type="button"
                 className="btn btn-ghost text-xs"
                 disabled={working}
-                onClick={() => take(fix.keyword)}
+                onClick={() => void take(fix.keyword)}
               >
                 {ACT[fix.keyword]}
               </button>

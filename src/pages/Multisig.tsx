@@ -82,23 +82,33 @@ export default function Multisig() {
     { outputIndex: number; outputPubkey: string; assignedProver: number; amount: string }[]
   >([]);
 
-  const loadInfo = useCallback(async () => {
-    try {
-      const result = await invoke<MultisigInfo>("get_multisig_info");
-      setInfo(result);
-      if (result.is_multisig) setTab("dashboard");
-    } catch {
-      setInfo(null);
-    } finally {
-      setLoading(false);
-    }
-  }, []);
+  const loadInfo = useCallback(
+    (): Promise<void> =>
+      invoke<MultisigInfo>("get_multisig_info")
+        .then((result) => {
+          setInfo(result);
+          if (result.is_multisig) setTab("dashboard");
+        })
+        .catch(() => {
+          setInfo(null);
+        })
+        .finally(() => {
+          setLoading(false);
+        }),
+    [],
+  );
 
   useEffect(() => {
-    loadInfo();
+    void loadInfo();
   }, [loadInfo]);
 
-  const nowSecs = Math.floor(Date.now() / 1000);
+  // The clock an intent's time left is read against: state, ticked each
+  // minute, so a render never reads the time and the countdown moves.
+  const [nowSecs, setNowSecs] = useState(() => Math.floor(Date.now() / 1000));
+  useEffect(() => {
+    const id = setInterval(() => setNowSecs(Math.floor(Date.now() / 1000)), 60_000);
+    return () => clearInterval(id);
+  }, []);
   const stuckIntents = intents.filter((i) => i.state === "signed");
   const fingerprintChanged =
     provenanceHistory.length > 1 &&
@@ -181,7 +191,7 @@ export default function Multisig() {
             onAcknowledge={() => setLossAcknowledged(true)}
             acknowledged={lossAcknowledged}
           />
-          {lossAcknowledged && <SetupGroup onCreated={loadInfo} />}
+          {lossAcknowledged && <SetupGroup onCreated={() => void loadInfo()} />}
         </div>
       )}
 
@@ -428,7 +438,8 @@ function AlertBanner({ severity, icon, title, children, onDismiss }: AlertBanner
 function SetupGroup({ onCreated }: { onCreated: () => void }) {
   const [nTotal, setNTotal] = useState(2);
   const [mRequired, setMRequired] = useState(2);
-  const [keys, setKeys] = useState<string[]>([""]);
+  // One key field per participant: resized where nTotal changes.
+  const [keys, setKeys] = useState<string[]>(() => Array.from({ length: nTotal }, () => ""));
   const [error, setError] = useState<string | null>(null);
   const [creating, setCreating] = useState(false);
 
@@ -436,13 +447,14 @@ function SetupGroup({ onCreated }: { onCreated: () => void }) {
     setKeys((prev) => prev.map((k, i) => (i === idx ? value : k)));
   }
 
-  useEffect(() => {
+  function changeTotal(n: number) {
+    setNTotal(n);
     setKeys((prev) => {
       const next = [...prev];
-      while (next.length < nTotal) next.push("");
-      return next.slice(0, nTotal);
+      while (next.length < n) next.push("");
+      return next.slice(0, n);
     });
-  }, [nTotal]);
+  }
 
   async function handleCreate(e: React.FormEvent) {
     e.preventDefault();
@@ -463,7 +475,7 @@ function SetupGroup({ onCreated }: { onCreated: () => void }) {
   }
 
   return (
-    <form onSubmit={handleCreate} className="card space-y-5">
+    <form onSubmit={(e) => void handleCreate(e)} className="card space-y-5">
       <p className="text-sm text-purple-300">
         Create a new PQC multisig group. You need the hybrid public key (hex)
         from each participant.
@@ -480,7 +492,7 @@ function SetupGroup({ onCreated }: { onCreated: () => void }) {
             min={1}
             max={7}
             value={nTotal}
-            onChange={(e) => setNTotal(Number(e.target.value))}
+            onChange={(e) => changeTotal(Number(e.target.value))}
           />
         </div>
         <div className="space-y-2">
@@ -561,7 +573,7 @@ function SignRequest() {
   }
 
   return (
-    <form onSubmit={handleSign} className="card space-y-5">
+    <form onSubmit={(e) => void handleSign(e)} className="card space-y-5">
       <p className="text-sm text-purple-300">
         Paste a signing request from another participant, review, and sign with
         your key.
@@ -604,7 +616,11 @@ function SignRequest() {
             </label>
             <button
               type="button"
-              onClick={() => navigator.clipboard.writeText(response)}
+              onClick={() =>
+                void navigator.clipboard
+                  .writeText(response)
+                  .catch(() => setError("Could not copy the response. Select it and copy it by hand."))
+              }
               className="flex items-center gap-1 text-xs text-purple-400 hover:text-white"
             >
               <Copy className="h-3 w-3" />
@@ -706,7 +722,7 @@ function ImportAndSign() {
             onChange={(e) => setImportPath(e.target.value)}
           />
           <button
-            onClick={handleImportFile}
+            onClick={() => void handleImportFile()}
             disabled={!importPath.trim()}
             className="btn btn-secondary shrink-0"
           >
@@ -729,7 +745,7 @@ function ImportAndSign() {
 
           <div className="flex gap-3">
             <button
-              onClick={handleSign}
+              onClick={() => void handleSign()}
               disabled={signing}
               className="btn btn-primary flex-1"
             >
@@ -756,7 +772,11 @@ function ImportAndSign() {
             <div className="flex gap-2">
               <button
                 type="button"
-                onClick={() => navigator.clipboard.writeText(response)}
+                onClick={() =>
+                void navigator.clipboard
+                  .writeText(response)
+                  .catch(() => setError("Could not copy the response. Select it and copy it by hand."))
+              }
                 className="flex items-center gap-1 text-xs text-purple-400 hover:text-white"
               >
                 <Copy className="h-3 w-3" />
@@ -764,7 +784,7 @@ function ImportAndSign() {
               </button>
               <button
                 type="button"
-                onClick={handleExportResponse}
+                onClick={() => void handleExportResponse()}
                 className="flex items-center gap-1 text-xs text-gold-400 hover:text-white"
               >
                 <FileDown className="h-3 w-3" />

@@ -36,9 +36,9 @@ export default function BalanceCard() {
   /** Monotonic generation so a late response cannot overwrite a retry. */
   const gen = useRef(0);
 
-  const readBalance = useCallback(() => {
+  /** Reads, and sets state only when the read answers. */
+  const fetchBalance = useCallback(() => {
     const mine = ++gen.current;
-    setRead({ kind: "loading" });
     invoke<Balance>("get_balance")
       .then((balance) => {
         if (mine === gen.current) setRead({ kind: "ready", balance });
@@ -48,12 +48,18 @@ export default function BalanceCard() {
       });
   }, []);
 
+  /** A retry says it is reading again, then reads. */
+  const retryBalance = useCallback(() => {
+    setRead({ kind: "loading" });
+    fetchBalance();
+  }, [fetchBalance]);
+
   useEffect(() => {
-    readBalance();
+    fetchBalance();
     return () => {
       gen.current += 1;
     };
-  }, [readBalance]);
+  }, [fetchBalance]);
 
   const balance = read.kind === "ready" ? read.balance : undefined;
   const stakingRead = balance?.staked !== undefined;
@@ -143,7 +149,7 @@ export default function BalanceCard() {
           <p className="text-xs text-red-200">Balance could not be read: {read.message}</p>
           <button
             type="button"
-            onClick={readBalance}
+            onClick={retryBalance}
             className="text-xs font-medium text-purple-200 underline underline-offset-2 hover:text-white"
           >
             Try again

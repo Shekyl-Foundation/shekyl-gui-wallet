@@ -51,20 +51,21 @@ export default function NodeNotice() {
   const startingSince = useRef<number | null>(null);
   const [longStart, setLongStart] = useState(false);
 
-  const load = useCallback(async () => {
-    try {
-      const now = await invoke<NodeStatus>("daemon_status");
-      setStatus(now);
-      if (now?.state === "starting") {
-        startingSince.current ??= Date.now();
-        setLongStart(Date.now() - startingSince.current >= STARTING_QUIET_MS);
-      } else {
-        startingSince.current = null;
-        setLongStart(false);
-      }
-    } catch {
-      // The command is the app's own; a failure here has nothing to say.
-    }
+  const load = useCallback(() => {
+    invoke<NodeStatus>("daemon_status")
+      .then((now) => {
+        setStatus(now);
+        if (now?.state === "starting") {
+          startingSince.current ??= Date.now();
+          setLongStart(Date.now() - startingSince.current >= STARTING_QUIET_MS);
+        } else {
+          startingSince.current = null;
+          setLongStart(false);
+        }
+      })
+      .catch(() => {
+        // The command is the app's own; a failure here has nothing to say.
+      });
   }, []);
 
   useEffect(() => {
@@ -91,7 +92,7 @@ export default function NodeNotice() {
   const startNode = () => act(() => invoke("start_node"));
   const forceStop = () => act(() => invoke("force_stop_node"));
   const stopWaiting = () => act(() => invoke("stop_waiting_for_node"));
-  const useService = () => act(() => invoke("use_service_node"));
+  const takeServiceNode = () => act(() => invoke("use_service_node"));
 
   if (!status) return null;
   const { state, message } = status;
@@ -140,7 +141,7 @@ export default function NodeNotice() {
           <button
             className="rounded bg-amber-500/30 px-3 py-1 font-semibold hover:bg-amber-500/40 disabled:opacity-50"
             disabled={acting}
-            onClick={replaceFound}
+            onClick={() => void replaceFound()}
           >
             Stop it and start the wallet’s own
           </button>
@@ -149,7 +150,7 @@ export default function NodeNotice() {
           <button
             className="rounded bg-amber-500/30 px-3 py-1 font-semibold hover:bg-amber-500/40 disabled:opacity-50"
             disabled={acting}
-            onClick={useService}
+            onClick={() => void takeServiceNode()}
           >
             Use the service’s node
           </button>
@@ -158,7 +159,7 @@ export default function NodeNotice() {
           <button
             className="rounded bg-amber-500/30 px-3 py-1 font-semibold hover:bg-amber-500/40 disabled:opacity-50"
             disabled={acting}
-            onClick={startNode}
+            onClick={() => void startNode()}
           >
             Start the node
           </button>
@@ -167,7 +168,7 @@ export default function NodeNotice() {
           <button
             className="rounded bg-amber-500/30 px-3 py-1 font-semibold hover:bg-amber-500/40 disabled:opacity-50"
             disabled={acting}
-            onClick={startNode}
+            onClick={() => void startNode()}
           >
             Retry
           </button>
@@ -176,7 +177,7 @@ export default function NodeNotice() {
           // Never disabled: the act it ends is the one that is running.
           <button
             className="rounded bg-amber-500/30 px-3 py-1 font-semibold hover:bg-amber-500/40"
-            onClick={stopWaiting}
+            onClick={() => void stopWaiting()}
           >
             Stop waiting
           </button>
@@ -184,7 +185,7 @@ export default function NodeNotice() {
         {(state === "stopping" || state === "starting") && status.can_force_stop && (
           <button
             className="rounded bg-red-500/30 px-3 py-1 font-semibold text-red-100 hover:bg-red-500/40"
-            onClick={forceStop}
+            onClick={() => void forceStop()}
           >
             Force stop
           </button>

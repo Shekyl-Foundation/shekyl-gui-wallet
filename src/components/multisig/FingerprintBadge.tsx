@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Copy, CheckCircle2, ShieldCheck } from "lucide-react";
+import { Copy, CheckCircle2, ShieldCheck, XCircle } from "lucide-react";
 
 interface FingerprintBadgeProps {
   fingerprint: string;
@@ -16,15 +16,18 @@ export default function FingerprintBadge({
   spendAuthVersion,
   label = "Address Fingerprint",
 }: FingerprintBadgeProps) {
-  const [copied, setCopied] = useState(false);
+  /** Copied only once the clipboard took it; a refused copy is said. */
+  const [copy, setCopy] = useState<"idle" | "copied" | "failed">("idle");
 
   const grouped =
     fingerprint.match(/.{1,4}/g)?.join(" ") ?? fingerprint;
 
   function handleCopy() {
-    navigator.clipboard.writeText(fingerprint);
-    setCopied(true);
-    setTimeout(() => setCopied(false), 2000);
+    navigator.clipboard
+      .writeText(fingerprint)
+      .then(() => setCopy("copied"))
+      .catch(() => setCopy("failed"))
+      .finally(() => setTimeout(() => setCopy("idle"), 2000));
   }
 
   return (
@@ -46,10 +49,16 @@ export default function FingerprintBadge({
         <button
           onClick={handleCopy}
           className="rounded-lg p-2 text-purple-400 transition-colors hover:bg-purple-800/50 hover:text-white"
-          title="Copy fingerprint"
+          title={
+            copy === "failed"
+              ? "Could not copy. Read the fingerprint from the screen."
+              : "Copy fingerprint"
+          }
         >
-          {copied ? (
+          {copy === "copied" ? (
             <CheckCircle2 className="h-4 w-4 text-green-400" />
+          ) : copy === "failed" ? (
+            <XCircle className="h-4 w-4 text-red-400" aria-label="Could not copy" />
           ) : (
             <Copy className="h-4 w-4" />
           )}

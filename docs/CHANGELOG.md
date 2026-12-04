@@ -2,6 +2,40 @@
 
 ## [Unreleased]
 
+- **ESLint reads types.** `eslint.config.js` uses typescript-eslint's
+  type-checked set, and turns on `switch-exhaustiveness-check` and
+  `no-floating-promises`. A `switch` that misses a member of its union now
+  fails the lint. The 150 places the set flagged are fixed. Every handler
+  given to a button or a form catches its own failure. Two did not: the
+  Tor settings' file dialog now says a failure, and the multisig
+  fingerprint and response copies no longer say "copied" when the
+  clipboard refused. Tests fail a command with the value `invoke` really
+  delivers, a string or an object, through `src/test/tauri.ts`. Rule 252
+  states the set.
+- **A release dry run reads core's archive names again.** Core's release
+  grammar changed how gitian names its archives: a commit build is now
+  `<version>-<nine hex digits>` (`3.1.0-989107dc1`) and a release
+  `v<version>`. `core_archive.py archive-commit` read the old bare commit
+  prefix, took `3.1.0-989107dc1` for a tag, and refused every dry run. It
+  now resolves both forms, refuses any other name without asking GitHub, and
+  checks that the Linux daemon reports the same build, release or commit,
+  that the archives are named with.
+
+- **The two React hooks rules that were off are on.** ESLint now runs
+  `react-hooks/set-state-in-effect` and `react-hooks/purity`, and the
+  fourteen places they flagged are fixed. Reads set state when they answer,
+  not as their effect starts; retries say "loading" from their own button.
+  The staking page drops its drainable figure when staking turns on or off.
+  The wallet closing unmounts that page, so the figure is never carried
+  into another wallet. The multisig page reads the time from a clock held
+  in state, not during render. The seed-phrase quiz draws its four positions
+  once, when the wallet is created. Rule 252 states both rules.
+
+- **The front end installs on Node 24 only.** `package.json`'s `engines` is
+  `^24.15.0`, the major line `.nvmrc` pins and CI tests. It admitted Node 22
+  and 26 too, which no CI run installs on. `.npmrc`'s `engine-strict=true`
+  refuses any other Node at `npm install` and `npm ci`. Rule 251 states it.
+
 - **The rules are shekyl-core's estate set plus the GUI's own series, and CI
   holds both.** The estate rules (00-99) and their three gates are copied
   verbatim from shekyl-core. One light job in `ci.yml` runs all three

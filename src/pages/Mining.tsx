@@ -43,19 +43,24 @@ export default function Mining() {
       ? navigator.hardwareConcurrency
       : 8;
 
-  const fetchStatus = useCallback(async () => {
-    try {
-      const ms = await invoke<MiningStatus>("get_mining_status");
-      setStatus(ms);
-      setStatusError(null);
-    } catch (e) {
-      setStatus(null);
-      setStatusError(String(e));
-    }
-  }, []);
+  // A chain, not awaits: state is set only after the read answers. The
+  // actions await it so their own state follows the fresh status.
+  const fetchStatus = useCallback(
+    (): Promise<void> =>
+      invoke<MiningStatus>("get_mining_status")
+        .then((ms) => {
+          setStatus(ms);
+          setStatusError(null);
+        })
+        .catch((e: unknown) => {
+          setStatus(null);
+          setStatusError(String(e));
+        }),
+    [],
+  );
 
   useEffect(() => {
-    fetchStatus();
+    void fetchStatus();
     const id = setInterval(fetchStatus, 5_000);
     return () => clearInterval(id);
   }, [fetchStatus]);
@@ -277,7 +282,7 @@ export default function Mining() {
 
         {status?.active ? (
           <button
-            onClick={handleStop}
+            onClick={() => void handleStop()}
             disabled={loading}
             className="btn btn-danger flex w-full items-center justify-center gap-2"
           >
@@ -286,7 +291,7 @@ export default function Mining() {
           </button>
         ) : (
           <button
-            onClick={handleStart}
+            onClick={() => void handleStart()}
             disabled={loading}
             className="btn btn-primary flex w-full items-center justify-center gap-2"
           >
