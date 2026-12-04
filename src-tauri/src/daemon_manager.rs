@@ -216,6 +216,12 @@ impl NodeState {
     }
 }
 
+/// What a read says when "this computer"'s node is a service that published
+/// no channel: nothing reaches it until its operator opens one.
+pub(crate) const SERVICE_CLOSED: &str =
+    "This computer's node runs as a service that takes no wallet connections. Its operator \
+     can open them on this computer; then choose \"Connect again\" in Settings.";
+
 /// What the page says while "this computer"'s node is a service: the wallet
 /// reads it, over the service's channel, and its operator enrolls this
 /// wallet if the node asks.

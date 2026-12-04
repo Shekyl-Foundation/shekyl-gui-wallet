@@ -141,17 +141,17 @@ fn different_version(what: &str) -> String {
 pub(crate) fn said(e: &RpcError, what: &str) -> String {
     match e {
         // The connection does not hold the method's grant (`RPC_CHANNEL.md`
-        // §6.1): the wallet's own node gives it the view grants only.
+        // §6.1): the node did not enroll it for this account's key.
         RpcError::Refused(refusal) if refusal.class == ErrorClass::OutsideTheGrant => {
             format!("This node does not let this wallet see or change {what}.")
         }
         RpcError::Refused(refusal) => refusal.diagnostic.message.clone(),
         RpcError::NoSuchMethod(_) => different_version(what),
-        // Core's own sentences (`shekyl_rpc_client`): a failed peer check is
-        // a security failure, said whole; a service node says where it
-        // listens.
+        // A failed peer check is a security failure, said whole in core's
+        // sentence. A service that published no channel is said in the
+        // GUI's words: core's names the daemon's options (rule 81).
         RpcError::PeerCheck(_) => e.to_string(),
-        RpcError::Service(view) => shekyl_rpc_client::service_refusal(*view),
+        RpcError::Service(_) => crate::daemon_manager::SERVICE_CLOSED.to_owned(),
         RpcError::Channel(fault, _) => crate::node_link::channel_words(*fault),
         other => format!("Could not read {what} from the node: {other}"),
     }

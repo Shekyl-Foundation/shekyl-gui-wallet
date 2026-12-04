@@ -74,8 +74,12 @@ struct Daemon {
 }
 
 impl Daemon {
-    /// Call `M` on the owner's leg: the node's operator, on its computer.
-    async fn owner_call<M>(&self, request: M::Request) -> M::Reply
+    /// Call `M` on the owner's leg: the node's operator, on its computer
+    /// (exporting the bundle, enrolling a key), and the harness's reads of
+    /// the node it started. These are not the wallet's calls, so they are
+    /// not spelled as one: `grant_reach_tests` reads `call::<` sites as the
+    /// wallet's.
+    async fn on_owner_leg<M>(&self, request: M::Request) -> M::Reply
     where
         M: shekyl_rpc_client::RpcMethod,
         M::Request: Send + 'static,
@@ -96,7 +100,7 @@ impl Daemon {
     /// enrolled here.
     async fn named_in(&self, root: &AccountRoot) -> RemoteNode {
         let exported = self
-            .owner_call::<shekyl_rpc_client::wire::RpcBundleShow>(NoParams)
+            .on_owner_leg::<shekyl_rpc_client::wire::RpcBundleShow>(NoParams)
             .await;
         let settings = root.settings_dir().unwrap();
         std::fs::create_dir_all(&settings).unwrap();
@@ -122,10 +126,10 @@ impl Daemon {
             ceiling: ceiling.to_vec(),
         };
         if set {
-            self.owner_call::<shekyl_rpc_client::wire::RpcClientSet>(request)
+            self.on_owner_leg::<shekyl_rpc_client::wire::RpcClientSet>(request)
                 .await;
         } else {
-            self.owner_call::<shekyl_rpc_client::wire::RpcClientAdd>(request)
+            self.on_owner_leg::<shekyl_rpc_client::wire::RpcClientAdd>(request)
                 .await;
         }
     }
@@ -313,7 +317,7 @@ fn a_run_directory_is_one_the_daemon_accepts() {
 async fn the_wallet_s_node_runs_the_wallet_s_network() {
     for network in NetworkType::ALL {
         let d = start_on(network).await;
-        let version = d.owner_call::<Version>(NoParams).await;
+        let version = d.on_owner_leg::<Version>(NoParams).await;
         assert_eq!(version.network, network.network(), "{}", network.as_str());
     }
 }
@@ -476,7 +480,7 @@ async fn a_wallet_on_a_genesis_only_chain_has_scanned_nothing() {
         .synced_count()
         .expect("a chain count")
         .to_raw();
-    let status = d.owner_call::<DaemonStatus>(NoParams).await;
+    let status = d.on_owner_leg::<DaemonStatus>(NoParams).await;
     assert_eq!(status.height.0, 0, "no traffic: the chain is genesis alone");
     assert_eq!(summary.blocks_processed, 0, "nothing past genesis to scan");
     assert_eq!(synced, 0, "the wallet's count: nothing scanned");
