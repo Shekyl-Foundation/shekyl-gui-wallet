@@ -89,11 +89,15 @@ HOSTS = {
 # How core's xtask names a build (`cargo xtask archive-version`, from
 # rust/xtask/src/version.rs). A commit carrying one release tag is that
 # release, `v<version>`; the tag matches RELEASE_TAG_GRAMMAR there, copied
-# here verbatim. Any other commit is `<version>-<its first nine hex digits>`.
-RELEASE_TAG = re.compile(
+# here verbatim. Any other commit is `<version>-<its first nine hex digits>`,
+# where the version is one a release tag could carry: the grammar without
+# its `v`.
+RELEASE_TAG_GRAMMAR = (
     r"^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-[0-9A-Za-z.]+)?$"
 )
-COMMIT_BUILD = re.compile(r"^(.+)-([0-9a-f]{9})$")
+VERSION = RELEASE_TAG_GRAMMAR[len("^v"):-len("$")]
+RELEASE_TAG = re.compile(RELEASE_TAG_GRAMMAR)
+COMMIT_BUILD = re.compile(rf"^{VERSION}-(?P<commit>[0-9a-f]{{9}})$")
 
 
 class Refused(Exception):
@@ -209,7 +213,7 @@ def resolve_suffix(suffix):
             obj = gh_json(f"repos/{CORE_REPO}/git/tags/{obj.get('sha')}").get("object", {})
         commit = obj.get("sha", "") if obj.get("type") == "commit" else ""
     elif m := COMMIT_BUILD.fullmatch(suffix):
-        prefix = m.group(2)
+        prefix = m.group("commit")
         commit = gh_json(f"repos/{CORE_REPO}/commits/{prefix}").get("sha", "")
         if not commit.startswith(prefix):
             raise Refused(f"{suffix!r}: {prefix} names no core commit")

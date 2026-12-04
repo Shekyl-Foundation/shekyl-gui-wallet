@@ -127,6 +127,11 @@ class ResolveSuffixTests(unittest.TestCase):
         self.assertEqual(ca.resolve_suffix("3.1.0-989107dc1"), self.COMMIT)
         self.assertEqual(self.asked, [f"repos/{ca.CORE_REPO}/commits/989107dc1"])
 
+    def test_a_prerelease_commit_build_resolves_through_its_nine_hex_digits(self):
+        self.answer({f"repos/{ca.CORE_REPO}/commits/989107dc1": {"sha": self.COMMIT}})
+        self.assertEqual(ca.resolve_suffix("3.1.0-alpha.13-989107dc1"), self.COMMIT)
+        self.assertEqual(self.asked, [f"repos/{ca.CORE_REPO}/commits/989107dc1"])
+
     def test_a_release_resolves_through_its_annotated_tag(self):
         self.answer({
             f"repos/{ca.CORE_REPO}/git/ref/tags/v3.1.0-alpha.13": {"object": {"type": "tag", "sha": "t" * 40}},
@@ -141,7 +146,14 @@ class ResolveSuffixTests(unittest.TestCase):
 
     def test_a_name_core_s_xtask_never_gives_is_refused_without_asking(self):
         self.answer({})
-        for name in ("989107dc1", "main", "3.1.0", "v3.1", "v03.1.0", "3.1.0-989107DC1", "3.1.0-989107dc"):
+        for name in (
+            "989107dc1", "main", "3.1.0", "v3.1", "v03.1.0",
+            "3.1.0-989107DC1", "3.1.0-989107dc",
+            # A commit build's version is one a release tag could carry.
+            "main-989107dc1", "03.1.0-989107dc1", "3.1-989107dc1",
+            "3.1.0.0-989107dc1", "3.1.0--989107dc1", "3.1.0-alpha_1-989107dc1",
+            "-989107dc1",
+        ):
             with self.assertRaisesRegex(ca.Refused, "not a name core's xtask gives a build"):
                 ca.resolve_suffix(name)
         self.assertEqual(self.asked, [])
