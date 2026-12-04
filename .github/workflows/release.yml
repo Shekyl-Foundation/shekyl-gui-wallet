@@ -511,9 +511,16 @@ jobs:
           }
           export PATH="$llvm:$PATH"
           cd ../shekyl-core
-          python scripts/ci/ct_branch_gate.py "$exe" x86_64-msvc \
-            --allow scripts/ci/ct-branch-gate/allowlist.tsv \
-            --allow scripts/ci/ct-branch-gate/allowlist-divisors.tsv
+          # Every allowlist the core checkout carries, as its release set
+          # is that checkout's: a reviewed subject added in core needs no
+          # change here.
+          allow=()
+          for f in scripts/ci/ct-branch-gate/allowlist*.tsv; do
+            [ -f "$f" ] && allow+=(--allow "$f")
+          done
+          [ "${#allow[@]}" -gt 0 ] || { echo "::error::the core checkout carries no branch-gate allowlist"; exit 1; }
+          echo "allowlists: ${allow[*]}"
+          python scripts/ci/ct_branch_gate.py "$exe" x86_64-msvc "${allow[@]}"
 
       # The checked bundles, under the names the release has always carried:
       # GitHub turns the spaces in Tauri's file names into dots. The .app goes
