@@ -272,6 +272,26 @@ class LaunchEnvTests(unittest.TestCase):
         self.assertEqual(env, {"OPENSSL_CONF": "/t/blank"})
 
 
+class DaemonScratchTests(unittest.TestCase):
+    """The scratch data directory `check-installed` gives the daemon has no
+    directory above it that another account can write: the daemon refuses
+    one, sticky or not (core's `config.data-dir.ancestor-writable`). Red
+    edit: make it under the system temporary directory, and on Linux `/tmp`
+    is found here."""
+
+    @unittest.skipIf(os.name == "nt", "the daemon's ancestor rule is POSIX's")
+    def test_no_directory_above_the_scratch_is_writable_by_another_account(self):
+        with tempfile.TemporaryDirectory(prefix="core-archive-", dir=ca.daemon_scratch_parent()) as d:
+            me = os.geteuid()
+            for dir_ in [Path(d), *Path(d).parents]:
+                st = os.stat(dir_)
+                others_write = st.st_mode & 0o022 or st.st_uid not in (0, me)
+                self.assertFalse(others_write, f"{dir_}: mode {st.st_mode & 0o7777:04o} uid {st.st_uid}")
+
+    def test_windows_keeps_the_account_s_own_temporary_directory(self):
+        self.assertIsNone(ca.daemon_scratch_parent("nt"))
+
+
 class ElfTests(unittest.TestCase):
     def test_the_runtime_ends_after_its_section_headers(self):
         head = bytearray(fake_runtime())
