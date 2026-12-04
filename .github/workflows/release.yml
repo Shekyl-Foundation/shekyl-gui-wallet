@@ -462,7 +462,12 @@ jobs:
       # shekyl-core's shipped-binary branch gate (CA-2, CRYPTO_AUDIT.md §2.2)
       # on the wallet exe, in this job, before anything is uploaded: a tag
       # build and the dry run alike. The installed tree above must carry this
-      # exact exe. The gate, its release subject set, its allowlists and the
+      # exe. Tauri's bundler writes the bundle type into the main binary while
+      # it packs an installer and puts the unpatched binary back after
+      # (tauri-bundler `bundle.rs`, `patch_binary`): the installed exe is this
+      # exe with its one `__TAURI_BUNDLE_TYPE_VAR_UNK` made
+      # `__TAURI_BUNDLE_TYPE_VAR_NSS`, a data string, and no other byte
+      # differs. The gate, its release subject set, its allowlists and the
       # source its line tables name are the core checkout this build compiled
       # against. Omitting --subject takes that script's release set, the same
       # one core's own release legs take. A checkout whose script still
@@ -475,10 +480,12 @@ jobs:
           exe="$GITHUB_WORKSPACE/src-tauri/target/release/shekyl-wallet.exe"
           [ -f "$exe" ] || { echo "::error::$exe is missing"; exit 1; }
           installed="$(cygpath -u "$RUNNER_TEMP")/shekyl-wallet-installed"
-          want="$(sha256sum "$exe" | cut -d' ' -f1)"
           found=0
           for f in "$installed"/*.exe; do
-            [ -f "$f" ] && [ "$(sha256sum "$f" | cut -d' ' -f1)" = "$want" ] && found=1
+            [ -f "$f" ] && python -c 'import sys
+          built, installed = (open(p, "rb").read() for p in sys.argv[1:3])
+          unk, nss = b"__TAURI_BUNDLE_TYPE_VAR_UNK", b"__TAURI_BUNDLE_TYPE_VAR_NSS"
+          sys.exit(built.count(unk) != 1 or built.replace(unk, nss) != installed)' "$exe" "$f" && found=1
           done
           [ "$found" = 1 ] || { echo "::error::the installer does not carry the exe the gate reads"; exit 1; }
           pin="${LLVM_BRANCH_GATE_RELEASE:?LLVM_BRANCH_GATE_RELEASE is unset}"
