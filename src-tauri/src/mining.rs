@@ -224,7 +224,7 @@ mod tests {
                 "difficulty": "0x2a3f1c",
                 "cause": null
             }))
-            .expect("a 4.0 mine_status reply");
+            .expect("a 4.11 mine_status reply");
         let m = mining_status(ms);
         assert_eq!(m.hash_rate, Some(1200.0));
         assert_eq!(m.address.as_deref(), Some("SKL1abc"));
