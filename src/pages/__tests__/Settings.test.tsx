@@ -3,45 +3,58 @@ import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { invoke } from "@tauri-apps/api/core";
+import { open as openDialog } from "@tauri-apps/plugin-dialog";
 import { DaemonProvider } from "../../context/DaemonContext";
 import { TorProvider } from "../../context/TorContext";
 import { WalletContext } from "../../context/walletState";
 import Settings from "../Settings";
 import { answering, rejected } from "../../test/tauri";
+import type { DaemonConnection, NodeAccess, RemoteInput } from "../../types/node";
 
-/** The §1 operator statement, as the backend returns it. */
+/** The operator statement, as the backend returns it (core's words). */
 const OPERATOR_WARNING =
-  "Warning: daemon URL 'node.example.com' is not a loopback address. " +
-  "Whoever operates that daemon sees which blocks this wallet requests…";
+  "Whoever runs the node at 192.0.2.7:11029 sees which blocks this wallet asks for " +
+  "and what it broadcasts.";
+
+/** This account's key, as `node_access` reads it. */
+const ACCESS: NodeAccess = {
+  fingerprint: "ab".repeat(32),
+  command: `shekyl-cli rpc client add ${"ab".repeat(32)} wallet`,
+};
+
+/** A connection of the backend's shape. */
+function connection(over: Partial<DaemonConnection> = {}): DaemonConnection {
+  return { remote: null, warnings: [], network: "mainnet", bundle_imported: true, ...over };
+}
 
 /**
- * `warnings` is what the backend establishes about the configured daemon
- * URL: empty for a daemon on this machine, the operator statement for one
- * that is not loopback.
+ * `warnings` is what the backend establishes about the node in effect:
+ * empty for this computer's node, the operator statement for a node on
+ * another computer.
  */
 function mockDaemon(warnings: string[], applied: string[] = warnings) {
   // The connection in effect, as the backend keeps it: a later read of it
   // gives what the last save set.
-  let current: { url: string | null; warnings: string[]; network: string } = {
-    url: null,
-    warnings,
-    network: "mainnet",
-  };
+  let current = connection({ warnings });
   vi.mocked(invoke).mockImplementation(answering((cmd: string, args?: unknown) => {
     if (cmd === "daemon_connection_disclosures") return current;
+    if (cmd === "node_access") return ACCESS;
     if (cmd === "set_daemon_connection") {
-      const { url, network } = args as { url?: string; network: string };
-      current = url
-        ? { url, warnings: applied, network }
-        : { url: null, warnings, network };
+      const { remote, network } = args as { remote?: RemoteInput; network: string };
+      current = remote
+        ? connection({ remote, warnings: applied, network })
+        : connection({ warnings, network });
       return current;
     }
     return null;
   }));
 }
 
+vi.mock("@tauri-apps/plugin-dialog", () => ({ open: vi.fn() }));
+
 beforeEach(() => {
   vi.mocked(invoke).mockReset();
+  vi.mocked(openDialog).mockReset();
 });
 
 function renderSettings() {
@@ -67,44 +80,39 @@ describe("Settings — daemon disclosure", () => {
   });
 
   /**
-   * A wallet that starts pointed at a daemon it does not own says so on
-   * sight — not only in the session where the URL was typed.
+   * A wallet that starts pointed at a node on another computer says so on
+   * sight, not only in the session where the node was named.
    */
-  it("shows the operator statement for a daemon already configured", async () => {
+  it("shows the operator statement for a node already named", async () => {
     mockDaemon([OPERATOR_WARNING]);
     renderSettings();
-    expect(
-      await screen.findByText(/is not a loopback address/),
-    ).toBeInTheDocument();
+    expect(await screen.findByText(/Whoever runs the node/)).toBeInTheDocument();
   });
 
   /**
-   * The field is what "Save & Reconnect" writes back, so it has to show the
-   * URL actually in effect. Showing the default beside a warning about the
-   * configured daemon would revert the operator's choice the next time they
-   * pressed the button. The edit that turns this red is dropping
-   * `setDaemonUrl(current.url)` from the load path.
+   * The fields are what "Save & Reconnect" writes back, so they have to
+   * show the node actually in effect. Showing the default beside a warning
+   * about the named node would revert the person's choice the next time
+   * they pressed the button. Red edit: drop the node in effect from the
+   * fields' values.
    */
-  it("loads the daemon URL in effect, not the default", async () => {
+  it("loads the node in effect, not the default", async () => {
     vi.mocked(invoke).mockImplementation(answering((cmd: string) => {
       if (cmd === "daemon_connection_disclosures") {
-        return {
-          url: "http://node.example.com:11029/json_rpc",
+        return connection({
+          remote: { endpoint: "192.0.2.7:11029", socks: "127.0.0.1:9050" },
           warnings: [OPERATOR_WARNING],
-          network: "mainnet",
-        };
+        });
       }
       return null;
     }));
     renderSettings();
-    const field = await screen.findByDisplayValue(
-      "http://node.example.com:11029/json_rpc",
-    );
-    expect(field).toBeInTheDocument();
+    expect(await screen.findByDisplayValue("192.0.2.7:11029")).toBeInTheDocument();
+    expect(screen.getByDisplayValue("127.0.0.1:9050")).toBeInTheDocument();
   });
 
-  /** The point of configuration: it is said as the URL is saved. */
-  it("shows the operator statement when a non-loopback URL is saved", async () => {
+  /** The point of configuration: it is said as the node is saved. */
+  it("shows the operator statement when a node on another computer is saved", async () => {
     mockDaemon([], [OPERATOR_WARNING]);
     renderSettings();
     await waitFor(() =>
@@ -115,27 +123,25 @@ describe("Settings — daemon disclosure", () => {
     expect(screen.queryByRole("status")).toBeNull();
 
     const field = await screen.findByPlaceholderText("Empty: this computer’s node");
-    await userEvent.type(field, "http://node.example.com:11029");
+    await userEvent.type(field, "192.0.2.7:11029");
     await waitFor(() =>
       expect(screen.getByRole("button", { name: /save & reconnect/i })).toBeEnabled(),
     );
     await userEvent.click(
       screen.getByRole("button", { name: /save & reconnect/i }),
     );
-    expect(
-      await screen.findByText(/is not a loopback address/),
-    ).toBeInTheDocument();
+    expect(await screen.findByText(/Whoever runs the node/)).toBeInTheDocument();
   });
 });
 
 describe("Settings — which node", () => {
   /**
-   * This computer's node shows no address (it is read over its owner's
-   * leg): saving an empty field keeps it, and no URL is sent. A typed
-   * address is sent, and the way back is offered. Red edit: send the
-   * field on every save, empty included.
+   * This computer's node shows no address: saving an empty field keeps
+   * it, and no node is sent. A typed address is sent, with the SOCKS proxy
+   * when one is typed, and the way back is offered. Red edit: send the
+   * fields on every save, empty included.
    */
-  it("sends a URL only when one was typed", async () => {
+  it("sends a node only when one was typed", async () => {
     mockDaemon([]);
     renderSettings();
     const save = await screen.findByRole("button", { name: /save & reconnect/i });
@@ -148,16 +154,89 @@ describe("Settings — which node", () => {
     });
     expect(screen.getByText("This computer’s node, the one the wallet starts.")).toBeInTheDocument();
 
-    await userEvent.type(field, "http://node.example.com:11029");
+    await userEvent.type(field, "exampleonionaddress.onion:11029");
+    await userEvent.type(screen.getByPlaceholderText("127.0.0.1:9050"), " 127.0.0.1:9050 ");
     await userEvent.click(save);
     expect(vi.mocked(invoke)).toHaveBeenCalledWith("set_daemon_connection", {
       network: "mainnet",
-      url: "http://node.example.com:11029",
+      remote: { endpoint: "exampleonionaddress.onion:11029", socks: "127.0.0.1:9050" },
     });
     expect(
-      await screen.findByText("A node address you typed: the wallet asks it over the network."),
+      await screen.findByText(
+        "A node on another computer: the wallet reads it over its own encrypted connection.",
+      ),
     ).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Use this computer’s node" })).toBeInTheDocument();
+  });
+});
+
+describe("Settings — a node on another computer", () => {
+  /**
+   * The node's bundle is imported from the file the person picks, for the
+   * wallet's network, and the page then says it is imported. Red edit:
+   * drop the network from the import.
+   */
+  it("imports the node's bundle for the wallet's network", async () => {
+    let current = connection({ bundle_imported: false });
+    vi.mocked(openDialog).mockResolvedValue("/picked/node-bundle.txt");
+    vi.mocked(invoke).mockImplementation(answering((cmd: string) => {
+      if (cmd === "daemon_connection_disclosures") return current;
+      if (cmd === "import_node_bundle") {
+        current = connection({ bundle_imported: true });
+        return current;
+      }
+      return null;
+    }));
+    renderSettings();
+    const importButton = await screen.findByRole("button", {
+      name: "Import the node’s bundle…",
+    });
+    await waitFor(() => expect(importButton).toBeEnabled());
+    await userEvent.click(importButton);
+    expect(vi.mocked(invoke)).toHaveBeenCalledWith("import_node_bundle", {
+      network: "mainnet",
+      path: "/picked/node-bundle.txt",
+    });
+    expect(
+      await screen.findByText("Imported for mainnet. Import again to replace it."),
+    ).toBeInTheDocument();
+  });
+
+  /** A bundle the backend refuses is said in its words. */
+  it("says why a bundle was not imported", async () => {
+    vi.mocked(openDialog).mockResolvedValue("/picked/not-a-bundle.txt");
+    vi.mocked(invoke).mockImplementation(answering((cmd: string) => {
+      if (cmd === "daemon_connection_disclosures") return connection({ bundle_imported: false });
+      if (cmd === "import_node_bundle") return rejected("That file is not a node's bundle.");
+      return null;
+    }));
+    renderSettings();
+    const importButton = await screen.findByRole("button", {
+      name: "Import the node’s bundle…",
+    });
+    await waitFor(() => expect(importButton).toBeEnabled());
+    await userEvent.click(importButton);
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "That file is not a node's bundle.",
+    );
+  });
+
+  /**
+   * This account's key is shown with the command its operator runs, and
+   * "Connect again" drops the held connection, so a node that has since
+   * enrolled the key is asked anew. Red edit: drop the panel from the
+   * editor.
+   */
+  it("shows this account's key and the operator's command, and connects again", async () => {
+    mockDaemon([]);
+    renderSettings();
+    expect(await screen.findByText(ACCESS.fingerprint)).toBeInTheDocument();
+    expect(screen.getByText(ACCESS.command)).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Connect again" }));
+    expect(vi.mocked(invoke)).toHaveBeenCalledWith("reconnect_node");
+    expect(
+      await screen.findByText("The wallet asks the node again on its next read."),
+    ).toBeInTheDocument();
   });
 });
 
@@ -181,7 +260,7 @@ describe("Settings — network", () => {
   it("shows why a switch waits while a wallet is open", async () => {
     vi.mocked(invoke).mockImplementation(answering((cmd: string) => {
       if (cmd === "daemon_connection_disclosures") {
-        return { url: null, warnings: [], network: "testnet" };
+        return connection({ network: "testnet" });
       }
       if (cmd === "set_daemon_connection") {
         return rejected("The open wallet is on testnet. Close it before switching to mainnet: a wallet belongs to one network.");
@@ -209,12 +288,12 @@ describe("Settings — network", () => {
     let asked: unknown = null;
     vi.mocked(invoke).mockImplementation(answering((cmd: string, args?: unknown) => {
       if (cmd === "daemon_connection_disclosures") {
-        return { url: null, warnings: [], network: "testnet" };
+        return connection({ network: "testnet" });
       }
       if (cmd === "get_chain_health") return rejected("The wallet's node is not running.");
       if (cmd === "set_daemon_connection") {
         asked = args;
-        return { url: (args as { url: string }).url, warnings: [], network: "testnet" };
+        return connection({ remote: (args as { remote: RemoteInput }).remote, network: "testnet" });
       }
       return null;
     }));
@@ -225,11 +304,14 @@ describe("Settings — network", () => {
     expect(screen.getByRole("button", { name: "mainnet" })).not.toHaveClass("border-gold-500");
     await userEvent.type(
       screen.getByPlaceholderText("Empty: this computer’s node"),
-      "http://127.0.0.1:12030",
+      "127.0.0.1:12030",
     );
     await userEvent.click(screen.getByRole("button", { name: /save & reconnect/i }));
     await waitFor(() =>
-      expect(asked).toEqual({ network: "testnet", url: "http://127.0.0.1:12030" }),
+      expect(asked).toEqual({
+        network: "testnet",
+        remote: { endpoint: "127.0.0.1:12030", socks: null },
+      }),
     );
   });
 
@@ -244,19 +326,19 @@ describe("Settings — network", () => {
       "Close the wallet before changing the node it uses: an open wallet keeps the node it was opened on.";
     vi.mocked(invoke).mockImplementation(answering((cmd: string) => {
       if (cmd === "daemon_connection_disclosures") {
-        return { url: null, warnings: [], network: "testnet" };
+        return connection({ network: "testnet" });
       }
       if (cmd === "set_daemon_connection") return rejected(refusal);
       return null;
     }));
     renderSettings();
     const field = await screen.findByPlaceholderText("Empty: this computer’s node");
-    await userEvent.type(field, "http://127.0.0.1:12030");
+    await userEvent.type(field, "127.0.0.1:12030");
     const save = screen.getByRole("button", { name: /save & reconnect/i });
     await waitFor(() => expect(save).toBeEnabled());
     await userEvent.click(save);
     expect(await screen.findByRole("alert")).toHaveTextContent(refusal);
-    expect(field).toHaveValue("http://127.0.0.1:12030");
+    expect(field).toHaveValue("127.0.0.1:12030");
   });
 });
 
@@ -306,18 +388,18 @@ describe("Settings — the wallet's node", () => {
 
   function mockNode(
     state: string,
-    { url = null, torFix = null }: { url?: string | null; torFix?: unknown } = {},
+    { remote = null, torFix = null }: { remote?: RemoteInput | null; torFix?: unknown } = {},
   ) {
     inbound = false;
     vi.mocked(invoke).mockImplementation(answering((cmd: string, args?: unknown) => {
       if (cmd === "daemon_connection_disclosures") {
-        return { url, warnings: [], network: "testnet" };
+        return connection({ remote, network: "testnet" });
       }
       if (cmd === "get_daemon_settings") {
         return { data_dir: null, tor_fix: torFix, clearnet_inbound: inbound };
       }
       if (cmd === "daemon_status") {
-        return { state, message: null, network: "testnet", can_force_stop: state === "running", can_stop_waiting: false, payout_fault: null, service_view: null };
+        return { state, message: null, network: "testnet", can_force_stop: state === "running", can_stop_waiting: false, payout_fault: null };
       }
       if (cmd === "set_daemon_settings") {
         const asked = args as Record<string, unknown>;
@@ -401,12 +483,15 @@ describe("Settings — the wallet's node", () => {
     expect(await screen.findByTestId("tor-fix-in-force")).toHaveTextContent("127.0.0.1:9050");
     unmount();
 
-    mockNode("running", { url: "http://node.example.com:11029", torFix: operator });
+    mockNode("running", {
+      remote: { endpoint: "192.0.2.7:11029", socks: null },
+      torFix: operator,
+    });
     renderSettings();
     expect(await screen.findByTestId("tor-read")).toHaveTextContent(TOR_TEXT);
     await waitFor(() =>
       expect(screen.getByPlaceholderText("Empty: this computer’s node")).toHaveValue(
-        "http://node.example.com:11029",
+        "192.0.2.7:11029",
       ),
     );
     expect(screen.queryByTestId("tor-fix-in-force")).toBeNull();

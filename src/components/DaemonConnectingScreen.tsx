@@ -16,7 +16,7 @@ export default function DaemonConnectingScreen() {
   const { lockWallet } = useWallet();
   const navigate = useNavigate();
 
-  const daemonUrl = status?.daemon_address ?? "(unknown)";
+  const daemonUrl = status?.remote_endpoint ?? "This computer’s node";
   const network = status?.network ?? "";
   const showSecondary = waitingSeconds >= SECONDARY_COPY_THRESHOLD_SECONDS;
 

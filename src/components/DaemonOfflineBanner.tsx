@@ -15,9 +15,9 @@ export default function DaemonOfflineBanner() {
       <WifiOff className="h-3.5 w-3.5" />
       <span>
         Daemon unreachable — reconnecting
-        {status?.daemon_address && (
+        {status?.remote_endpoint && (
           <span className="ml-1 font-mono text-red-100/80">
-            ({status.daemon_address})
+            ({status.remote_endpoint})
           </span>
         )}
       </span>
