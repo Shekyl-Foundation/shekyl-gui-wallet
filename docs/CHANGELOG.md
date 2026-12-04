@@ -2,6 +2,23 @@
 
 ## [Unreleased]
 
+- **A node on another computer is read over its channel (core RT-W12).**
+  Settings, and the node editor shown before a wallet is open, name such a
+  node by the bundle its operator exported, its address, and the SOCKS
+  proxy for an onion address. Beneath it is this account's key for the
+  network: its fingerprint and the command the node's operator runs to
+  enroll it, with a copy button and "Connect again". A service node on
+  this computer is read over its loopback channel the same way, so "Use
+  the service's node" is gone. One held connection serves the status
+  reads, the Mining page and the wallet engine. A node that refuses the
+  key is said with the operator's command and is never retried on its
+  own. The wallet asks for every grant, and the node gives what it
+  enrolled. When a node has not given the mining grant, the Mining page
+  names the grant and the exact command that adds it, and asks nothing
+  more until the person connects again. The plaintext HTTP client is gone,
+  and the wallet's own node is started without `--rpc-admin-listen none`,
+  which the daemon no longer accepts. The proxy item in FOLLOWUPS is closed
+  by this change.
 - **ESLint reads types.** `eslint.config.js` uses typescript-eslint's
   type-checked set, and turns on `switch-exhaustiveness-check` and
   `no-floating-promises`. A `switch` that misses a member of its union now
