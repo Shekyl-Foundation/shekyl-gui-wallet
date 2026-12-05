@@ -65,7 +65,12 @@ export default function Mining() {
           setStatusError(null);
         })
         .catch((e: unknown) => {
+          // A read that failed says nothing about the grant: the failure
+          // replaces a grant shown before, and the page polls as it does
+          // for any failed read, so it finds the grant again if it is
+          // still missing.
           setStatus(null);
+          setMissing(null);
           setStatusError(String(e));
         }),
     [],
@@ -83,7 +88,8 @@ export default function Mining() {
   }, [fetchStatus]);
 
   // The held connection is dropped, so the node's grants are read anew,
-  // and the miner is read once: polling resumes only if it answers.
+  // and the miner is read once: polling resumes unless the grant is still
+  // missing.
   async function handleReconnect() {
     setReconnecting(true);
     setError(null);

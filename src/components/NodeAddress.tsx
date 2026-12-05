@@ -170,7 +170,9 @@ export default function NodeAddress({ connection, onApplied }: Props) {
           {warning}
         </p>
       ))}
-      {connection && <NodeAccessPanel network={connection.network} />}
+      {/* Keyed by network: a switch discards the previous network's key at
+          once, so its command is never shown under the new network's name. */}
+      {connection && <NodeAccessPanel key={connection.network} network={connection.network} />}
     </div>
   );
 }

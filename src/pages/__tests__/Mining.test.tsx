@@ -245,4 +245,43 @@ describe("Mining", () => {
       vi.useRealTimers();
     }
   });
+
+  /**
+   * Connecting again to a node that then does not answer: the failure is
+   * said in place of the grant's command, which the failed read no longer
+   * vouches for, and the page polls again as it does after any failed
+   * read. Red edit: leave `missing` set when a read fails.
+   */
+  it("says a failed read after connecting again, and polls again", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      const command = `shekyl-cli rpc client set ${"cd".repeat(32)} --ceiling wallet mining-control`;
+      const unreachable = "The node did not answer at this address.";
+      let answers = true;
+      vi.mocked(invoke).mockImplementation(answering((cmd: string) => {
+        if (cmd === "get_mining_status") {
+          return answers
+            ? { kind: "grant-missing", grant: "mining-control", command }
+            : rejected(unreachable);
+        }
+        return null;
+      }));
+      renderMining();
+      expect(await screen.findByText(command)).toBeInTheDocument();
+      const reads = () =>
+        vi.mocked(invoke).mock.calls.filter(([cmd]) => cmd === "get_mining_status").length;
+
+      answers = false;
+      fireEvent.click(screen.getByRole("button", { name: "Connect again" }));
+      expect(await screen.findByText(unreachable)).toBeInTheDocument();
+      expect(screen.queryByText(command)).toBeNull();
+      expect(reads()).toBe(2);
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(5_000);
+      });
+      expect(reads()).toBe(3);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 });
