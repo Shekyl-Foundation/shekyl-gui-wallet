@@ -121,8 +121,7 @@ pub(crate) async fn point_at(
     state
         .settings
         .save_connection(net, remote.as_ref().map(|node| &node.input));
-    state.set_remote(remote).await;
-    state.set_network(net).await;
+    state.point(net, remote).await;
     state.link.reset().await;
     // The relaunch waits for the running node to be gone and the new one to
     // start; the page does not.

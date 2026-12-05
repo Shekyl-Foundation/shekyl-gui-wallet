@@ -420,12 +420,14 @@ mod tests {
 
         let state = AppState::new();
         *state.wallet_dir.write().await = Some(dir.0.clone());
-        state.set_network(NetworkType::Testnet).await;
         state
-            .set_remote(Some(crate::remote_node::offline_for_test(
-                &crate::account_root::AccountRoot::Ready(dir.0.join("root")),
-                shekyl_engine_core::Network::Testnet,
-            )))
+            .point(
+                NetworkType::Testnet,
+                Some(crate::remote_node::offline_for_test(
+                    &crate::account_root::AccountRoot::Ready(dir.0.join("root")),
+                    shekyl_engine_core::Network::Testnet,
+                )),
+            )
             .await;
 
         let node = DaemonManager::new(
@@ -469,7 +471,7 @@ mod tests {
             root,
         );
         *state.wallet_dir.write().await = Some(dir.0.clone());
-        state.set_remote(Some(remote)).await;
+        state.point(NetworkType::Testnet, Some(remote)).await;
         // Its own "this computer", so a change of network here never
         // dials the account's.
         let env = crate::daemon_manager::LaunchEnv {
@@ -532,11 +534,10 @@ mod tests {
             crate::gui_config::Store::none(),
             crate::account_root::AccountRoot::Ready(root.clone()),
         );
+        let remote =
+            crate::remote_node::offline_for_test(&state.root, shekyl_engine_core::Network::Testnet);
         state
-            .set_remote(Some(crate::remote_node::offline_for_test(
-                &state.root,
-                shekyl_engine_core::Network::Testnet,
-            )))
+            .point(NetworkType::Testnet, Some(remote.clone()))
             .await;
         let password = engine_session::test_password();
         {
@@ -549,13 +550,15 @@ mod tests {
                 .expect("a wallet made offline");
             eng.close().await.expect("it closes");
         }
-        state.set_network(NetworkType::Mainnet).await;
+        // Mainnet names no node of its own: the testnet node's bundle and
+        // key are testnet's.
+        state.point(NetworkType::Mainnet, None).await;
 
         let guard = state.engine.lock().await;
         let st = &state;
         let switch = async move {
             tokio::time::sleep(std::time::Duration::from_millis(100)).await;
-            st.set_network(NetworkType::Testnet).await;
+            st.point(NetworkType::Testnet, Some(remote)).await;
             drop(guard);
         };
         let (opened, ()) =

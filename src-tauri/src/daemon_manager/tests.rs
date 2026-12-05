@@ -437,7 +437,9 @@ async fn a_failed_peer_check_is_one_latch_for_the_wallet_and_its_engine() {
         &crate::account_root::AccountRoot::Ready(settings.clone()),
         Network::Testnet,
     );
-    state.set_remote(Some(remote.clone())).await;
+    state
+        .point(NetworkType::Testnet, Some(remote.clone()))
+        .await;
     let node = EngineNode::of(&state, &dm).await;
     assert!(
         matches!(node, EngineNode::Channel { .. }),
