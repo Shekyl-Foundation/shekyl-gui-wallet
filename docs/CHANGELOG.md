@@ -2,6 +2,14 @@
 
 ## [Unreleased]
 
+- **The balance shows money that is still syncing.** Core now leaves out of
+  a send any output its curve tree is not ready to spend yet, which in
+  practice is the window between opening a wallet and its first refresh
+  (shekyl-core #1625). That money stays in the balance: `get_balance` gains
+  `syncing` (`balance` = spendable + syncing + incoming), and the Balance
+  Card shows it under Spendable, "+ <amount> still syncing", only when there
+  is some. Spendable money never drops out of the balance without showing
+  where it went.
 - **Estate rule 44, decoding untrusted bytes, is copied from shekyl-core.**
   Every decoder of bytes from outside the process bounds a count before it
   sizes an allocation, allows the cast lints only per site with a reason,

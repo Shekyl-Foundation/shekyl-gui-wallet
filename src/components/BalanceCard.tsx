@@ -25,7 +25,8 @@ function figure(atomic: string | undefined, read: BalanceRead, precision: 6 | 9 
 
 /**
  * The contract's `get_balance` at a glance. The headline is `balance`
- * (spendable + incoming); the grid shows each leg once, with the
+ * (spendable + syncing + incoming); the grid shows each leg once, money still
+ * syncing under Spendable when there is any, with the
  * staking figures beside them, and outgoing sends below. The incoming wait
  * is shown as a time, its blocks times core's block spacing (rule 81). A
  * failed read is shown with a retry, not swallowed into zeros.
@@ -63,6 +64,7 @@ export default function BalanceCard() {
 
   const balance = read.kind === "ready" ? read.balance : undefined;
   const stakingRead = balance?.staked !== undefined;
+  const syncing = balance && atomicAmount(balance.syncing) > 0n ? balance.syncing : undefined;
   const unspendable = balance && atomicAmount(balance.unspendable) > 0n ? balance.unspendable : undefined;
   const outgoing = balance && atomicAmount(balance.outgoing) > 0n ? balance.outgoing : undefined;
 
@@ -82,6 +84,15 @@ export default function BalanceCard() {
             Spendable
           </p>
           <p className="text-sm font-semibold text-white">{figure(balance?.spendable, read)}</p>
+          {syncing && (
+            <p
+              className="text-[11px] text-purple-300"
+              title="In your balance, but not spendable yet: the wallet is still syncing. It becomes spendable once the wallet has caught up."
+              data-testid="syncing"
+            >
+              + {figure(syncing, read)} still syncing
+            </p>
+          )}
         </div>
         <div>
           <p
