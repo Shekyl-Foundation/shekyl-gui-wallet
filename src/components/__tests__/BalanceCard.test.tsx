@@ -7,6 +7,7 @@ import type { Balance } from "../../types/daemon";
 const FULL: Balance = {
   balance: "5200000000",
   spendable: "5000000000",
+  syncing: "0",
   incoming: "200000000",
   incoming_wait: 4,
   outgoing: "0",
@@ -47,9 +48,22 @@ describe("BalanceCard", () => {
     expect(screen.queryByText(/parked/i)).not.toBeInTheDocument();
     expect(screen.getByText("1.500000 SKL")).toBeInTheDocument();
     expect(screen.getByText("9007199.254740 SKL")).toBeInTheDocument();
+    expect(screen.queryByTestId("syncing")).not.toBeInTheDocument();
     expect(screen.queryByTestId("unspendable")).not.toBeInTheDocument();
     expect(screen.queryByTestId("outgoing")).not.toBeInTheDocument();
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  });
+
+  it("shows money still syncing under Spendable, in the balance, only when there is some", async () => {
+    // Rule 82: spendable money the wallet cannot spend yet moves to its own
+    // figure, never out of the balance silently.
+    mockBalance({ ...FULL, balance: "5500000000", spendable: "4700000000", syncing: "600000000" });
+    render(<BalanceCard />);
+    expect(await screen.findByText("5.500000 SKL")).toBeInTheDocument(); // the balance still holds it
+    expect(screen.getByText("4.700000 SKL")).toBeInTheDocument(); // spendable
+    const syncing = screen.getByTestId("syncing");
+    expect(syncing).toHaveTextContent("+ 0.600000 SKL still syncing");
+    expect(syncing).toHaveAttribute("title", expect.stringMatching(/not spendable yet/i));
   });
 
   it("shows the incoming wait as a time, never as blocks", async () => {
@@ -73,7 +87,7 @@ describe("BalanceCard", () => {
   });
 
   it("renders absent staking figures as unavailable, never as zero", async () => {
-    mockBalance({ balance: "40", spendable: "30", incoming: "10", outgoing: "0", unspendable: "0" });
+    mockBalance({ balance: "40", spendable: "30", syncing: "0", incoming: "10", outgoing: "0", unspendable: "0" });
     render(<BalanceCard />);
     await waitFor(() => {
       expect(screen.getAllByText("Unavailable")).toHaveLength(2);

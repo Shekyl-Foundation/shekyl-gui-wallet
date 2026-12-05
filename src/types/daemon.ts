@@ -57,7 +57,7 @@ export interface WalletStatus {
  * projected once in engine-core for this wallet and wallet-rpc alike. Atomic
  * amounts are decimal strings; format with `formatSkl`.
  *
- * `balance` = `spendable` + `incoming`, each leg once; `outgoing`
+ * `balance` = `spendable` + `syncing` + `incoming`, each leg once; `outgoing`
  * and `unspendable` sit beside the balance, never in it. `staked` and
  * `claimable_rewards` are **absent, never `"0"`,** when the wallet's staking
  * state could not be read: the ledger's legs stay authoritative while the
@@ -65,10 +65,16 @@ export interface WalletStatus {
  * "nothing staked".
  */
 export interface Balance {
-  /** spendable + incoming. */
+  /** spendable + syncing + incoming. */
   balance: string;
   /** What a send could use now. */
   spendable: string;
+  /**
+   * Spendable by the rule and not yet: the wallet is still syncing what it
+   * needs to spend it. In the balance, so spendable money never leaves the
+   * balance silently while it syncs (rule 82).
+   */
+  syncing: string;
   /** Received and not yet spendable, plus in-flight sends' change. */
   incoming: string;
   /**
