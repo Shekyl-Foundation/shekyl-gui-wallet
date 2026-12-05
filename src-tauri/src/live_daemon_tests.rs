@@ -383,7 +383,7 @@ async fn a_node_on_another_computer_is_read_over_its_channel_once_enrolled() {
 /// key. The command, run as printed, gives the grant: after connecting
 /// again the read succeeds, through the held channel and through the clone
 /// an open wallet's engine took of it before (`make_daemon`), which a
-/// reopen in place moves too. Red edits: in `missing_grant`, build the
+/// reopen in place renews too. Red edits: in `missing_grant`, build the
 /// command from the missing grant alone (the operator's other grants would
 /// be dropped, and the status read after it is refused); make
 /// `NodeLink::reopen` drop the held transport (the engine's clone stays on

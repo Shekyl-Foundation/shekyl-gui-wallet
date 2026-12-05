@@ -776,7 +776,7 @@ mod tests {
     /// **Connecting again with a wallet open keeps the channel its engine
     /// reads, and reopens it; with none, the channel is dropped.** The
     /// engine holds a clone of the held channel from its open, so only a
-    /// reopen in place moves it to the new pool; with the wallet closed,
+    /// reopen in place renews the pool it reads; with the wallet closed,
     /// the next read resolves the door again. Red edits: in `reconnect`,
     /// always `reset` (the held channel is dropped under the open wallet),
     /// or always `reopen` (it is kept after the close).

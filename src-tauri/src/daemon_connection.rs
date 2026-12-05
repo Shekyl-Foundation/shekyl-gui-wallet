@@ -204,9 +204,9 @@ pub async fn reconnect_node(state: State<'_, AppState>) -> Result<(), String> {
 
 /// [`reconnect_node`]'s work. With a wallet open over the held channel,
 /// its engine holds a clone of that channel from its open, and the node
-/// does not change while it is open: the channel is reopened in place, so
-/// the engine and every other read move to one new pool together. Dropping
-/// it instead would leave the engine on the old pool, refused as before,
+/// does not change while it is open: the channel's one pool is renewed in
+/// place, for the engine and every other read together. Dropping it
+/// instead would leave the engine on the old pool, refused as before,
 /// beside a second pool that counts against the same sessions per key.
 /// With no wallet on it, the held transport is dropped, and the next read
 /// resolves its door again as well.
