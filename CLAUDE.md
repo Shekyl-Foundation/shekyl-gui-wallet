@@ -62,7 +62,8 @@ Wallet-specific: [`225-rust-architecture`](.cursor/rules/225-rust-architecture.m
 [`82-failure-mode-ux`](.cursor/rules/82-failure-mode-ux.mdc). Security:
 [`30-cryptography`](.cursor/rules/30-cryptography.mdc),
 [`35-secure-memory`](.cursor/rules/35-secure-memory.mdc),
-[`36-secret-locality`](.cursor/rules/36-secret-locality.mdc), and
+[`36-secret-locality`](.cursor/rules/36-secret-locality.mdc),
+[`44-decoding-untrusted-bytes`](.cursor/rules/44-decoding-untrusted-bytes.mdc), and
 `docs/GUI_SECURITY.md` — every Tauri command validates user input through
 `src-tauri/src/validate.rs`.
 

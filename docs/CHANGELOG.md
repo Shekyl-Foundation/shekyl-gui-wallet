@@ -2,6 +2,12 @@
 
 ## [Unreleased]
 
+- **Estate rule 44, decoding untrusted bytes, is copied from shekyl-core.**
+  Every decoder of bytes from outside the process bounds a count before it
+  sizes an allocation, allows the cast lints only per site with a reason,
+  and refuses malformed input instead of panicking. The rule moved out of
+  shekyl-core's Rust-architecture rule so that it holds in every
+  repository; rule 45 now points at it.
 - **ESLint reads types.** `eslint.config.js` uses typescript-eslint's
   type-checked set, and turns on `switch-exhaustiveness-check` and
   `no-floating-promises`. A `switch` that misses a member of its union now
