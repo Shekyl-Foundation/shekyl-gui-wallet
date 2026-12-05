@@ -26,8 +26,8 @@ use serde::Serialize;
 use shekyl_engine_core::Network;
 use shekyl_options::{EndpointRule, Kind, PeerRule, Value};
 use shekyl_rpc_transport::channel::{
-    bundle_from_text, fingerprint_hex, load_or_create_client_key, PeerRoute,
-    RemoteNode as CoreRemoteNode,
+    bundle_bytes, bundle_text, fingerprint_hex, load_or_create_client_key, read_bundle_file,
+    BundleFileFault, PeerRoute, RemoteNode as CoreRemoteNode,
 };
 use shekyl_rpc_transport::DaemonTarget;
 
@@ -204,28 +204,29 @@ pub fn bundle_path(settings_dir: &Path, network: Network) -> PathBuf {
 }
 
 /// Import the bundle in `source` for `network`: it must be a bundle as
-/// `shekyl-cli rpc bundle show` prints it. The copy is written whole or not
-/// at all, so a node is never named with half a bundle.
+/// `shekyl-cli rpc bundle show` prints it, read no further than core's cap
+/// for a bundle file (`read_bundle_file`). The copy kept is the bundle as
+/// core prints it, written whole or not at all, so a node is never named
+/// with half a bundle.
 ///
 /// # Errors
 ///
 /// The person's words: the file could not be read, is not a bundle, or
 /// could not be kept.
 pub fn import_bundle(settings_dir: &Path, network: Network, source: &Path) -> Result<(), String> {
-    let text = std::fs::read_to_string(source)
-        .map_err(|e| format!("Could not read {}: {e}", source.display()))?;
-    if bundle_from_text(&text).is_none() {
-        return Err(format!(
+    let bundle = read_bundle_file(source).map_err(|fault| match fault {
+        BundleFileFault::Unreadable(e) => format!("Could not read {}: {e}", source.display()),
+        BundleFileFault::NotABundle => format!(
             "{} is not a node's bundle. Its operator exports the bundle on the node's computer \
              with `shekyl-cli rpc bundle show`.",
             source.display()
-        ));
-    }
+        ),
+    })?;
     let kept = bundle_path(settings_dir, network);
     let keep_failed = |e: std::io::Error| format!("Could not keep the bundle: {e}");
     std::fs::create_dir_all(settings_dir).map_err(keep_failed)?;
     let staged = kept.with_extension("txt.tmp");
-    std::fs::write(&staged, text.trim().as_bytes()).map_err(keep_failed)?;
+    std::fs::write(&staged, bundle_text(&bundle_bytes(&bundle))).map_err(keep_failed)?;
     std::fs::rename(&staged, &kept).map_err(keep_failed)
 }
 
@@ -411,15 +412,23 @@ mod tests {
         );
     }
 
-    /// A file that is not a bundle is refused and nothing is kept.
+    /// A file that is not a bundle is refused and nothing is kept; so is a
+    /// file past core's cap for one, though it starts with a bundle. Red
+    /// edit: read the source whole with `read_to_string` again (the long
+    /// file is then kept).
     #[test]
     fn a_file_that_is_not_a_bundle_is_refused() {
         let dir = scratch("not-bundle");
         let source = dir.0.join("notes.txt");
         std::fs::write(&source, "not a bundle").unwrap();
-        let words = import_bundle(&dir.0, Network::Testnet, &source).unwrap_err();
-        assert!(words.contains("is not a node's bundle"), "{words}");
-        assert!(!bundle_path(&dir.0, Network::Testnet).exists());
+        let long = dir.0.join("long.txt");
+        let past_cap = "\n".repeat(shekyl_rpc_transport::channel::BUNDLE_FILE_MAX);
+        std::fs::write(&long, format!("{}{past_cap}", a_bundle())).unwrap();
+        for file in [&source, &long] {
+            let words = import_bundle(&dir.0, Network::Testnet, file).unwrap_err();
+            assert!(words.contains("is not a node's bundle"), "{words}");
+            assert!(!bundle_path(&dir.0, Network::Testnet).exists());
+        }
     }
 
     /// The key is made once and then read: the fingerprint is stable, and

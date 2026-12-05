@@ -105,6 +105,9 @@ impl NodeLink {
     /// asks the node again (core `WalletChannel::reopen`). The door is kept;
     /// a held owner socket has no pool and nothing to reopen.
     pub(crate) async fn reopen(&self) {
+        // Under the guard, so it is the held channel that is reopened. The
+        // reopen is a swap under core's own lock: it never awaits, and never
+        // comes back to this link.
         if let Some((_, DaemonTransport::Channel(channel))) = self.held.lock().await.as_ref() {
             channel.reopen();
         }
