@@ -105,3 +105,21 @@ shekyl-daemon-config = { path = "../../shekyl-core/rust/shekyl-daemon-config" }
 # and core's crypto-closure gate holds this lock to the same revision.
 [patch.crates-io]
 fips204 = { git = "https://github.com/Shekyl-Foundation/fips204", rev = "54b76cf71430a406f3c96ab9c80c42b0d74ce2fd" }
+
+# shekyl-core's panic and overflow settings (`rust/Cargo.toml`). A profile
+# applies only in the root manifest being built, so the wallet compiles
+# core's crates under this one, and the release gate reads the exe against
+# allowlists reviewed at core's settings: overflow checks on, as the fips204
+# entry above assumes, and an abort on panic, so no panic unwinds through
+# state that holds a secret. A wallet that aborts leaves its node running:
+# the node holds its own owning connection (`node_launch.rs`).
+[profile.dev]
+panic = "abort"
+overflow-checks = true
+[profile.release]
+panic = "abort"
+overflow-checks = true
+[profile.test]
+overflow-checks = true
+[profile.bench]
+overflow-checks = true
