@@ -132,6 +132,13 @@ pub(crate) async fn point_at(
     Ok(in_effect(state, net).await)
 }
 
+/// What replacing the bundle of the node an open wallet reads says. The
+/// bundle is how the wallet knows the node is that node, and the open
+/// wallet's engine keeps the connection it opened with the old one.
+pub(crate) const BUNDLE_CHANGE_WAITS_FOR_CLOSE: &str =
+    "Close the wallet before replacing the bundle of the node it uses: an open wallet keeps the \
+     node it was opened on.";
+
 /// Import the bundle a node's operator exported, for `network`, from the
 /// file at `path` the person picked. The node is named with it once the
 /// endpoint is saved.
@@ -143,12 +150,29 @@ pub async fn import_node_bundle(
 ) -> Result<DaemonConnection, String> {
     let net = NetworkType::from_name(&network)
         .ok_or("Invalid network: must be mainnet, testnet, or stagenet")?;
-    crate::remote_node::import_bundle(
-        &state.root.settings_dir()?,
-        net.network(),
-        std::path::Path::new(&path),
-    )?;
-    Ok(in_effect(&state, net).await)
+    import_for(&state, net, std::path::Path::new(&path)).await
+}
+
+/// [`import_node_bundle`]'s work. A channel opened with a bundle proves the
+/// node the bundle names, so once the bundle is replaced the held channel
+/// that read it is dropped, and the next read opens one that reads the new
+/// bundle. With a wallet open on that node, the import is refused: its
+/// engine holds a channel to the node the old bundle names.
+pub(crate) async fn import_for(
+    state: &AppState,
+    net: NetworkType,
+    source: &std::path::Path,
+) -> Result<DaemonConnection, String> {
+    // The session guard, from the check to the drop: no wallet opens on
+    // the old bundle's channel in between.
+    let session = state.engine.lock().await;
+    if session.reads_bundle_of(net.network()) {
+        return Err(BUNDLE_CHANGE_WAITS_FOR_CLOSE.to_owned());
+    }
+    crate::remote_node::import_bundle(&state.root.settings_dir()?, net.network(), source)?;
+    state.link.forget_bundle_of(net.network()).await;
+    drop(session);
+    Ok(in_effect(state, net).await)
 }
 
 /// The connection in effect and its disclosures, so a wallet that starts

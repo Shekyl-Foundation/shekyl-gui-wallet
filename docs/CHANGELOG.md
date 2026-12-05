@@ -12,8 +12,9 @@
   the service's node" is gone. One held connection serves the status
   reads, the Mining page and the wallet engine. A node that refuses the
   key is said with the operator's command and is never retried on its
-  own. The wallet asks for every grant, and the node gives what it
-  enrolled. When a node has not given the mining grant, the Mining page
+  own. Importing a node's bundle again drops the connection made with
+  the old one, and is refused while a wallet is open on that node. The
+  wallet asks for every grant, and the node gives what it enrolled. When a node has not given the mining grant, the Mining page
   names the grant and the exact command that adds it, and asks nothing
   more until the person connects again. The plaintext HTTP client is gone,
   and the wallet's own node is started without `--rpc-admin-listen none`,

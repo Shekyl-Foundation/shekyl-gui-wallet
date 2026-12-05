@@ -222,16 +222,17 @@ carry Tor's own bytes as pinned.
   target. Only the failed check is latched: a node found, a node that
   failed and a service do not stand in the engine's way.
 - **One session guard.** The engine session's mutex is held by whatever
-  opens or closes a wallet and by whatever changes the network or the node
-  address, from the first read of them to the last write, and the node's
+  opens or closes a wallet and by whatever changes the network, the node
+  address or a node's bundle, from the first read of them to the last write, and the node's
   manager is told of the open or the close inside it. So no wallet opens
   on a network or a node that a change is replacing, and the manager hears
   of opens and closes in the order they happened.
 - **An open wallet keeps its node.** The engine keeps the node it was
   opened on for its scans and its sends (one target per client), so a
   change of node with a wallet open is refused in words until the wallet
-  is closed, as a change of network is. Saving the node already in use is
-  accepted and changes nothing. The node can be named before a wallet is
+  is closed, as a change of network is. So is replacing the bundle of the
+  node an open wallet reads: the bundle proves which node that is.
+  Saving the node already in use is accepted and changes nothing. The node can be named before a wallet is
   open, beside the network ("Change node").
 - **One channel, held, never retried.** A node on another computer, and a
   service on this one, are read over one held transport (`node_link.rs`):
@@ -239,7 +240,9 @@ carry Tor's own bytes as pinned.
   the node's sessions per key, which the CLI and the wallet RPC of the
   account share. A refusal of the key (not enrolled, revoked, not the
   bundle's node) is said with the operator's command and is not retried:
-  the transport is rebuilt only on a change of node or "Connect again".
+  the transport is rebuilt only on a change of node, a new bundle for the
+  node it reaches (a door compares the bundle's path, so the import drops
+  it), or "Connect again".
   The wallet asks for every grant, as the other clients do, and the node
   cuts the request to what it enrolled (Rick, 2026-11-26). A call refused
   for a missing grant names the grant and the command that adds it to the

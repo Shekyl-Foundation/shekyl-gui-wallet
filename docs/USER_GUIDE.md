@@ -747,7 +747,8 @@ An open wallet on an unlocked computer is an open wallet.
   1. The node's bundle. They export it on the node's computer with
      `shekyl-cli rpc bundle show`; you import the file in **Settings**
      with "Import the node's bundle…". It proves the node you reach is
-     that node.
+     that node. To replace it, import again; while a wallet is open on
+     that node, close the wallet first.
   2. Its address and port. For an onion address, also enter the SOCKS
      proxy your Tor listens on (for example `127.0.0.1:9050`).
   3. In return, the command shown under "This wallet's key". The

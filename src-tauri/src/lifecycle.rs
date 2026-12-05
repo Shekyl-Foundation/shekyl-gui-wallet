@@ -704,4 +704,65 @@ mod tests {
         assert_eq!(kept.remote_node.map(|k| k.input), Some(other));
         assert!(dir.0.join("gui-config.json").is_file());
     }
+
+    /// **A replaced bundle is never read through a channel opened with the
+    /// old one.** With a wallet open on the node, its bundle is not
+    /// replaced: the import is refused in words and the file is unchanged.
+    /// Another network's bundle is not that node's, and is imported. With
+    /// the wallet closed, the import replaces the bundle and drops the held
+    /// channel, so the next read opens one that reads the new bundle. Red
+    /// edits: in `import_for`, drop the open-wallet check, or the
+    /// `forget_bundle_of`.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_replaced_bundle_is_never_read_through_the_old_channel() {
+        use crate::daemon_connection::{import_for, BUNDLE_CHANGE_WAITS_FOR_CLOSE};
+        use crate::node_link::Door;
+        use shekyl_engine_core::Network;
+        let (dir, state, node) = offline("bundle").await;
+        let password = engine_session::test_password();
+        {
+            let mut eng = state.engine.lock().await;
+            let daemon = EngineNode::of(&state, &node).await;
+            let wallet_dir = state.wallet_dir().await.unwrap();
+            eng.create(&wallet_dir, "w", &password, NetworkType::Testnet, &daemon)
+                .await
+                .expect("a wallet made offline");
+        }
+        let held = state.link.held_door().await;
+        assert!(
+            matches!(held, Some(Door::Remote(_, Network::Testnet))),
+            "the subject: the open wallet's channel to the node is held"
+        );
+        let kept =
+            crate::remote_node::bundle_path(&state.root.settings_dir().unwrap(), Network::Testnet);
+        let before = std::fs::read(&kept).unwrap();
+        let source = dir.0.join("replacement.txt");
+        std::fs::write(&source, crate::remote_node::bundle_for_test()).unwrap();
+
+        let refused = import_for(&state, NetworkType::Testnet, &source)
+            .await
+            .expect_err("the bundle of the open wallet's node");
+        assert_eq!(refused, BUNDLE_CHANGE_WAITS_FOR_CLOSE);
+        assert_eq!(std::fs::read(&kept).unwrap(), before, "the bundle it reads");
+        assert_eq!(state.link.held_door().await, held);
+
+        let other = import_for(&state, NetworkType::Stagenet, &source)
+            .await
+            .expect("another network's bundle");
+        assert!(other.bundle_imported);
+        assert_eq!(state.link.held_door().await, held, "not that node's");
+
+        close_wallet_in(&state, &node).await.expect("it closes");
+        assert_eq!(state.link.held_door().await, held, "closing keeps it");
+        let applied = import_for(&state, NetworkType::Testnet, &source)
+            .await
+            .expect("no wallet open");
+        assert!(applied.bundle_imported);
+        assert_ne!(std::fs::read(&kept).unwrap(), before, "replaced");
+        assert_eq!(
+            state.link.held_door().await,
+            None,
+            "the old bundle's channel"
+        );
+    }
 }

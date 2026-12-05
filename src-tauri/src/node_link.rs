@@ -94,6 +94,27 @@ impl NodeLink {
     pub(crate) async fn reset(&self) {
         *self.held.lock().await = None;
     }
+
+    /// Drop the held transport when it reaches a node on another computer
+    /// on `network`: it opened with that network's bundle, which has been
+    /// replaced. A door compares the bundle's path, not what the file says,
+    /// so the held one would otherwise go on proving the old node.
+    pub(crate) async fn forget_bundle_of(&self, network: Network) {
+        let mut held = self.held.lock().await;
+        if matches!(held.as_ref(), Some((Door::Remote(_, on), _)) if *on == network) {
+            *held = None;
+        }
+    }
+
+    /// The door the held transport reaches, if one is held.
+    #[cfg(test)]
+    pub(crate) async fn held_door(&self) -> Option<Door> {
+        self.held
+            .lock()
+            .await
+            .as_ref()
+            .map(|(door, _)| door.clone())
+    }
 }
 
 /// A grant the node did not give this account, and the command its
