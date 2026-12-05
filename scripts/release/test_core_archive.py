@@ -285,6 +285,9 @@ class DaemonScratchTests(unittest.TestCase):
             me = os.geteuid()
             for dir_ in [Path(d), *Path(d).parents]:
                 st = os.stat(dir_)
+                # The daemon's own predicate (shekyl-daemon-config's
+                # `Entry::writer`): an owner other than root or this account
+                # can write, because an owner can change the mode.
                 others_write = st.st_mode & 0o022 or st.st_uid not in (0, me)
                 self.assertFalse(others_write, f"{dir_}: mode {st.st_mode & 0o7777:04o} uid {st.st_uid}")
 
