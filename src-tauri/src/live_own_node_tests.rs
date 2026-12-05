@@ -460,7 +460,7 @@ async fn with_testnet_saved_the_first_node_is_a_testnet_node() {
     let network = settings.load().startup_network();
     let state =
         crate::state::AppState::on(network, settings, crate::account_root::AccountRoot::NoHome);
-    assert_eq!(*state.network.read().await, NetworkType::Testnet);
+    assert_eq!(state.network().await, NetworkType::Testnet);
 
     let dm = manager(&dir, port);
     dm.start(network).await;

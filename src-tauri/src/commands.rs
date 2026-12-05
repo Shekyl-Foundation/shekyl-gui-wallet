@@ -111,10 +111,7 @@ pub async fn get_wallet_status(
     node: State<'_, std::sync::Arc<crate::daemon_manager::DaemonManager>>,
 ) -> Result<WalletStatus, String> {
     let remote = state.remote().await.map(|node| node.input.endpoint);
-    // Copied out, the guard released at once: the read below takes the
-    // network again (`channel_door`), and a switch waiting for the write
-    // lock between the two would stall both.
-    let network = *state.network.read().await;
+    let network = state.network().await;
     let wallet_open = *state.wallet_open.read().await;
     let wallet_name = state.wallet_name.read().await.clone();
 
@@ -237,7 +234,7 @@ pub async fn set_wallet_dir(state: State<'_, AppState>, dir: String) -> Result<S
 /// follows the network from here on.
 #[tauri::command]
 pub async fn reset_wallet_dir(state: State<'_, AppState>) -> Result<String, String> {
-    let network = state.network.read().await.network();
+    let network = state.network().await.network();
     let default = state.root.default_wallet_dir(network)?;
     let display = default.to_string_lossy().to_string();
     let mut cfg = state.settings.load();

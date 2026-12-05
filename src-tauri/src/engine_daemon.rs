@@ -154,7 +154,7 @@ pub(crate) async fn core_target(
     state: &AppState,
     manager: &Arc<DaemonManager>,
 ) -> Result<DaemonTarget, String> {
-    let session_network = state.network.read().await.network();
+    let session_network = state.network().await.network();
     EngineNode::of(state, manager)
         .await
         .core_target(session_network)

@@ -56,7 +56,7 @@ pub(crate) async fn channel_door(
     state: &crate::state::AppState,
     node: &crate::daemon_manager::DaemonManager,
 ) -> Option<Door> {
-    let network = state.network.read().await.network();
+    let network = state.network().await.network();
     if let Some(remote) = state.remote().await {
         return Some(Door::Remote(remote, network));
     }

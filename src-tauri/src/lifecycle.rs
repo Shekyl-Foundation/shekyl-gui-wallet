@@ -132,7 +132,7 @@ pub async fn create_wallet(
     // The session guard: the network, its wallet directory and the node are
     // read inside it, the directory from the same read of the network.
     let mut eng = state.engine.lock().await;
-    let network = *state.network.read().await;
+    let network = state.network().await;
     let wallet_dir = state.wallet_dir_on(network).await?;
     wallet_name::ensure_dir_exists(&wallet_dir)?;
     let daemon = EngineNode::of(&state, &node).await;
@@ -192,7 +192,7 @@ pub(crate) async fn open_wallet_in(
     // The session guard: the network, its wallet directory and the node are
     // read inside it, the directory from the same read of the network.
     let mut eng = state.engine.lock().await;
-    let network = *state.network.read().await;
+    let network = state.network().await;
     // A directory not made yet holds no wallet; an open makes none.
     let wallet_dir = state.wallet_dir_on(network).await?;
 
@@ -271,7 +271,7 @@ pub async fn restore_wallet(
     // The session guard: the network, its wallet directory and the node are
     // read inside it, the directory from the same read of the network.
     let mut eng = state.engine.lock().await;
-    let network = *state.network.read().await;
+    let network = state.network().await;
     let wallet_dir = state.wallet_dir_on(network).await?;
     wallet_name::ensure_dir_exists(&wallet_dir)?;
     let daemon = EngineNode::of(&state, &node).await;
@@ -420,11 +420,13 @@ mod tests {
 
         let state = AppState::new();
         *state.wallet_dir.write().await = Some(dir.0.clone());
-        *state.network.write().await = NetworkType::Testnet;
-        *state.remote.write().await = Some(crate::remote_node::offline_for_test(
-            &crate::account_root::AccountRoot::Ready(dir.0.join("root")),
-            shekyl_engine_core::Network::Testnet,
-        ));
+        state.set_network(NetworkType::Testnet).await;
+        state
+            .set_remote(Some(crate::remote_node::offline_for_test(
+                &crate::account_root::AccountRoot::Ready(dir.0.join("root")),
+                shekyl_engine_core::Network::Testnet,
+            )))
+            .await;
 
         let node = DaemonManager::new(
             Ok(dir.0.join("settings")),
@@ -467,7 +469,7 @@ mod tests {
             root,
         );
         *state.wallet_dir.write().await = Some(dir.0.clone());
-        *state.remote.write().await = Some(remote);
+        state.set_remote(Some(remote)).await;
         // Its own "this computer", so a change of network here never
         // dials the account's.
         let env = crate::daemon_manager::LaunchEnv {
@@ -530,10 +532,12 @@ mod tests {
             crate::gui_config::Store::none(),
             crate::account_root::AccountRoot::Ready(root.clone()),
         );
-        *state.remote.write().await = Some(crate::remote_node::offline_for_test(
-            &state.root,
-            shekyl_engine_core::Network::Testnet,
-        ));
+        state
+            .set_remote(Some(crate::remote_node::offline_for_test(
+                &state.root,
+                shekyl_engine_core::Network::Testnet,
+            )))
+            .await;
         let password = engine_session::test_password();
         {
             let mut eng = state.engine.lock().await;
@@ -545,13 +549,13 @@ mod tests {
                 .expect("a wallet made offline");
             eng.close().await.expect("it closes");
         }
-        *state.network.write().await = NetworkType::Mainnet;
+        state.set_network(NetworkType::Mainnet).await;
 
         let guard = state.engine.lock().await;
         let st = &state;
         let switch = async move {
             tokio::time::sleep(std::time::Duration::from_millis(100)).await;
-            *st.network.write().await = NetworkType::Testnet;
+            st.set_network(NetworkType::Testnet).await;
             drop(guard);
         };
         let (opened, ()) =
@@ -690,7 +694,7 @@ mod tests {
             .await
             .expect_err("another network under an open wallet");
         assert!(refused.contains("Close it before switching"), "{refused}");
-        assert_eq!(*state.network.read().await, NetworkType::Testnet);
+        assert_eq!(state.network().await, NetworkType::Testnet);
 
         close_wallet_in(&state, &node).await.expect("it closes");
         let applied = point_at(&state, &node, NetworkType::Testnet, Some(other.clone()))

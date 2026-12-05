@@ -82,12 +82,18 @@ pub struct AppState {
     /// The node on another computer the person named, reached over the
     /// channel (core RT-W12). `None`: "this computer", the one target (core
     /// `RPC_CHANNEL.md` RT-15), reached over its owner's leg, or over its
-    /// loopback channel when it runs as a service.
-    pub remote: RwLock<Option<crate::remote_node::RemoteNode>>,
+    /// loopback channel when it runs as a service. Read through
+    /// [`AppState::remote`] and written through [`AppState::set_remote`]:
+    /// a node read resolves its door from this and the network again
+    /// (`daemon_rpc::channel_door`), so no caller may hold their guards
+    /// across one, and with no guard handed out, none can.
+    remote: RwLock<Option<crate::remote_node::RemoteNode>>,
     /// The one channel held to the node the wallet reads, when that is a
     /// channel; shared by every read and the engine.
     pub link: std::sync::Arc<crate::node_link::NodeLink>,
-    pub network: RwLock<NetworkType>,
+    /// The network the wallet is on. Read through [`AppState::network`]
+    /// and written through [`AppState::set_network`], as `remote` is.
+    network: RwLock<NetworkType>,
     /// Where the GUI's settings are kept: this account's file, named once
     /// at the start; a test's state names its own or none.
     pub settings: gui_config::Store,
@@ -162,7 +168,7 @@ impl AppState {
     /// the words that say why there is none. The default is read here, not
     /// kept, because the network changes while the app runs.
     pub async fn wallet_dir(&self) -> Result<PathBuf, String> {
-        let network = *self.network.read().await;
+        let network = self.network().await;
         self.wallet_dir_on(network).await
     }
 
@@ -178,9 +184,27 @@ impl AppState {
         }
     }
 
-    /// The node on another computer the person named, if any.
+    /// The network the wallet is on now: a copy, the lock released.
+    pub async fn network(&self) -> NetworkType {
+        *self.network.read().await
+    }
+
+    /// Put the wallet on `network`. A change of network holds the session
+    /// guard around this (see [`AppState::engine`]).
+    pub async fn set_network(&self, network: NetworkType) {
+        *self.network.write().await = network;
+    }
+
+    /// The node on another computer the person named, if any: a copy, the
+    /// lock released.
     pub async fn remote(&self) -> Option<crate::remote_node::RemoteNode> {
         self.remote.read().await.clone()
+    }
+
+    /// Name the node on another computer, or `None` for this computer's.
+    /// A change of node holds the session guard around this.
+    pub async fn set_remote(&self, remote: Option<crate::remote_node::RemoteNode>) {
+        *self.remote.write().await = remote;
     }
 }
 
@@ -236,7 +260,7 @@ mod wallet_dir_tests {
             state.wallet_dir().await,
             Ok(root.join("wallets").join("mainnet"))
         );
-        *state.network.write().await = NetworkType::Testnet;
+        state.set_network(NetworkType::Testnet).await;
         assert_eq!(
             state.wallet_dir().await,
             Ok(root.join("wallets").join("testnet"))
@@ -244,7 +268,7 @@ mod wallet_dir_tests {
         let chosen = std::path::PathBuf::from("chosen");
         *state.wallet_dir.write().await = Some(chosen.clone());
         assert_eq!(state.wallet_dir().await, Ok(chosen.clone()));
-        *state.network.write().await = NetworkType::Stagenet;
+        state.set_network(NetworkType::Stagenet).await;
         assert_eq!(state.wallet_dir().await, Ok(chosen));
     }
 }

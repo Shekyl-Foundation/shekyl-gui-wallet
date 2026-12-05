@@ -121,8 +121,8 @@ pub(crate) async fn point_at(
     state
         .settings
         .save_connection(net, remote.as_ref().map(|node| &node.input));
-    *state.remote.write().await = remote;
-    *state.network.write().await = net;
+    state.set_remote(remote).await;
+    state.set_network(net).await;
     state.link.reset().await;
     // The relaunch waits for the running node to be gone and the new one to
     // start; the page does not.
@@ -182,7 +182,7 @@ pub(crate) async fn import_for(
 pub async fn daemon_connection_disclosures(
     state: State<'_, AppState>,
 ) -> Result<DaemonConnection, String> {
-    let net = *state.network.read().await;
+    let net = state.network().await;
     Ok(in_effect(&state, net).await)
 }
 
@@ -190,7 +190,7 @@ pub async fn daemon_connection_disclosures(
 /// operator runs to enroll it: read, or made now, without dialling.
 #[tauri::command]
 pub async fn node_access(state: State<'_, AppState>) -> Result<NodeAccess, String> {
-    let network = state.network.read().await.network();
+    let network = state.network().await.network();
     crate::remote_node::key_access(&state.root.client_key_file(network)?)
 }
 
@@ -259,7 +259,7 @@ pub async fn get_chain_health(
     state: State<'_, AppState>,
     node: State<'_, std::sync::Arc<crate::daemon_manager::DaemonManager>>,
 ) -> Result<ChainHealth, String> {
-    let network = *state.network.read().await;
+    let network = state.network().await;
 
     let status =
         daemon_rpc::node_call::<DaemonStatus>(&state, &node, NoParams, "the node's status").await?;
