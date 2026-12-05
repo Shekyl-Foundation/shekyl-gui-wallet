@@ -111,7 +111,10 @@ pub async fn get_wallet_status(
     node: State<'_, std::sync::Arc<crate::daemon_manager::DaemonManager>>,
 ) -> Result<WalletStatus, String> {
     let remote = state.remote().await.map(|node| node.input.endpoint);
-    let network = state.network.read().await;
+    // Copied out, the guard released at once: the read below takes the
+    // network again (`channel_door`), and a switch waiting for the write
+    // lock between the two would stall both.
+    let network = *state.network.read().await;
     let wallet_open = *state.wallet_open.read().await;
     let wallet_name = state.wallet_name.read().await.clone();
 
