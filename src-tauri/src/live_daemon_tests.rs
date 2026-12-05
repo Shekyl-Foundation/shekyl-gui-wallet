@@ -25,6 +25,7 @@ use shekyl_rpc_client::wire::shared::Selector;
 use shekyl_rpc_client::wire::{
     BlockHeaderShow, CurveShow, DaemonStatus, MineStatus, ShardCoverage, Version,
 };
+use shekyl_rpc_client::Rpc;
 use shekyl_rpc_transport::local::LocalTarget;
 use shekyl_rpc_types::kinds::NoParams;
 use shekyl_rpc_types::wire::rpc::{CeilingWord, ClientCeiling};
@@ -379,10 +380,14 @@ async fn a_node_on_another_computer_is_read_over_its_channel_once_enrolled() {
 /// grant and the operator's exact command** (Rick, 2026-12-04). Enrolled
 /// with the `wallet` preset, the mining read is refused with the grant
 /// named and the command that adds it to what the node already gives this
-/// key. The command, run as printed, gives the grant: after a reconnect
-/// the read succeeds. Red edit: in `missing_grant`, build the command from
-/// the missing grant alone (the operator's other grants would be dropped,
-/// and the status read after it is refused).
+/// key. The command, run as printed, gives the grant: after connecting
+/// again the read succeeds, through the held channel and through the clone
+/// an open wallet's engine took of it before (`make_daemon`), which a
+/// reopen in place moves too. Red edits: in `missing_grant`, build the
+/// command from the missing grant alone (the operator's other grants would
+/// be dropped, and the status read after it is refused); make
+/// `NodeLink::reopen` drop the held transport (the engine's clone stays on
+/// the old pool, and its mining read is refused).
 #[tokio::test(flavor = "multi_thread")]
 #[ignore = "needs the bundled shekyld sidecar"]
 async fn a_missing_mining_grant_names_itself_and_the_command_that_adds_it() {
@@ -394,6 +399,7 @@ async fn a_missing_mining_grant_names_itself_and_the_command_that_adds_it() {
     let link = NodeLink::default();
     d.enroll(&access.fingerprint, &[CeilingWord::Wallet], false)
         .await;
+    let engine = link.transport(&door).await.expect("the engine's clone");
 
     let refused = crate::node_link::call::<MineStatus>(&link, &door, NoParams, "mining")
         .await
@@ -412,10 +418,14 @@ async fn a_missing_mining_grant_names_itself_and_the_command_that_adds_it() {
     assert!(words.contains(&CeilingWord::MiningControl), "{words:?}");
 
     d.enroll(&access.fingerprint, &words, true).await;
-    link.reset().await;
+    link.reopen().await;
     crate::node_link::call::<MineStatus>(&link, &door, NoParams, "mining")
         .await
         .expect("mine_status once the command has run");
+    engine
+        .call::<MineStatus>(NoParams)
+        .await
+        .expect("the engine's clone reads under the new grant");
     crate::node_link::call::<DaemonStatus>(&link, &door, NoParams, "the status")
         .await
         .expect("the grants the node gave before are kept");

@@ -12,7 +12,9 @@
   the service's node" is gone. One held connection serves the status
   reads, the Mining page and the wallet engine. A node that refuses the
   key is said with the operator's command and is never retried on its
-  own. Importing a node's bundle again drops the connection made with
+  own. "Connect again" with a wallet open takes up an enrollment or a
+  grant for that wallet's engine too, not only for the status reads and
+  the Mining page. Importing a node's bundle again drops the connection made with
   the old one, and is refused while a wallet is open on that node. The
   wallet asks for every grant, and the node gives what it enrolled. When a node has not given the mining grant, the Mining page
   names the grant and the exact command that adds it, and asks nothing

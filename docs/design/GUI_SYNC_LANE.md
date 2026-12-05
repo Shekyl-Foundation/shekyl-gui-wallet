@@ -242,7 +242,11 @@ carry Tor's own bytes as pinned.
   bundle's node) is said with the operator's command and is not retried:
   the transport is rebuilt only on a change of node, a new bundle for the
   node it reaches (a door compares the bundle's path, so the import drops
-  it), or "Connect again".
+  it), or "Connect again". With a wallet open on the channel, "Connect
+  again" reopens it in place (core `WalletChannel::reopen`): the engine
+  holds a clone of it from its open, so every clone, the engine's
+  included, moves to one new pool, and the old pool's sessions close. With
+  none, the transport is dropped and its door is resolved again.
   The wallet asks for every grant, as the other clients do, and the node
   cuts the request to what it enrolled (Rick, 2026-11-26). A call refused
   for a missing grant names the grant and the command that adds it to the

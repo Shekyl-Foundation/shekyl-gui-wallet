@@ -12,10 +12,13 @@
 //! use clones of it: one pool, inside the node's limit of sessions per key,
 //! which the CLI and the wallet RPC of this account share. The pool itself
 //! stops at a refusal of this key (not enrolled, revoked, not the node of
-//! the bundle) and dials no more: nothing here retries it. It is rebuilt
-//! only when the person names another node or asks to connect again, which
-//! is how a grant the operator added is taken up (grants are read when a
-//! connection opens).
+//! the bundle) and dials no more: nothing here retries it. A new pool is
+//! opened only when the person names another node or asks to connect
+//! again, which is how an enrollment or a grant the operator added is
+//! taken up (grants are read when a connection opens). Connecting again
+//! with a wallet open reopens the held channel in place
+//! ([`NodeLink::reopen`]), because the wallet's engine holds a clone of it
+//! from its open and must move with it.
 
 use serde::Serialize;
 use shekyl_engine_core::Network;
@@ -88,11 +91,23 @@ impl NodeLink {
         Ok(rpc)
     }
 
-    /// Drop the held transport: the next read opens a new pool, which
-    /// asks the node again. The person's "Connect again", and a change of
-    /// node.
+    /// Drop the held transport: the next read resolves its door again (the
+    /// key, the bundle, a service's record) and opens a new pool, which
+    /// asks the node again. A change of node, and "Connect again" with no
+    /// wallet open. A clone of the dropped transport is not moved: with a
+    /// wallet open, connecting again is [`Self::reopen`].
     pub(crate) async fn reset(&self) {
         *self.held.lock().await = None;
+    }
+
+    /// Connect again to the same node: the held channel, and every clone of
+    /// it, the open wallet's engine's included, moves to one new pool, which
+    /// asks the node again (core `WalletChannel::reopen`). The door is kept;
+    /// a held owner socket has no pool and nothing to reopen.
+    pub(crate) async fn reopen(&self) {
+        if let Some((_, DaemonTransport::Channel(channel))) = self.held.lock().await.as_ref() {
+            channel.reopen();
+        }
     }
 
     /// Drop the held transport when it reaches a node on another computer

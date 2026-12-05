@@ -18,7 +18,7 @@ interface Props {
  *
  * The wallet asks a node that refused it nothing more on its own:
  * "Connect again" is how an enrollment, or a grant the operator added, is
- * taken up.
+ * taken up, by every read of the wallet, its open engine's included.
  */
 export default function NodeAccessPanel({ network }: Props) {
   const [access, setAccess] = useState<NodeAccess | null>(null);

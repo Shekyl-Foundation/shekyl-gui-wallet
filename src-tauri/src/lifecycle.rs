@@ -772,4 +772,40 @@ mod tests {
             "the old bundle's channel"
         );
     }
+
+    /// **Connecting again with a wallet open keeps the channel its engine
+    /// reads, and reopens it; with none, the channel is dropped.** The
+    /// engine holds a clone of the held channel from its open, so only a
+    /// reopen in place moves it to the new pool; with the wallet closed,
+    /// the next read resolves the door again. Red edits: in `reconnect`,
+    /// always `reset` (the held channel is dropped under the open wallet),
+    /// or always `reopen` (it is kept after the close).
+    #[tokio::test(flavor = "multi_thread")]
+    async fn connecting_again_keeps_the_open_wallet_s_channel_and_drops_it_after() {
+        use crate::daemon_connection::reconnect;
+        use crate::node_link::Door;
+        use shekyl_engine_core::Network;
+        let (_dir, state, node) = offline("reconnect").await;
+        let password = engine_session::test_password();
+        {
+            let mut eng = state.engine.lock().await;
+            let daemon = EngineNode::of(&state, &node).await;
+            let wallet_dir = state.wallet_dir().await.unwrap();
+            eng.create(&wallet_dir, "w", &password, NetworkType::Testnet, &daemon)
+                .await
+                .expect("a wallet made offline");
+        }
+        let held = state.link.held_door().await;
+        assert!(
+            matches!(held, Some(Door::Remote(_, Network::Testnet))),
+            "the subject: the open wallet's channel to the node is held"
+        );
+
+        reconnect(&state).await;
+        assert_eq!(state.link.held_door().await, held, "reopened in place");
+
+        close_wallet_in(&state, &node).await.expect("it closes");
+        reconnect(&state).await;
+        assert_eq!(state.link.held_door().await, None, "dropped");
+    }
 }

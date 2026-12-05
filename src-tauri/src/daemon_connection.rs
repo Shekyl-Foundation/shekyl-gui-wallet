@@ -193,13 +193,33 @@ pub async fn node_access(state: State<'_, AppState>) -> Result<NodeAccess, Strin
     crate::remote_node::key_access(&state.root.client_key_file(network)?)
 }
 
-/// Connect to the node again: the held channel is dropped, so the next
-/// read asks the node anew. How an enrollment, or a grant the operator
-/// added, is taken up; nothing reconnects by itself.
+/// Connect to the node again, so the next read asks it anew. How an
+/// enrollment, or a grant the operator added, is taken up; nothing
+/// reconnects by itself.
 #[tauri::command]
 pub async fn reconnect_node(state: State<'_, AppState>) -> Result<(), String> {
-    state.link.reset().await;
+    reconnect(&state).await;
     Ok(())
+}
+
+/// [`reconnect_node`]'s work. With a wallet open over the held channel,
+/// its engine holds a clone of that channel from its open, and the node
+/// does not change while it is open: the channel is reopened in place, so
+/// the engine and every other read move to one new pool together. Dropping
+/// it instead would leave the engine on the old pool, refused as before,
+/// beside a second pool that counts against the same sessions per key.
+/// With no wallet on it, the held transport is dropped, and the next read
+/// resolves its door again as well.
+pub(crate) async fn reconnect(state: &AppState) {
+    // The session guard, from the check to the reconnect: no wallet opens
+    // on the channel, or closes, in between.
+    let session = state.engine.lock().await;
+    if session.reads_channel() {
+        state.link.reopen().await;
+    } else {
+        state.link.reset().await;
+    }
+    drop(session);
 }
 
 /// The chain as the node reports it (`daemon_status`), with the tip's

@@ -105,6 +105,13 @@ impl EngineSession {
         )
     }
 
+    /// Whether the open wallet's engine reads over the held channel. It
+    /// holds a clone of it, fixed when it opened, which only
+    /// [`crate::node_link::NodeLink::reopen`] moves.
+    pub(crate) fn reads_channel(&self) -> bool {
+        matches!(&self.daemon_node, Some(EngineNode::Channel { .. }))
+    }
+
     /// Create, restore, and open share this refusal so the wording stays one sentence.
     fn reject_if_open(&self) -> Result<(), String> {
         if self.is_open() {
