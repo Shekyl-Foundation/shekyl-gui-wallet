@@ -31,9 +31,14 @@
 //! observed from outside the real binary on Linux.
 //!
 //! The binary starts through a shell that raises its soft core limit to the
-//! hard one, with no display named, so it panics where the window would
-//! open: after the hardening and the hook, before any window. The test waits
-//! for that end without reaping the process (`waitid` with `WNOWAIT`). A
+//! hard one, with no display it can reach, so it panics where the window
+//! would open: after the hardening and the hook, before any window. Clearing
+//! `WAYLAND_DISPLAY` is not enough for that, because libwayland then tries
+//! `$XDG_RUNTIME_DIR/wayland-0`. So GTK's backend is pinned to X11
+//! (`GDK_BACKEND`, GTK's variable, which the wallet does not read) with
+//! `DISPLAY` unset. If the wallet still runs, it is killed at a deadline and
+//! the test fails; it never waits on a window. The test waits for the end
+//! without reaping the process (`waitid` with `WNOWAIT`). A
 //! dead process's limits stay readable until it is reaped, so
 //! `/proc/<pid>/limits` is read then: the core limit must be `0` on both
 //! bounds. The panic's line on standard error must be the hook's, which
@@ -55,17 +60,22 @@
 
 use std::io::Read;
 use std::process::{Child, Command, ExitStatus, Stdio};
+use std::time::{Duration, Instant};
+
+/// How long the wallet has to end once it finds no display.
+const END_WITHIN: Duration = Duration::from_secs(60);
 
 /// Raises the soft core limit to the hard one, then becomes `$0`.
 const RAISE_THEN_EXEC: &str = r#"ulimit -Sc "$(ulimit -Hc)" && exec "$0""#;
 
-/// `program` started through [`RAISE_THEN_EXEC`], with no display named
-/// and its standard error piped.
+/// `program` started through [`RAISE_THEN_EXEC`], with no display it can
+/// reach and its standard error piped.
 fn raised(program: &str) -> Command {
     let mut command = Command::new("sh");
     command
         .args(["-c", RAISE_THEN_EXEC])
         .arg(program)
+        .env("GDK_BACKEND", "x11")
         .env_remove("DISPLAY")
         .env_remove("WAYLAND_DISPLAY")
         .stdin(Stdio::null())
@@ -75,29 +85,46 @@ fn raised(program: &str) -> Command {
 }
 
 /// How `child` ended: the core row of its limits, read after it ended and
-/// before it is reaped; its status; and its standard error.
+/// before it is reaped; its status; and its standard error. A child still
+/// running at [`END_WITHIN`] is killed and the test fails.
 fn ended(mut child: Child) -> (String, ExitStatus, String) {
-    let mut stderr = String::new();
-    child
-        .stderr
-        .take()
-        .expect("piped stderr")
-        .read_to_string(&mut stderr)
-        .expect("read the child's standard error");
+    let mut pipe = child.stderr.take().expect("piped stderr");
+    // Read on a thread: a child that outlives the deadline is killed, and a
+    // process it started may still hold the pipe, so that read is never
+    // waited for.
+    let reader = std::thread::spawn(move || {
+        let mut text = String::new();
+        pipe.read_to_string(&mut text).map(|_| text)
+    });
     let pid = child.id();
-    // SAFETY: `siginfo_t` is plain data, and all-zero is a valid value of
-    // it; `waitid` writes into this live local and nothing else. `WNOWAIT`
-    // leaves the child unreaped, so `pid` stays this child's until `wait`.
-    let rc = unsafe {
-        let mut info: libc::siginfo_t = std::mem::zeroed();
-        libc::waitid(
-            libc::P_PID,
-            pid,
-            &raw mut info,
-            libc::WEXITED | libc::WNOWAIT,
-        )
-    };
-    assert_eq!(rc, 0, "waitid: {}", std::io::Error::last_os_error());
+    let deadline = Instant::now() + END_WITHIN;
+    loop {
+        // SAFETY: `siginfo_t` is plain data, and all-zero is a valid value
+        // of it; `waitid` writes into this live local and nothing else, and
+        // `si_pid` reads the field it wrote, which stays zero while the
+        // child runs (`WNOHANG`). `WNOWAIT` leaves an ended child unreaped,
+        // so `pid` stays this child's until `wait`.
+        let (rc, ended_pid) = unsafe {
+            let mut info: libc::siginfo_t = std::mem::zeroed();
+            let rc = libc::waitid(
+                libc::P_PID,
+                pid,
+                &raw mut info,
+                libc::WEXITED | libc::WNOWAIT | libc::WNOHANG,
+            );
+            (rc, info.si_pid())
+        };
+        assert_eq!(rc, 0, "waitid: {}", std::io::Error::last_os_error());
+        if ended_pid != 0 {
+            break;
+        }
+        if Instant::now() >= deadline {
+            drop(child.kill());
+            drop(child.wait());
+            panic!("{pid} was still running after {END_WITHIN:?}: it reached a display");
+        }
+        std::thread::sleep(Duration::from_millis(50));
+    }
     let limits = std::fs::read_to_string(format!("/proc/{pid}/limits"))
         .unwrap_or_else(|e| panic!("read /proc/{pid}/limits after it ended: {e}"));
     let row = limits
@@ -106,6 +133,10 @@ fn ended(mut child: Child) -> (String, ExitStatus, String) {
         .unwrap_or_else(|| panic!("no core row in /proc/{pid}/limits:\n{limits}"))
         .to_owned();
     let status = child.wait().expect("reap the child");
+    let stderr = reader
+        .join()
+        .expect("the stderr reader")
+        .expect("read the child's standard error");
     (row, status, stderr)
 }
 
