@@ -52,11 +52,21 @@ export interface WalletStatus {
   remote_endpoint: string | null;
   network: string;
   synced: boolean;
-  /** Why the node refuses this wallet at every read, with what its
-   * operator or the person does; `null` when it answered, or is only away
-   * and is asked again at the next read. The wallet does not ask a node
-   * that refuses it again on its own: "Connect again" does. */
-  refusal: string | null;
+  /** Why the node refuses this wallet at every read, and what ends it;
+   * `null` when it answered, or is only away and is asked again at the
+   * next read. The wallet does not ask again on its own. */
+  refusal: StandingRefusal | null;
+}
+
+/** A refusal every read meets until someone acts. */
+export interface StandingRefusal {
+  /** Why, in the backend's words, with what the node's operator or the
+   * person does. */
+  words: string;
+  /** What ends it. `connect_again`: someone acts, then "Connect again"
+   * asks the node anew. `restart`: the wallet is closed and opened again,
+   * and "Connect again" is not offered, as it cannot help. */
+  remedy: "connect_again" | "restart";
 }
 
 /**

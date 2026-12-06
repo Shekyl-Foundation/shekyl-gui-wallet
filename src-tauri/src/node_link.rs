@@ -111,10 +111,10 @@ impl Unheld {
         Refused {
             words: self.said(what),
             missing: None,
-            terminal: match self {
-                Self::Moved => false,
-                Self::Unresolved(e) => refuses_every_read(e),
-                Self::Unusable(_) => true,
+            remedy: match self {
+                Self::Moved => None,
+                Self::Unresolved(e) => remedy(e),
+                Self::Unusable(_) => Some(Remedy::ConnectAgain),
             },
         }
     }
@@ -262,12 +262,25 @@ pub struct MissingGrant {
 pub(crate) struct Refused {
     pub words: String,
     pub missing: Option<MissingGrant>,
-    /// Every read through this door is refused the same way until someone
-    /// acts: the node's operator enrolls the key or changes the service,
-    /// or the person imports the node's bundle, then connects again. The
-    /// wallet does not ask again on its own. A node that is away, busy or
-    /// still starting is not terminal.
-    pub terminal: bool,
+    /// What ends the refusal, when every read through this door is refused
+    /// the same way until someone acts. The wallet does not ask again on
+    /// its own. `None` for a node that is away, busy or still starting: the
+    /// next read asks it again.
+    pub remedy: Option<Remedy>,
+}
+
+/// What ends a refusal that every read meets, and so what the page offers
+/// beside its words.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
+#[serde(rename_all = "snake_case")]
+pub(crate) enum Remedy {
+    /// Someone acts, then "Connect again" asks the node anew: its operator
+    /// enrolls the key or changes the service, or the person imports the
+    /// node's bundle.
+    ConnectAgain,
+    /// The wallet is closed and opened again. Nothing in this run of it
+    /// can open a connection, so "Connect again" is not offered.
+    Restart,
 }
 
 impl From<String> for Refused {
@@ -275,19 +288,21 @@ impl From<String> for Refused {
         Self {
             words,
             missing: None,
-            terminal: false,
+            remedy: None,
         }
     }
 }
 
-/// Whether `e` refuses every read until someone acts ([`Refused::terminal`]):
-/// the channel's terminal faults as core names them, and a service on this
-/// computer that publishes no channel.
-fn refuses_every_read(e: &RpcError) -> bool {
+/// What ends `e`, when it refuses every read until someone acts
+/// ([`Refused::remedy`]): the channel's terminal faults as core names them,
+/// and a service on this computer that publishes no channel. A runtime
+/// that has gone is ended only by a restart.
+fn remedy(e: &RpcError) -> Option<Remedy> {
     match e {
-        RpcError::Channel(fault, _) => fault.terminal(),
-        RpcError::Service(_) => true,
-        _ => false,
+        RpcError::Channel(WalletChannelFault::RuntimeGone, _) => Some(Remedy::Restart),
+        RpcError::Channel(fault, _) => fault.terminal().then_some(Remedy::ConnectAgain),
+        RpcError::Service(_) => Some(Remedy::ConnectAgain),
+        _ => None,
     }
 }
 
@@ -335,7 +350,7 @@ where
         Err(e) => Err(Refused {
             words: crate::daemon_rpc::said(&e, what),
             missing: missing_grant(&e, &rpc, &pointed.door),
-            terminal: refuses_every_read(&e),
+            remedy: remedy(&e),
         }),
     }
 }
@@ -426,32 +441,36 @@ pub(crate) fn channel_words(fault: WalletChannelFault) -> String {
 mod tests {
     use super::*;
 
-    /// **A refusal that recurs at every read is terminal; an absence is
-    /// not.** Core's terminal channel faults, a service that publishes no
-    /// channel, and a kept node that cannot be read are; an unreachable or
-    /// busy node, a full pool, a closed session, a spent budget, and a
-    /// change of node, are not. Red edits: in `refuses_every_read`, answer
-    /// `false` for `RpcError::Service`; answer `true` for every channel
-    /// fault.
+    /// **A refusal that recurs at every read names what ends it; an absence
+    /// names nothing.** Core's terminal channel faults, a service that
+    /// publishes no channel, and a kept node that cannot be read are ended
+    /// by connecting again once someone has acted. A runtime that has gone
+    /// is ended only by a restart, and is never offered "Connect again".
+    /// An unreachable or busy node, a full pool, a closed session, a spent
+    /// budget, and a change of node, are asked again at the next read. Red
+    /// edits: in `remedy`, answer `None` for `RpcError::Service`; drop the
+    /// `RuntimeGone` arm (a restart is said as "Connect again"); answer
+    /// `Some` for every channel fault.
     #[test]
-    fn a_refusal_is_terminal_only_when_every_read_meets_it() {
+    fn a_refusal_every_read_meets_names_what_ends_it() {
         let channel = |fault| RpcError::Channel(fault, String::new());
-        assert!(refuses_every_read(&channel(
-            WalletChannelFault::NotEnrolled([7; 32])
-        )));
-        assert!(refuses_every_read(&channel(WalletChannelFault::Revoked(
-            [7; 32]
-        ))));
-        assert!(refuses_every_read(&channel(
-            WalletChannelFault::NotTheDaemon
-        )));
-        assert!(refuses_every_read(&channel(
-            WalletChannelFault::NotRecognised
-        )));
-        assert!(refuses_every_read(&channel(WalletChannelFault::Local)));
-        assert!(refuses_every_read(&channel(
-            WalletChannelFault::RuntimeGone
-        )));
+        for acted_on in [
+            WalletChannelFault::NotEnrolled([7; 32]),
+            WalletChannelFault::Revoked([7; 32]),
+            WalletChannelFault::NotTheDaemon,
+            WalletChannelFault::NotRecognised,
+            WalletChannelFault::Local,
+        ] {
+            assert_eq!(
+                remedy(&channel(acted_on)),
+                Some(Remedy::ConnectAgain),
+                "{acted_on:?}"
+            );
+        }
+        assert_eq!(
+            remedy(&channel(WalletChannelFault::RuntimeGone)),
+            Some(Remedy::Restart)
+        );
         for passing in [
             WalletChannelFault::Unreachable,
             WalletChannelFault::TimedOut,
@@ -461,17 +480,21 @@ mod tests {
             WalletChannelFault::Closed,
             WalletChannelFault::Budget,
         ] {
-            assert!(!refuses_every_read(&channel(passing)), "{passing:?}");
+            assert_eq!(remedy(&channel(passing)), None, "{passing:?}");
         }
-        assert!(refuses_every_read(&RpcError::Service(None)));
+        assert_eq!(remedy(&RpcError::Service(None)), Some(Remedy::ConnectAgain));
 
-        assert!(Unheld::Unusable("gone".to_owned()).refused("x").terminal);
-        assert!(
+        assert_eq!(
+            Unheld::Unusable("gone".to_owned()).refused("x").remedy,
+            Some(Remedy::ConnectAgain)
+        );
+        assert_eq!(
             Unheld::Unresolved(RpcError::Service(None))
                 .refused("x")
-                .terminal
+                .remedy,
+            Some(Remedy::ConnectAgain)
         );
-        assert!(!Unheld::Moved.refused("x").terminal);
+        assert_eq!(Unheld::Moved.refused("x").remedy, None);
     }
 
     /// **The link never holds an owner's leg.** A service door that core

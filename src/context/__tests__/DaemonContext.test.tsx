@@ -6,7 +6,8 @@ import { useDaemon } from "../useDaemon";
 import type { WalletStatus } from "../../types/daemon";
 import { settle } from "../../test/tauri";
 
-function status(refusal: string | null): WalletStatus {
+function status(words: string | null): WalletStatus {
+  const refusal = words === null ? null : { words, remedy: "connect_again" as const };
   return {
     connected: false,
     wallet_open: true,
@@ -29,7 +30,7 @@ function Probe() {
   const { status: read, health, error, refresh } = useDaemon();
   return (
     <>
-      <p data-testid="refusal">{read ? (read.refusal ?? "none") : "no read"}</p>
+      <p data-testid="refusal">{read ? (read.refusal?.words ?? "none") : "no read"}</p>
       <p data-testid="height">{health ? `height ${health.height}` : "no height"}</p>
       <p data-testid="error">{error ?? "no error"}</p>
       <button onClick={() => refresh()}>refresh</button>

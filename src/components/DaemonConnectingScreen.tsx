@@ -45,8 +45,12 @@ export default function DaemonConnectingScreen() {
           </div>
         ) : (
           <div className="space-y-2">
-            <h1 className="text-lg font-bold text-white">The node does not let this wallet in</h1>
-            <NodeRefusal words={refusal} className="text-xs text-amber-200" />
+            <h1 className="text-lg font-bold text-white">
+              {refusal.remedy === "restart"
+                ? "The wallet cannot connect to its node"
+                : "The node does not let this wallet in"}
+            </h1>
+            <NodeRefusal refusal={refusal} className="text-xs text-amber-200" />
           </div>
         )}
 

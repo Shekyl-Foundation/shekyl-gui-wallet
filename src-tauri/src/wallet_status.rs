@@ -11,6 +11,7 @@ use serde::Serialize;
 use tauri::State;
 
 use crate::daemon_rpc;
+use crate::node_link::Remedy;
 use crate::state::AppState;
 use shekyl_rpc_client::wire::DaemonStatus;
 use shekyl_rpc_types::kinds::NoParams;
@@ -26,11 +27,20 @@ pub struct WalletStatus {
     pub network: String,
     /// The node's own flag that it has caught up (`daemon_status`).
     pub synced: bool,
-    /// Why the node refuses this wallet at every read, in the person's
-    /// words, with what its operator or the person does
-    /// ([`crate::node_link::Refused::terminal`]); `None` when the node
+    /// Why the node refuses this wallet at every read, and what ends it
+    /// ([`crate::node_link::Refused::remedy`]); `None` when the node
     /// answered, or is only away and is asked again at the next read.
-    pub refusal: Option<String>,
+    pub refusal: Option<StandingRefusal>,
+}
+
+/// A refusal every read meets until someone acts.
+#[derive(Debug, PartialEq, Eq, Serialize)]
+pub struct StandingRefusal {
+    /// Why, in the person's words, with what its operator or the person
+    /// does.
+    pub words: String,
+    /// What ends it: the page offers "Connect again" only when that can.
+    pub remedy: Remedy,
 }
 
 #[tauri::command]
@@ -66,7 +76,13 @@ fn wallet_status(
 ) -> WalletStatus {
     let (connected, synced, refusal) = match read {
         Ok(synced) => (true, synced, None),
-        Err(refused) => (false, false, refused.terminal.then_some(refused.words)),
+        Err(refused) => {
+            let words = refused.words;
+            let standing = refused
+                .remedy
+                .map(|remedy| StandingRefusal { words, remedy });
+            (false, false, standing)
+        }
     };
     WalletStatus {
         connected,
@@ -84,12 +100,13 @@ mod tests {
     use super::*;
 
     /// **A node that refuses this wallet at every read is said with its
-    /// words; one that is away is not.** The status is labelled with the
-    /// door the read went through, never a second read of the pointing.
-    /// Red edits: in `wallet_status`, drop the refusal (`None` for every
-    /// failure, as before), or keep it whatever `terminal` says.
+    /// words and what ends it; one that is away is not.** The status is
+    /// labelled with the door the read went through, never a second read
+    /// of the pointing. Red edits: in `wallet_status`, drop the refusal
+    /// (`None` for every failure, as before), keep it whatever `remedy`
+    /// says, or say every remedy as `ConnectAgain`.
     #[test]
-    fn a_status_says_a_refusal_only_when_it_is_terminal() {
+    fn a_status_says_a_refusal_only_when_every_read_meets_it() {
         use crate::daemon_rpc::NodeDoor;
         use crate::node_link::{Door, Pointed, Refused};
         use shekyl_engine_core::Network;
@@ -97,10 +114,16 @@ mod tests {
             door: Door::Service(Network::Stagenet, None),
             generation: 3,
         });
-        let refused = |terminal| Refused {
+        let refused = |remedy| Refused {
             words: "refused".to_owned(),
             missing: None,
-            terminal,
+            remedy,
+        };
+        let standing = |remedy| {
+            Some(StandingRefusal {
+                words: "refused".to_owned(),
+                remedy,
+            })
         };
 
         let answered = wallet_status(&service, Ok(true), true, Some("w".to_owned()));
@@ -109,13 +132,24 @@ mod tests {
         assert_eq!(answered.network, "stagenet", "the door's network");
         assert_eq!(answered.remote_endpoint, None);
 
-        let terminal = wallet_status(&service, Err(refused(true)), true, None);
-        assert!(!terminal.connected);
-        assert_eq!(terminal.refusal.as_deref(), Some("refused"));
+        for remedy in [Remedy::ConnectAgain, Remedy::Restart] {
+            let said = wallet_status(&service, Err(refused(Some(remedy))), true, None);
+            assert!(!said.connected);
+            assert_eq!(said.refusal, standing(remedy));
+        }
+        // The page reads the remedy by these names (`types/daemon.ts`).
+        assert_eq!(
+            serde_json::to_value(standing(Remedy::Restart)).unwrap(),
+            serde_json::json!({ "words": "refused", "remedy": "restart" })
+        );
+        assert_eq!(
+            serde_json::to_value(Remedy::ConnectAgain).unwrap(),
+            serde_json::json!("connect_again")
+        );
 
         let away = wallet_status(
             &NodeDoor::Own(crate::state::NetworkType::Testnet),
-            Err(refused(false)),
+            Err(refused(None)),
             false,
             None,
         );

@@ -18,7 +18,7 @@ export default function DaemonOfflineBanner() {
     return (
       <div className="flex items-start justify-center gap-2 bg-red-500/20 px-4 py-1.5 text-xs font-semibold text-red-200">
         <WifiOff className="mt-0.5 h-3.5 w-3.5 shrink-0" />
-        <NodeRefusal words={refusal} />
+        <NodeRefusal refusal={refusal} />
       </div>
     );
   }
