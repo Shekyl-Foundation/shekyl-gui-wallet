@@ -106,8 +106,9 @@ pub(crate) async fn point_at(
     remote: Option<RemoteInput>,
 ) -> Result<DaemonConnection, String> {
     let typed = remote.map(|input| input.trimmed());
-    // The session guard, from the check to the last write: no wallet opens
-    // between them on the network or the node being replaced.
+    // The session guard, from the check to the reply: no wallet opens
+    // between them on the network or the node being replaced, and the reply
+    // is the pointing this change left, never a later change's.
     let session = state.engine.lock().await;
     if session.is_open() {
         crate::daemon_manager::may_switch(session.open_network(), net)?;
@@ -131,8 +132,9 @@ pub(crate) async fn point_at(
     // start; the page does not.
     let dm = std::sync::Arc::clone(dm);
     tauri::async_runtime::spawn(async move { dm.relaunch(net).await });
+    let applied = in_effect(state).await;
     drop(session);
-    Ok(in_effect(state).await)
+    Ok(applied)
 }
 
 /// What replacing the bundle of the node an open wallet reads says. The
@@ -166,16 +168,18 @@ pub(crate) async fn import_for(
     net: NetworkType,
     source: &std::path::Path,
 ) -> Result<DaemonConnection, String> {
-    // The session guard, from the check to the drop: no wallet opens on
-    // the old bundle's channel in between.
+    // The session guard, from the check to the reply: no wallet opens on
+    // the old bundle's channel in between, and the reply is read before any
+    // change of node can follow the import.
     let session = state.engine.lock().await;
     if session.reads_bundle_of(net.network()) {
         return Err(BUNDLE_CHANGE_WAITS_FOR_CLOSE.to_owned());
     }
     crate::remote_node::import_bundle(&state.root.settings_dir()?, net.network(), source)?;
     state.link.forget_bundle_of(net.network()).await;
+    let applied = in_effect(state).await;
     drop(session);
-    Ok(in_effect(state).await)
+    Ok(applied)
 }
 
 /// The connection in effect and its disclosures, so a wallet that starts
