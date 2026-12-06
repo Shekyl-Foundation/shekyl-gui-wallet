@@ -113,3 +113,19 @@ shekyl-rpc-channel = { path = "../../shekyl-core/rust/shekyl-rpc-channel" }
 # and core's crypto-closure gate holds this lock to the same revision.
 [patch.crates-io]
 fips204 = { git = "https://github.com/Shekyl-Foundation/fips204", rev = "54b76cf71430a406f3c96ab9c80c42b0d74ce2fd" }
+
+# shekyl-core's overflow setting (`rust/Cargo.toml`). A profile applies
+# only in the root manifest being built, so the wallet compiles core's crates
+# under this one: overflow checks on, as the fips204 entry above and core's
+# rustc 1.97.1 miscompile review assume. Core also aborts on a panic. The
+# wallet keeps unwinding until it suppresses core dumps at startup: an abort
+# skips the wipes a panic runs on its way out, and can leave a core file
+# holding a password or a seed.
+[profile.dev]
+overflow-checks = true
+[profile.release]
+overflow-checks = true
+[profile.test]
+overflow-checks = true
+[profile.bench]
+overflow-checks = true
