@@ -43,18 +43,41 @@ pub struct RemoteInput {
     pub socks: Option<String>,
 }
 
-/// A node on another computer: its route, its imported bundle, and the
-/// key this account presents to it.
+/// A node on another computer: what the person typed, and how it is
+/// reached.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RemoteNode {
     /// What the person typed, kept as typed (trimmed).
     pub input: RemoteInput,
+    /// How the node is reached. For a node kept from an earlier session,
+    /// the words for why it no longer can be: it stays the node the wallet
+    /// reads, and every read says those words, until the person names
+    /// another node ([`restore`]).
+    reach: Result<Reach, String>,
+}
+
+/// How a node on another computer is reached: its route, its imported
+/// bundle, and the key this account presents to it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct Reach {
     /// The route core dials: the endpoint, through the proxy if any.
     route: PeerRoute,
-    /// The imported bundle.
+    /// Where the bundle imported for the node's network is kept. It may be
+    /// gone since: the target says so.
     bundle_file: PathBuf,
     /// This account's key file for the network, in the account root.
     key_file: PathBuf,
+}
+
+impl Reach {
+    /// How the node `input` names is reached on `network` from `root`.
+    fn of(input: &RemoteInput, root: &AccountRoot, network: Network) -> Result<Self, String> {
+        Ok(Self {
+            route: input.route()?,
+            key_file: root.client_key_file(network)?,
+            bundle_file: bundle_path(&root.settings_dir()?, network),
+        })
+    }
 }
 
 /// The words for an endpoint that is not one.
@@ -132,52 +155,75 @@ impl RemoteNode {
         network: Network,
     ) -> Result<Self, String> {
         let input = input.trimmed();
-        let route = input.route()?;
-        let key_file = root.client_key_file(network)?;
-        let bundle_file = bundle_path(&root.settings_dir()?, network);
-        if !bundle_file.is_file() {
+        let reach = Reach::of(&input, root, network)?;
+        if !reach.bundle_file.is_file() {
             return Err(NO_BUNDLE.to_owned());
         }
         Ok(Self {
             input,
-            route,
-            bundle_file,
-            key_file,
+            reach: Ok(reach),
         })
+    }
+
+    /// The node `input` names, kept from an earlier session: the node the
+    /// wallet reads whether or not it can still be reached. What stands in
+    /// the way is said at each read ([`Self::target`]), never answered by
+    /// reading another node.
+    fn kept(input: &RemoteInput, root: &AccountRoot, network: Network) -> Self {
+        let input = input.trimmed();
+        let reach = Reach::of(&input, root, network);
+        Self { input, reach }
     }
 
     /// Core's target for this node on `network`: the channel, at the
     /// route, with the imported bundle and this account's key.
-    #[must_use]
-    pub fn target(&self, network: Network) -> DaemonTarget {
-        DaemonTarget::Channel {
+    ///
+    /// # Errors
+    ///
+    /// The person's words for why the node cannot be read: its bundle is no
+    /// longer imported, or, for a node kept from an earlier session, what
+    /// no longer reads (its address, or the account root).
+    pub fn target(&self, network: Network) -> Result<DaemonTarget, String> {
+        let reach = self.reach.as_ref().map_err(Clone::clone)?;
+        if !reach.bundle_file.is_file() {
+            return Err(NO_BUNDLE.to_owned());
+        }
+        Ok(DaemonTarget::Channel {
             network,
             node: CoreRemoteNode {
-                leg: self.route.leg(),
-                bundle_file: self.bundle_file.clone(),
+                leg: reach.route.leg(),
+                bundle_file: reach.bundle_file.clone(),
             },
-            key_file: Some(self.key_file.clone()),
-        }
+            key_file: Some(reach.key_file.clone()),
+        })
     }
 
     /// What reaching this node discloses, in core's words (RT-W7): the
-    /// network path and the operator statement. Never an assurance.
+    /// network path and the operator statement. Never an assurance. A node
+    /// that cannot be reached discloses nothing: nothing is sent to it.
     #[must_use]
     pub fn disclosures(&self) -> Vec<String> {
-        self.route.leg().disclosures("node").into_iter().collect()
+        self.reach
+            .as_ref()
+            .map(|reach| reach.route.leg().disclosures("node").into_iter().collect())
+            .unwrap_or_default()
     }
 
-    /// The key file this node is reached with.
+    /// The key file this node is reached with, when it can be reached.
     #[must_use]
-    pub fn key_file(&self) -> &Path {
-        &self.key_file
+    pub fn key_file(&self) -> Option<&Path> {
+        self.reach
+            .as_ref()
+            .ok()
+            .map(|reach| reach.key_file.as_path())
     }
 }
 
 /// The node the settings file keeps, on `network` at launch: none when it
-/// was named for another network, or no longer resolves (its bundle gone,
-/// or no settings directory). That is said in the log, and the wallet
-/// reads this computer's node.
+/// was named for another network. Otherwise it is the node the wallet
+/// reads, even when it can no longer be reached (its bundle gone): each
+/// read then says why, and the wallet never reads this computer's node in
+/// its place until the person names another node.
 #[must_use]
 pub fn restore(
     kept: &crate::gui_config::KeptRemote,
@@ -187,13 +233,11 @@ pub fn restore(
     if kept.network != network.name() {
         return None;
     }
-    match RemoteNode::named(&kept.input, root, network) {
-        Ok(node) => Some(node),
-        Err(why) => {
-            tracing::warn!(%why, "the saved node on another computer is not used");
-            None
-        }
+    let node = RemoteNode::kept(&kept.input, root, network);
+    if let Err(why) = node.target(network) {
+        tracing::warn!(%why, "the saved node on another computer cannot be read until this is fixed");
     }
+    Some(node)
 }
 
 /// Where the bundle imported for `network` is kept: the GUI's settings
@@ -398,7 +442,7 @@ mod tests {
             node: core,
             key_file,
             ..
-        } = node.target(Network::Testnet)
+        } = node.target(Network::Testnet).unwrap()
         else {
             panic!("a remote node is a channel");
         };
@@ -410,6 +454,61 @@ mod tests {
                 Network::Testnet
             ))
         );
+    }
+
+    /// **A node kept from an earlier session stays the node when it can no
+    /// longer be read, and says why** (finding on #110). Its bundle gone,
+    /// it is restored with what the person typed, and its target is the
+    /// words to import the bundle again, until the bundle is imported. A
+    /// kept address this build no longer reads is restored as well, with
+    /// the address's words. Only a node kept for another network is not
+    /// this network's. Red edit: in `restore`, take
+    /// `RemoteNode::named(..).ok()` (a node that cannot be read is
+    /// dropped, and the wallet reads this computer's node in its place).
+    #[test]
+    fn a_kept_node_that_cannot_be_read_stays_the_node_and_says_why() {
+        use crate::gui_config::KeptRemote;
+        let dir = scratch("kept");
+        let root = AccountRoot::Ready(dir.0.join("root"));
+        let settings = root.settings_dir().unwrap();
+        let source = dir.0.join("from-operator.txt");
+        std::fs::write(&source, a_bundle()).unwrap();
+        let typed = input("192.168.1.20:12029", Some("127.0.0.1:9050"));
+        let kept = KeptRemote {
+            network: Network::Testnet.name().to_owned(),
+            input: typed.clone(),
+        };
+
+        let gone = restore(&kept, &root, Network::Testnet).expect("still the node");
+        assert_eq!(gone.input, typed, "as the person typed it");
+        assert_eq!(gone.target(Network::Testnet).unwrap_err(), NO_BUNDLE);
+        assert_eq!(
+            gone.key_file(),
+            Some(
+                shekyl_rpc_transport::channel::key_file_in(&dir.0.join("root"), Network::Testnet)
+                    .as_path()
+            ),
+            "the account's key for the network"
+        );
+
+        import_bundle(&settings, Network::Testnet, &source).unwrap();
+        assert!(
+            gone.target(Network::Testnet).is_ok(),
+            "read once the bundle is imported again"
+        );
+
+        let unread = KeptRemote {
+            network: Network::Testnet.name().to_owned(),
+            input: input("node", None),
+        };
+        let unread = restore(&unread, &root, Network::Testnet).expect("still the node");
+        assert_eq!(
+            unread.target(Network::Testnet).unwrap_err(),
+            ENDPOINT_EXPECTED
+        );
+        assert!(unread.disclosures().is_empty(), "nothing is sent to it");
+
+        assert_eq!(restore(&kept, &root, Network::Mainnet), None);
     }
 
     /// A file that is not a bundle is refused and nothing is kept; so is a

@@ -55,13 +55,16 @@ export default function Mining() {
   // read already sent, and its late answer would otherwise undo a newer
   // one, such as a grant found missing.
   const lastRead = useRef(0);
+  // Settles when the latest read sent has answered or failed: the poll
+  // waits for it, so it never sends a read while one is still out.
+  const lastAnswer = useRef<Promise<void>>(Promise.resolve());
 
   // A chain, not awaits: state is set only after the read answers. The
   // actions await it so their own state follows the fresh status.
   const fetchStatus = useCallback((): Promise<void> => {
     const read = ++lastRead.current;
     const newest = () => read === lastRead.current;
-    return invoke<MiningRead>("get_mining_status")
+    const answered = invoke<MiningRead>("get_mining_status")
       .then((answer) => {
         if (!newest()) return;
         if (answer.kind === "grant-missing") {
@@ -83,6 +86,8 @@ export default function Mining() {
         setMissing(null);
         setStatusError(String(e));
       });
+    lastAnswer.current = answered;
+    return answered;
   }, []);
 
   // Leaving the page overtakes every read still out.
@@ -93,16 +98,29 @@ export default function Mining() {
     };
   }, []);
 
-  // Polled while the node answers; never while a grant is missing.
-  useEffect(() => {
-    if (missing) return;
-    const id = setInterval(() => void fetchStatus(), 5_000);
-    return () => clearInterval(id);
-  }, [fetchStatus, missing]);
-
+  // The first read, sent before the poll starts so the poll waits for it.
   useEffect(() => {
     void fetchStatus();
   }, [fetchStatus]);
+
+  // Polled while the node answers; never while a grant is missing. Each
+  // read is sent 5 s after the latest read has answered, never on a fixed
+  // beat: a node slower than the beat would have every read overtaken by
+  // the next one, and no answer would ever be shown.
+  useEffect(() => {
+    if (missing) return;
+    let live = true;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const next = () => {
+      if (!live) return;
+      timer = setTimeout(() => void fetchStatus().then(next), 5_000);
+    };
+    void lastAnswer.current.then(next);
+    return () => {
+      live = false;
+      clearTimeout(timer);
+    };
+  }, [fetchStatus, missing]);
 
   // The held connection is dropped, so the node's grants are read anew,
   // and the miner is read once: polling resumes unless the grant is still

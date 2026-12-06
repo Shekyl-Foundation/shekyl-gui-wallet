@@ -17,7 +17,14 @@
   the Mining page. A bundle file is read through core's one bundle reader,
   which refuses a file far longer than a bundle without reading it whole.
   Importing a node's bundle again drops the connection made with
-  the old one, and is refused while a wallet is open on that node. The
+  the old one, and is refused while a wallet is open on that node. A
+  node kept from an earlier session stays the node when its bundle is
+  gone: every read and a wallet's create or open say to import the bundle,
+  and the wallet never reads this computer's node in its place. Whether
+  "this computer" is the wallet's own node or a service is read from its
+  rendezvous at each read, so a read right after a change of network
+  never goes to the other network's node, and the Mining page polls a slow
+  node only after its last answer. The
   wallet asks for every grant, and the node gives what it enrolled. When a node has not given the mining grant, the Mining page
   names the grant and the exact command that adds it, and asks nothing
   more until the person connects again. The plaintext HTTP client is gone,

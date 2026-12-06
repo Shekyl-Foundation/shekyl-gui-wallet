@@ -13,7 +13,6 @@
 //! daemon still lets create/open proceed (offline). The session owns when
 //! the client is attached.
 
-use std::path::PathBuf;
 use std::sync::Arc;
 
 use shekyl_engine_core::{DaemonClient, DaemonExpectation, Network};
@@ -24,27 +23,17 @@ use shekyl_rpc_transport::{DaemonTarget, DaemonTransport};
 use shekyl_wallet_contract::error::from_daemon_rpc_error;
 
 use crate::daemon_manager::DaemonManager;
+use crate::daemon_rpc::NodeDoor;
 use crate::node_link::{NodeLink, Pointed};
 use crate::state::AppState;
 
-/// This computer's account rendezvous, as core names it.
-///
-/// `key_file` overrides the account key. `None` selects core's account
-/// default for the network when resolution falls through to a service
-/// channel. The owner socket wins when its path exists, and the key is not
-/// read. This is the one construction of [`DaemonTarget::ThisComputer`]:
-/// the engine, the manager, and the channel door all name this computer
-/// through it.
-#[must_use]
-pub(crate) fn this_computer(network: Network, key_file: Option<PathBuf>) -> DaemonTarget {
-    DaemonTarget::ThisComputer { network, key_file }
-}
-
 /// The node the wallet engine reads (core RT-W10 step 5, RT-W12).
 ///
-/// [`Self::ThisComputer`] is the account rendezvous the wallet starts: the
-/// manager latches a failed peer check there, and a test may substitute its
-/// own socket. [`Self::Owner`] is an already-resolved owner socket (a
+/// [`Self::ThisComputer`] is the wallet's own node over its owner's leg:
+/// the manager starts it and latches a failed peer check there, and a test
+/// may substitute its own socket. It is never a channel: a channel is
+/// always the held one, so "Connect again" renews every pool the wallet
+/// reads through. [`Self::Owner`] is an already-resolved owner socket (a
 /// harness, or a test node's leg). [`Self::Channel`] is the channel the GUI
 /// holds: to a node on another computer, or to the service node on this
 /// one. No door is plaintext.
@@ -53,13 +42,10 @@ pub(crate) fn this_computer(network: Network, key_file: Option<PathBuf>) -> Daem
 /// same doors hold through the mining era and the lattice transition.
 #[derive(Clone)]
 pub(crate) enum EngineNode {
-    /// This computer's account rendezvous. `key_file` is the target's, kept
-    /// so a later override is not dropped when the target is rebuilt.
+    /// The wallet's own node, over its owner's leg.
     ThisComputer {
         /// The manager that starts this node and latches a failed peer check.
         manager: Arc<DaemonManager>,
-        /// Account key file. `None` is the account default; see [`this_computer`].
-        key_file: Option<PathBuf>,
     },
     /// An already-resolved owner socket, a test node's leg. Dial this
     /// rendezvous. The manager's latch does not apply: the socket is not the
@@ -80,12 +66,8 @@ pub(crate) enum EngineNode {
 impl std::fmt::Debug for EngineNode {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            // The manager is a process handle. The key file is the part of
-            // the door a log can show.
-            Self::ThisComputer { key_file, .. } => f
-                .debug_struct("ThisComputer")
-                .field("key_file", key_file)
-                .finish_non_exhaustive(),
+            // The manager is a process handle.
+            Self::ThisComputer { .. } => f.debug_struct("ThisComputer").finish_non_exhaustive(),
             #[cfg(test)]
             Self::Owner(target) => f.debug_tuple("Owner").field(target).finish(),
             Self::Channel { pointed, .. } => f
@@ -99,33 +81,39 @@ impl std::fmt::Debug for EngineNode {
 impl EngineNode {
     /// The node the wallet is pointed at now. Read inside the session
     /// guard by whatever opens a wallet (see [`AppState::engine`]): the
-    /// channel door when there is one, else this computer's node, whose
-    /// manager is attached because that is the rendezvous it starts and
-    /// watches.
+    /// channel door when there is one, else the wallet's own node, whose
+    /// manager is attached because that is the node it starts and watches.
     pub(crate) async fn of(state: &AppState, manager: &Arc<DaemonManager>) -> Self {
-        match crate::daemon_rpc::channel_door(state, manager).await {
-            Some(pointed) => Self::Channel {
+        match crate::daemon_rpc::node_door(state, manager).await {
+            NodeDoor::Channel(pointed) => Self::Channel {
                 pointed,
                 link: Arc::clone(&state.link),
             },
-            None => Self::ThisComputer {
+            NodeDoor::Own(_) => Self::ThisComputer {
                 manager: Arc::clone(manager),
-                key_file: None,
             },
         }
     }
 
     /// The target core dials, with no latch applied.
     ///
-    /// For [`Self::ThisComputer`], `session_network` is the session's
-    /// network and `key_file` is the target's. The other doors return the
+    /// For [`Self::ThisComputer`], the owner's leg on `session_network`,
+    /// the session's network, as the manager names it: never a target core
+    /// would resolve to a channel of its own. The other doors return the
     /// target they hold: a channel keeps its own network, and the session
     /// argument does not rewrite it.
-    fn target(&self, session_network: Network) -> DaemonTarget {
+    ///
+    /// # Errors
+    ///
+    /// The person's words for a node on another computer that cannot be
+    /// read as kept ([`crate::node_link::Door::target`]).
+    fn target(&self, session_network: Network) -> Result<DaemonTarget, String> {
         match self {
-            Self::ThisComputer { key_file, .. } => this_computer(session_network, key_file.clone()),
+            Self::ThisComputer { manager } => {
+                Ok(DaemonTarget::Owner(manager.target(session_network)))
+            }
             #[cfg(test)]
-            Self::Owner(owner) => DaemonTarget::Owner(owner.clone()),
+            Self::Owner(owner) => Ok(DaemonTarget::Owner(owner.clone())),
             Self::Channel { pointed, .. } => pointed.door.target(),
         }
     }
@@ -143,7 +131,7 @@ impl EngineNode {
                 return Err(words);
             }
         }
-        Ok(self.target(session_network))
+        self.target(session_network)
     }
 }
 
@@ -173,16 +161,14 @@ pub(crate) async fn make_daemon(
     network: Network,
 ) -> Result<DaemonClient, String> {
     let rpc: DaemonTransport = match node {
-        EngineNode::ThisComputer { manager, key_file } => {
-            manager.engine_transport(network, key_file.clone()).await?
-        }
+        EngineNode::ThisComputer { manager } => manager.engine_transport(network).await?,
         EngineNode::Channel { pointed, link } => link
             .transport(pointed)
             .await
             .map_err(|unheld| unheld.said("the node"))?,
         #[cfg(test)]
         owner @ EngineNode::Owner(_) => owner
-            .target(network)
+            .target(network)?
             .connect(None)
             .map_err(|e| format!("daemon unreachable: {e}"))?,
     };

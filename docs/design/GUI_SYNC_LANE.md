@@ -204,14 +204,22 @@ carry Tor's own bytes as pinned.
     with a Retry, which waits again. The wallet never kills a node it did
     not start (Rick, 2026-11-17).
 - **One target, no fallback (core RT-15; Rick, 2026-11-18).** With no
-  address typed, the wallet and its engine read "this computer" over its
-  owner's leg, core's `DaemonTarget::ThisComputer`, named by its network
-  alone: core reads this account's and the service's rendezvous
-  directories itself, so the wallet assembles nothing. A node on another
+  address typed, the wallet reads "this computer" where core's
+  `service_channel` resolves the network's rendezvous at that read: the
+  owner's leg of the wallet's own node when its path is there, else the
+  service's channel. It is never decided from the node's state, which a
+  switch of network updates only after the node restarts, and a read of
+  one network is never answered by another network's node. The engine's
+  own-node door is the owner's leg alone (`DaemonTarget::Owner`), never a
+  target core would resolve to a channel outside the held one. A node on another
   computer is read over its channel (core RT-W12, D11): the person imports
   the bundle its operator exported, and types its address and, for an
   onion, the SOCKS proxy; the wallet presents this account's key, whose
-  fingerprint and enrollment command Settings shows. There is no plaintext
+  fingerprint and enrollment command Settings shows. A node kept from an
+  earlier session stays the node when it can no longer be read (its bundle
+  removed): every read, and a wallet's create or open, says why, and the
+  wallet never reads this computer's node in its place until the person
+  imports the bundle again or names another node. There is no plaintext
   leg: the owner's leg is the account's own socket or pipe, peer-checked
   at every dial, and the wallet's node opens no view listener and has no
   admin listener. A failed peer check is latched as a

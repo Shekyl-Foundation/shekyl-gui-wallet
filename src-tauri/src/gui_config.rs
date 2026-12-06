@@ -68,8 +68,10 @@ pub struct GuiConfig {
     pub network: Option<String>,
 
     /// The node on another computer the wallet reads, with the network it
-    /// was named for: used at launch only on that network, and only while
-    /// its bundle is still imported. `None`: this computer's node.
+    /// was named for: used at launch only on that network. It stays the node
+    /// when it can no longer be read (its bundle gone): each read says why,
+    /// and the wallet never reads this computer's node in its place.
+    /// `None`: this computer's node.
     #[serde(default)]
     pub remote_node: Option<KeptRemote>,
 }

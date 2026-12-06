@@ -101,7 +101,7 @@ impl DaemonManager {
             }
             inner.network
         };
-        let target = self.target(network);
+        let target = self.target(network.network());
         let stop = tokio::task::spawn_blocking(move || {
             target.call::<DaemonStop>(&NoParams, shekyl_rpc_transport::local::CALL_WITHIN)
         })

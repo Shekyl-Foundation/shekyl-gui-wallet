@@ -138,7 +138,10 @@ pub async fn get_mining_status(
     // Only the wallet's own node mines to the open wallet (Rick,
     // 2026-11-23): a node on another computer, or a service, is its
     // operator's.
-    let others_node = daemon_rpc::channel_door(&state, &node).await.is_some();
+    let others_node = matches!(
+        daemon_rpc::node_door(&state, &node).await,
+        daemon_rpc::NodeDoor::Channel(_)
+    );
     let mut status = mining_status(ms);
     status.set_payout(payout(
         status.address.as_deref(),
@@ -192,9 +195,9 @@ pub async fn start_mining_cmd(
     threads: Option<u64>,
 ) -> Result<bool, String> {
     let threads = threads.map_or(Threads::Auto(AutoWord::Auto), |n| Threads::Count(Count(n)));
-    match daemon_rpc::channel_door(&state, &node).await {
-        None => node.start_mining(threads).await?,
-        Some(pointed) => {
+    match daemon_rpc::node_door(&state, &node).await {
+        daemon_rpc::NodeDoor::Own(_) => node.start_mining(threads).await?,
+        daemon_rpc::NodeDoor::Channel(pointed) => {
             crate::node_link::call::<shekyl_rpc_client::wire::MineStart>(
                 &state.link,
                 &pointed,

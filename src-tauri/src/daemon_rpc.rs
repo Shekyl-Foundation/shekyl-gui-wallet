@@ -49,32 +49,48 @@ use shekyl_rpc_transport::JsonRpcError;
 
 use crate::node_link::{Door, Pointed, Refused};
 
-/// The channel door the wallet reads, when it is a channel: the node on
-/// another computer the person named, or the service node on this one,
-/// with the generation of the pointing it was read from. `None`: the
-/// wallet's own node, over its owner's leg.
-pub(crate) async fn channel_door(
+/// The node a read goes to, from one pointing of the wallet.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum NodeDoor {
+    /// A channel: to the node on another computer the person named, or to
+    /// the service node on this one, with the generation of the pointing
+    /// it was read from.
+    Channel(Pointed),
+    /// The wallet's own node, over its owner's leg, on the network the
+    /// pointing names.
+    Own(crate::state::NetworkType),
+}
+
+/// The door the wallet reads now. The network, the node and the generation
+/// come from one read of the pointing, so a door never pairs a node named
+/// for one network with another, nor with a later pointing. With no node
+/// on another computer named, "this computer" is a channel when core
+/// resolves the network's rendezvous to the service's record now, never
+/// when the node's state last said so: a switch of network starts the
+/// node after it returns.
+pub(crate) async fn node_door(
     state: &crate::state::AppState,
     node: &crate::daemon_manager::DaemonManager,
-) -> Option<Pointed> {
-    // The network, the node and the generation in one read: never a node
-    // named for one network paired with another, nor with a later pointing.
+) -> NodeDoor {
     let crate::state::Pointing {
-        network,
+        network: on,
         remote,
         generation,
     } = state.pointing().await;
-    let network = network.network();
+    let network = on.network();
     let door = match remote {
         Some(remote) => Door::Remote(remote, network),
-        None if node.is_service().await => {
+        None => {
             // Without an account root there is no key; core's own default
             // then says so at the first read.
-            Door::Service(network, state.root.client_key_file(network).ok())
+            let key_file = state.root.client_key_file(network).ok();
+            if !node.reads_over_channel(network, key_file.as_deref()) {
+                return NodeDoor::Own(on);
+            }
+            Door::Service(network, key_file)
         }
-        None => return None,
     };
-    Some(Pointed { door, generation })
+    NodeDoor::Channel(Pointed { door, generation })
 }
 
 /// Call `M` on the wallet's node: over the channel to the node the person
@@ -108,10 +124,12 @@ where
     M::Request: Send + 'static,
     M::Reply: Send + 'static,
 {
-    match channel_door(state, node).await {
-        Some(pointed) => crate::node_link::call::<M>(&state.link, &pointed, request, what).await,
-        None => node
-            .own_call::<M>(request, what)
+    match node_door(state, node).await {
+        NodeDoor::Channel(pointed) => {
+            crate::node_link::call::<M>(&state.link, &pointed, request, what).await
+        }
+        NodeDoor::Own(network) => node
+            .own_call_on::<M>(network, request, what)
             .await
             .map_err(Refused::from),
     }

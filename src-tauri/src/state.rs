@@ -83,7 +83,7 @@ pub struct AppState {
     /// under one lock. Read through [`AppState::pointing`],
     /// [`AppState::network`] and [`AppState::remote`], which return copies,
     /// and written whole through [`AppState::point`]. A node read resolves
-    /// its door from both (`daemon_rpc::channel_door`), so they are never
+    /// its door from both (`daemon_rpc::node_door`), so they are never
     /// read apart, and with no guard handed out none is held across a read.
     pointing: RwLock<Pointing>,
     /// The one channel held to the node the wallet reads, when that is a

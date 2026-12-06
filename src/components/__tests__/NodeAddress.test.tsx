@@ -44,3 +44,36 @@ describe("NodeAddress — this account's key", () => {
     expect(screen.queryByText(TESTNET.command)).not.toBeInTheDocument();
   });
 });
+
+describe("NodeAddress — a kept node whose bundle is gone", () => {
+  /**
+   * A node kept from an earlier session whose bundle was removed is still
+   * the node the wallet reads: the editor shows its address and proxy, says
+   * the bundle is to be imported, and offers this computer's node only as
+   * the person's own choice (the backend half is
+   * `a_kept_node_whose_bundle_is_gone_is_said_and_never_read_around`). Red
+   * edit: in `NodeAddress`, show the kept address only when its bundle is
+   * imported (`connection?.bundle_imported ? connection.remote?.endpoint :
+   * undefined`).
+   */
+  it("shows the kept node and asks for its bundle", () => {
+    const kept: DaemonConnection = {
+      remote: { endpoint: "192.168.1.20:12029", socks: "127.0.0.1:9050" },
+      warnings: [],
+      network: "testnet",
+      bundle_imported: false,
+    };
+    vi.mocked(invoke).mockImplementation(
+      answering((cmd: string) => (cmd === "node_access" ? TESTNET : null)),
+    );
+    render(<NodeAddress connection={kept} onApplied={() => {}} />);
+    expect(screen.getByLabelText("Node address")).toHaveValue("192.168.1.20:12029");
+    expect(screen.getByDisplayValue("127.0.0.1:9050")).toBeInTheDocument();
+    expect(
+      screen.getByText(
+        "A node on another computer is read only once its operator’s bundle is imported.",
+      ),
+    ).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Use this computer’s node" })).toBeInTheDocument();
+  });
+});

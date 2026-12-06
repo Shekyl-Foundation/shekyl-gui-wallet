@@ -338,7 +338,7 @@ async fn a_node_on_another_computer_is_read_over_its_channel_once_enrolled() {
     let d = start().await;
     let root = AccountRoot::Ready(d.dir.join("root"));
     let remote = d.named_in(&root).await;
-    let access = crate::remote_node::key_access(remote.key_file()).unwrap();
+    let access = crate::remote_node::key_access(remote.key_file().unwrap()).unwrap();
     let door = Pointed {
         door: Door::Remote(remote, Network::Regtest),
         generation: 0,
@@ -397,7 +397,7 @@ async fn a_missing_mining_grant_names_itself_and_the_command_that_adds_it() {
     let d = start().await;
     let root = AccountRoot::Ready(d.dir.join("root"));
     let remote = d.named_in(&root).await;
-    let access = crate::remote_node::key_access(remote.key_file()).unwrap();
+    let access = crate::remote_node::key_access(remote.key_file().unwrap()).unwrap();
     let door = Pointed {
         door: Door::Remote(remote, Network::Regtest),
         generation: 0,

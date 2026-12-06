@@ -289,6 +289,49 @@ describe("Mining", () => {
   });
 
   /**
+   * A node slower than the poll's beat is still read: the next read is
+   * sent only after the one before has answered, so every answer is the
+   * newest and is shown, the status and a missing grant alike. Red edit:
+   * poll on a fixed 5 s interval again (each read is then overtaken before
+   * it answers, and nothing is ever shown).
+   */
+  it("shows a slow node's answers, its status and then a missing grant", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: false });
+    try {
+      const command = `shekyl-cli rpc client set ${"ab".repeat(32)} --ceiling wallet mining-control`;
+      let reads = 0;
+      vi.mocked(invoke).mockImplementation(answering((cmd: string) => {
+        if (cmd !== "get_mining_status") return null;
+        reads += 1;
+        const answer =
+          reads === 1 ? miningStatus(true) : { kind: "grant-missing", grant: "mining-control", command };
+        return new Promise((resolve) => setTimeout(() => resolve(answer), 7_000));
+      }));
+      renderMining();
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(7_000);
+      });
+      expect(screen.getByText("SKL1test...")).toBeInTheDocument();
+      expect(reads).toBe(1);
+
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(5_000);
+      });
+      expect(reads).toBe(2);
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(7_000);
+      });
+      expect(screen.getByText(command)).toBeInTheDocument();
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(30_000);
+      });
+      expect(reads).toBe(2);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  /**
    * Connecting again to a node that then does not answer: the failure is
    * said in place of the grant's command, which the failed read no longer
    * vouches for, and the page polls again as it does after any failed

@@ -23,6 +23,10 @@ const NODE_STOPPED: &str = "The wallet's node stopped.";
 /// What the engine's way to the node says before the node has started.
 const NODE_NOT_STARTED: &str = "The wallet's node has not started.";
 
+/// The words for the wallet's node while it starts, or is still to start
+/// on the network the wallet was just pointed at.
+const NODE_STARTING: &str = "The wallet's node is starting.";
+
 const TOR_FILE: &str = if cfg!(windows) { "tor.exe" } else { "tor" };
 const NODE_FILE: &str = if cfg!(windows) {
     "shekyld.exe"
@@ -417,12 +421,12 @@ impl DaemonManager {
     /// "This computer" on `network`, as core defines it: this account's
     /// node over its owner's leg, or the machine's service, said as one. A
     /// test names its own directories instead.
-    fn target(&self, network: NetworkType) -> LocalTarget {
+    pub(crate) fn target(&self, network: shekyl_engine_core::Network) -> LocalTarget {
         #[cfg(test)]
-        if let Some(target) = self.test_target(network.network()) {
+        if let Some(target) = self.test_target(network) {
             return target;
         }
-        LocalTarget::this_computer(network.network())
+        LocalTarget::this_computer(network)
     }
 
     /// A test's own directories in place of "this computer", when it
@@ -440,68 +444,6 @@ impl DaemonManager {
                 self.env.service_rendezvous.as_deref(),
             )
         })
-    }
-
-    /// The owner's leg of the wallet's own node, for a call: only while the
-    /// node this wallet started is ready. Otherwise the state, in words.
-    pub(crate) async fn own_target(&self) -> Result<LocalTarget, String> {
-        let inner = self.inner.read().await;
-        match &inner.state {
-            NodeState::Running => Ok(self.target(inner.network)),
-            NodeState::Idle => Err(NODE_NOT_STARTED.to_owned()),
-            NodeState::Starting => Err("The wallet's node is starting.".to_owned()),
-            NodeState::Stopping => Err("The node is stopping.".to_owned()),
-            state @ (NodeState::Found
-            | NodeState::Service
-            | NodeState::Waiting(_)
-            | NodeState::Refused(_)
-            | NodeState::Failed(_)
-            | NodeState::Unavailable(_)) => Err(state.words(inner.network).unwrap_or_default()),
-        }
-    }
-
-    /// Whether "this computer"'s node runs as a service: the wallet then
-    /// reads it over the service's channel, not the owner's leg.
-    pub(crate) async fn is_service(&self) -> bool {
-        self.inner.read().await.state == NodeState::Service
-    }
-
-    /// Call `M` on the owner's leg of the wallet's own node, while it is
-    /// ready. A failed peer check there is latched: something other than
-    /// this wallet's node answers at its address, so the state becomes
-    /// `refused`, the engine's way closes, and nothing is dialled again
-    /// until the person starts the node again. The wallet's own node is not
-    /// killed: it is still the wallet's, by its owning connection.
-    pub(crate) async fn own_call<M: shekyl_rpc_client::RpcMethod>(
-        &self,
-        request: M::Request,
-        what: &str,
-    ) -> Result<M::Reply, String>
-    where
-        M::Request: Send + 'static,
-        M::Reply: Send + 'static,
-    {
-        let target = self.own_target().await?;
-        // The owner's leg is a blocking dial and exchange, under its own
-        // deadline (`shekyl_rpc_transport::local::CALL_WITHIN`).
-        let reply = tokio::task::spawn_blocking(move || {
-            target.call::<M>(&request, shekyl_rpc_transport::local::CALL_WITHIN)
-        })
-        .await
-        .map_err(|e| format!("Could not read {what} from the node: {e}"))?;
-        match reply {
-            Ok(reply) => Ok(reply),
-            Err(e) => {
-                let words = crate::daemon_rpc::said_local(&e, what);
-                if let shekyl_rpc_transport::JsonRpcError::Transport(
-                    fault @ LocalFault::PeerCheck(_),
-                ) = &e
-                {
-                    self.refuse(fault.to_string()).await;
-                }
-                Err(words)
-            }
-        }
     }
 
     async fn set_state(&self, state: NodeState) {
@@ -616,7 +558,7 @@ impl DaemonManager {
 
     /// Dial "this computer" on `network`, and close the connection.
     async fn dial(&self, network: NetworkType) -> Result<(), LocalFault> {
-        let target = self.target(network);
+        let target = self.target(network.network());
         tokio::task::spawn_blocking(move || target.dial().map(drop))
             .await
             .unwrap_or_else(|e| Err(LocalFault::Unreachable(e.to_string())))

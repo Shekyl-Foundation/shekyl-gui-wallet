@@ -33,7 +33,7 @@ use shekyl_rpc_client::{
 };
 use shekyl_rpc_grants::{Grant, GrantSet};
 use shekyl_rpc_transport::local::CALL_WITHIN;
-use shekyl_rpc_transport::{DaemonTarget, DaemonTransport};
+use shekyl_rpc_transport::{DaemonTarget, DaemonTransport, ResolvedDaemon};
 
 use crate::remote_node::RemoteNode;
 
@@ -51,19 +51,26 @@ pub(crate) enum Door {
 
 impl Door {
     /// Core's target for this door.
-    pub(crate) fn target(&self) -> DaemonTarget {
+    ///
+    /// # Errors
+    ///
+    /// The person's words for a node on another computer that cannot be
+    /// read as kept ([`RemoteNode::target`]): its bundle is gone, or it no
+    /// longer reads.
+    pub(crate) fn target(&self) -> Result<DaemonTarget, String> {
         match self {
             Self::Remote(node, network) => node.target(*network),
-            Self::Service(network, key_file) => {
-                crate::engine_daemon::this_computer(*network, key_file.clone())
-            }
+            Self::Service(network, key_file) => Ok(DaemonTarget::ThisComputer {
+                network: *network,
+                key_file: key_file.clone(),
+            }),
         }
     }
 
     /// The account key this door presents, where the account has one.
     pub(crate) fn key_file(&self) -> Option<&std::path::Path> {
         match self {
-            Self::Remote(node, _) => Some(node.key_file()),
+            Self::Remote(node, _) => node.key_file(),
             Self::Service(_, key_file) => key_file.as_deref(),
         }
     }
@@ -82,12 +89,18 @@ pub(crate) struct Pointed {
 /// Why the link gives a read no transport.
 #[derive(Debug)]
 pub(crate) enum Unheld {
-    /// The read resolved its door before the wallet was pointed elsewhere:
-    /// the node it names is no longer the wallet's.
+    /// The node the read chose is no longer the wallet's: the wallet was
+    /// pointed elsewhere after the read resolved its door, or this
+    /// account's own node took this computer's rendezvous from the service
+    /// the read chose.
     Moved,
     /// The door does not resolve: the key or the bundle cannot be read, or
     /// a service record is unusable.
     Unresolved(RpcError),
+    /// The door names a node on another computer that cannot be read as
+    /// kept, in the person's words: its bundle is gone, or it no longer
+    /// reads ([`Door::target`]).
+    Unusable(String),
 }
 
 impl Unheld {
@@ -99,6 +112,7 @@ impl Unheld {
                  uses now."
             ),
             Self::Unresolved(e) => crate::daemon_rpc::said(e, what),
+            Self::Unusable(words) => words.clone(),
         }
     }
 }
@@ -121,15 +135,20 @@ impl NodeLink {
     /// The transport for `pointed`: the one held, when it reaches the
     /// door; otherwise a new one, held in its place. A door from a newer
     /// pointing than any seen drops what is held first. Nothing dials here
-    /// (core's `connect` is synchronous): the first call admits the key.
+    /// (core resolves the door from files): the first call admits the key.
     ///
     /// # Errors
     ///
     /// - [`Unheld::Moved`]: the door is from an earlier pointing than one
-    ///   already seen. What is held is kept.
-    /// - [`Unheld::Unresolved`]: the door does not resolve. Nothing is held
-    ///   then, and the next read resolves again, which reads files and
-    ///   dials nothing.
+    ///   already seen, and what is held is kept; or a service door now
+    ///   resolves to this account's own node, which is read on its owner's
+    ///   leg, never held here.
+    /// - [`Unheld::Unusable`]: a node on another computer that cannot be
+    ///   read as kept.
+    /// - [`Unheld::Unresolved`]: the door does not resolve.
+    ///
+    /// After either of the last two nothing is held, and the next read
+    /// resolves again, which reads files and dials nothing.
     pub(crate) async fn transport(&self, pointed: &Pointed) -> Result<DaemonTransport, Unheld> {
         let mut held = self.held.lock().await;
         if pointed.generation < held.generation {
@@ -146,11 +165,13 @@ impl NodeLink {
                 return Ok(rpc.clone());
             }
         }
-        let rpc = pointed
+        let resolved = pointed
             .door
             .target()
-            .connect(Some(CALL_WITHIN))
-            .map_err(Unheld::Unresolved)?;
+            .map_err(Unheld::Unusable)?
+            .resolve()
+            .map_err(|fault| Unheld::Unresolved(fault.into()))?;
+        let rpc = held_transport(resolved)?;
         held.at = Some((pointed.door.clone(), rpc.clone()));
         Ok(rpc)
     }
@@ -234,6 +255,22 @@ impl From<String> for Refused {
             words,
             missing: None,
         }
+    }
+}
+
+/// The transport the link holds for a door core resolved: a channel, and
+/// only a channel.
+///
+/// # Errors
+///
+/// [`Unheld::Moved`] for an owner's leg. Only a service door resolves to
+/// one: this account's own node took this computer's rendezvous after the
+/// read chose the door. The read is said as a change of node, and the next
+/// read takes the owner's leg, outside the link.
+fn held_transport(resolved: ResolvedDaemon) -> Result<DaemonTransport, Unheld> {
+    match resolved {
+        ResolvedDaemon::Owner(_) => Err(Unheld::Moved),
+        channel @ ResolvedDaemon::Channel(_) => Ok(channel.open(CALL_WITHIN)),
     }
 }
 
@@ -347,6 +384,28 @@ pub(crate) fn channel_words(fault: WalletChannelFault) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// **The link never holds an owner's leg.** A service door that core
+    /// resolves to the owner's leg (this account's node took the
+    /// rendezvous after the read chose the door) is said as a change of
+    /// node, and nothing is held: the next read takes the owner's leg,
+    /// behind the manager's latch. Red edit: in `held_transport`, open the
+    /// owner's leg as a channel is opened.
+    #[test]
+    fn an_owner_s_leg_is_never_held() {
+        use shekyl_rpc_rendezvous::Instance;
+        use shekyl_rpc_transport::local::LocalTarget;
+        let owner = LocalTarget::test_override(
+            Network::Testnet,
+            &Instance::Default,
+            Some(std::path::Path::new("shekyl-gui-owner-leg")),
+            None,
+        );
+        assert!(matches!(
+            held_transport(ResolvedDaemon::Owner(owner)),
+            Err(Unheld::Moved)
+        ));
+    }
 
     /// A not-enrolled key and a revoked one say the operator's command,
     /// in core's one spelling, and no option name is spoken for any fault.
