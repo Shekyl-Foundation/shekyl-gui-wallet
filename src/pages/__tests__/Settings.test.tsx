@@ -250,8 +250,10 @@ describe("Settings — a node on another computer", () => {
 /**
  * A key that could not be read when the panel opened is read again when the
  * person connects again, so a key file that reads again is shown with its
- * command without leaving the page (Copilot on #110). Red edit: drop the
- * read of `node_access` from the panel's `reconnect`.
+ * command without leaving the page (Copilot on #110). The wallet's status is
+ * read again right after the reconnect, so the banner does not keep a
+ * refusal the reconnect answered until the next poll. Red edits: drop the
+ * read of `node_access` from the panel's `reconnect`; drop its `refresh()`.
  */
 describe("Settings — a key read again", () => {
   it("shows the key once it reads, when the person connects again", async () => {
@@ -272,6 +274,8 @@ describe("Settings — a key read again", () => {
     expect(screen.getByText(ACCESS.command)).toBeInTheDocument();
     expect(screen.queryByText("The key file could not be read.")).toBeNull();
     expect(reads).toBe(2);
+    const calls = vi.mocked(invoke).mock.calls.map(([cmd]) => cmd);
+    expect(calls[calls.indexOf("reconnect_node") + 1]).toBe("get_wallet_status");
   });
 });
 

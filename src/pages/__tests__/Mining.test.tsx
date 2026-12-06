@@ -235,6 +235,10 @@ describe("Mining", () => {
       fireEvent.click(screen.getByRole("button", { name: "Connect again" }));
       await waitFor(() => expect(vi.mocked(invoke)).toHaveBeenCalledWith("reconnect_node"));
       expect(await screen.findByText("Start Mining")).toBeInTheDocument();
+      // The wallet's status is read again right after the reconnect, so the
+      // banner does not keep a refusal the reconnect answered.
+      const calls = vi.mocked(invoke).mock.calls.map(([cmd]) => cmd);
+      expect(calls[calls.indexOf("reconnect_node") + 1]).toBe("get_wallet_status");
       expect(screen.queryByText(command)).toBeNull();
       expect(reads()).toBe(2);
       await act(async () => {
@@ -281,6 +285,44 @@ describe("Mining", () => {
       });
       expect(screen.getByText(command)).toBeInTheDocument();
       expect(screen.queryByText("The node did not answer at this address.")).toBeNull();
+      expect(reads).toBe(2);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  /**
+   * The same for an older read that answers with a status: the grant the
+   * newer read found missing stays shown. Red edit: in `fetchStatus`, drop
+   * the `newest()` check from the answer.
+   */
+  it("keeps a missing grant when an older read answers after it", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      const command = `shekyl-cli rpc client set ${"ab".repeat(32)} --ceiling wallet mining-control`;
+      let answerFirst: (status: unknown) => void = () => {};
+      const first = new Promise((answer) => {
+        answerFirst = answer;
+      });
+      let reads = 0;
+      vi.mocked(invoke).mockImplementation(answering((cmd: string) => {
+        if (cmd === "get_mining_status") {
+          reads += 1;
+          return reads === 1 ? first : { kind: "grant-missing", grant: "mining-control", command };
+        }
+        return null;
+      }));
+      renderMining();
+      fireEvent.click(screen.getByRole("button", { name: /Start Mining/ }));
+      expect(await screen.findByText(command)).toBeInTheDocument();
+      expect(reads).toBe(2);
+
+      await act(async () => {
+        answerFirst(miningStatus(true));
+        await vi.advanceTimersByTimeAsync(20_000);
+      });
+      expect(screen.getByText(command)).toBeInTheDocument();
+      expect(screen.queryByText("Stop Mining")).toBeNull();
       expect(reads).toBe(2);
     } finally {
       vi.useRealTimers();

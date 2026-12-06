@@ -234,12 +234,19 @@ pub async fn daemon_connection_disclosures(
     Ok(in_effect(&state, &dm).await)
 }
 
-/// This account's key for the wallet's network, and the command a node's
-/// operator runs to enroll it: read, or made now, without dialling.
+/// This account's key for `network`, and the command a node's operator
+/// runs to enroll it: read, or made now, without dialling. The network is
+/// the one the caller names the key under, not read from the pointing, so
+/// a read that crosses a change of network never shows one network's key
+/// under another's name.
 #[tauri::command]
-pub async fn node_access(state: State<'_, AppState>) -> Result<NodeAccess, String> {
-    let network = state.network().await.network();
-    crate::remote_node::key_access(&state.root.client_key_file(network)?)
+pub async fn node_access(
+    state: State<'_, AppState>,
+    network: String,
+) -> Result<NodeAccess, String> {
+    let net = NetworkType::from_name(&network)
+        .ok_or("Invalid network: must be mainnet, testnet, or stagenet")?;
+    crate::remote_node::key_access(&state.root.client_key_file(net.network())?)
 }
 
 /// Connect to the node again, so the next read asks it anew. How an

@@ -91,6 +91,29 @@ describe("a node that refuses this wallet", () => {
     await waitFor(() => expect(state.refresh).toHaveBeenCalledTimes(1));
   });
 
+  /**
+   * The status is read again only once the backend has connected again: a
+   * read sent before would answer for the old connection. Red edit: call
+   * `refresh()` before awaiting `reconnect_node`.
+   */
+  it("reads the status again only after the reconnect", async () => {
+    let reconnected: () => void = () => {};
+    vi.mocked(invoke).mockImplementation(
+      () =>
+        new Promise((done) => {
+          reconnected = () => done(null);
+        }),
+    );
+    const state = daemon({ status: status(NOT_ENROLLED), hasEverConnected: true });
+    vi.mocked(useDaemon).mockReturnValue(state);
+    render(<DaemonOfflineBanner />);
+    await userEvent.click(screen.getByRole("button", { name: "Connect again" }));
+    expect(vi.mocked(invoke)).toHaveBeenCalledWith("reconnect_node");
+    expect(state.refresh).not.toHaveBeenCalled();
+    reconnected();
+    await waitFor(() => expect(state.refresh).toHaveBeenCalledTimes(1));
+  });
+
   it("leaves a node that is only away to the wait and the reconnection", () => {
     vi.mocked(useDaemon).mockReturnValue(daemon({ status: status(null), hasEverConnected: true }));
     render(<DaemonOfflineBanner />);

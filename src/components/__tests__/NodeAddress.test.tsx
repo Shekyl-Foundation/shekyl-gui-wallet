@@ -25,7 +25,10 @@ describe("NodeAddress — this account's key", () => {
    * The key shown is the network's that the heading names. After a switch,
    * the previous network's fingerprint and command are gone at once, not
    * left beside the new heading until the new key is read: an operator
-   * would enroll the wrong key. Red edit: drop the panel's `key`.
+   * would enroll the wrong key. Each read names the network it is shown
+   * under, so a read that crosses a change of network on the backend still
+   * reads the heading's key. Red edits: drop the panel's `key`; drop the
+   * `network` from its `node_access` read.
    */
   it("shows no other network's key after a switch", async () => {
     let read: () => Promise<NodeAccess> = () => Promise.resolve(TESTNET);
@@ -42,6 +45,8 @@ describe("NodeAddress — this account's key", () => {
     expect(screen.getByText("This wallet’s key on stagenet")).toBeInTheDocument();
     expect(screen.queryByText(TESTNET.fingerprint)).not.toBeInTheDocument();
     expect(screen.queryByText(TESTNET.command)).not.toBeInTheDocument();
+    expect(vi.mocked(invoke)).toHaveBeenCalledWith("node_access", { network: "testnet" });
+    expect(vi.mocked(invoke)).toHaveBeenCalledWith("node_access", { network: "stagenet" });
   });
 });
 

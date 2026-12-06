@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { KeyRound } from "lucide-react";
 import OperatorCommand from "./OperatorCommand";
+import { useDaemon } from "../context/useDaemon";
 import type { NodeAccess } from "../types/node";
 
 interface Props {
@@ -25,10 +26,11 @@ export default function NodeAccessPanel({ network }: Props) {
   const [error, setError] = useState<string | null>(null);
   const [reconnecting, setReconnecting] = useState(false);
   const [reconnected, setReconnected] = useState(false);
+  const { refresh } = useDaemon();
 
   useEffect(() => {
     let current = true;
-    invoke<NodeAccess>("node_access")
+    invoke<NodeAccess>("node_access", { network })
       .then((read) => {
         if (!current) return;
         setAccess(read);
@@ -46,7 +48,9 @@ export default function NodeAccessPanel({ network }: Props) {
 
   // Connecting again reads the key again too: a key that could not be read
   // before (its file briefly unreadable) is shown once it reads, with its
-  // command, without leaving the page.
+  // command, without leaving the page. The wallet's status is read again
+  // as well, so a refusal the reconnect answered does not stay on the
+  // banner until the next poll.
   async function reconnect() {
     setReconnecting(true);
     setReconnected(false);
@@ -54,7 +58,8 @@ export default function NodeAccessPanel({ network }: Props) {
     try {
       await invoke("reconnect_node");
       setReconnected(true);
-      setAccess(await invoke<NodeAccess>("node_access"));
+      refresh();
+      setAccess(await invoke<NodeAccess>("node_access", { network }));
     } catch (e) {
       setError(String(e));
     } finally {

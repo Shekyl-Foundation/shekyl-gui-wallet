@@ -422,8 +422,10 @@ mod tests {
     /// **A refusal that recurs at every read is terminal; an absence is
     /// not.** Core's terminal channel faults, a service that publishes no
     /// channel, and a kept node that cannot be read are; an unreachable or
-    /// busy node, and a change of node, are not. Red edit: in
-    /// `refuses_every_read`, answer `false` for `RpcError::Service`.
+    /// busy node, a full pool, a closed session, a spent budget, and a
+    /// change of node, are not. Red edits: in `refuses_every_read`, answer
+    /// `false` for `RpcError::Service`; answer `true` for every channel
+    /// fault.
     #[test]
     fn a_refusal_is_terminal_only_when_every_read_meets_it() {
         let channel = |fault| RpcError::Channel(fault, String::new());
@@ -436,10 +438,21 @@ mod tests {
         assert!(refuses_every_read(&channel(
             WalletChannelFault::NotTheDaemon
         )));
-        assert!(!refuses_every_read(&channel(
-            WalletChannelFault::Unreachable
+        assert!(refuses_every_read(&channel(
+            WalletChannelFault::NotRecognised
         )));
-        assert!(!refuses_every_read(&channel(WalletChannelFault::Busy)));
+        assert!(refuses_every_read(&channel(WalletChannelFault::Local)));
+        for passing in [
+            WalletChannelFault::Unreachable,
+            WalletChannelFault::TimedOut,
+            WalletChannelFault::Busy,
+            WalletChannelFault::PoolFull,
+            WalletChannelFault::SessionCap,
+            WalletChannelFault::Closed,
+            WalletChannelFault::Budget,
+        ] {
+            assert!(!refuses_every_read(&channel(passing)), "{passing:?}");
+        }
         assert!(refuses_every_read(&RpcError::Service(None)));
 
         assert!(Unheld::Unusable("gone".to_owned()).refused("x").terminal);

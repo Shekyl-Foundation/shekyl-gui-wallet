@@ -28,7 +28,7 @@ const PAYOUT_WORDS: Record<MiningStatus["payout"], string> = {
 };
 
 export default function Mining() {
-  const { health } = useDaemon();
+  const { health, refresh } = useDaemon();
   const constants = useChainConstants();
   const lockWindow = coinbaseLockText(constants);
   const [status, setStatus] = useState<MiningStatus | null>(null);
@@ -50,10 +50,13 @@ export default function Mining() {
       : 8;
 
   // Each read takes the next number, and only the newest read's answer is
-  // applied. A read overtaken by a newer one, by "Connect again" or by
-  // leaving the page changes nothing: clearing the poll does not cancel a
-  // read already sent, and its late answer would otherwise undo a newer
-  // one, such as a grant found missing.
+  // applied. A read overtaken by a newer one changes nothing: clearing the
+  // poll does not cancel a read already sent, and its late answer would
+  // otherwise undo a newer one, such as a grant found missing. "Connect
+  // again" is offered only once the newest read has found the grant
+  // missing, so no read is out when it is pressed; leaving the page ends
+  // the poll through the poll's own flag, and an answer after that sets
+  // nothing.
   const lastRead = useRef(0);
   // The latest read sent, the poll's or an action's. It resolves, once
   // that read has answered or failed, to whether the poll goes on: the
@@ -64,14 +67,12 @@ export default function Mining() {
   // A chain, not awaits: state is set only after the read answers. The
   // actions await it so their own state follows the fresh status. The
   // poll goes on after a status and after a failure, and stops once the
-  // grant is found missing. A read overtaken by a newer one defers to it;
-  // overtaken by leaving the page, or by "Connect again" before its own
-  // read is sent, it ends the poll.
+  // grant is found missing. A read overtaken by a newer one defers to it.
   const fetchStatus = useCallback((): Promise<boolean> => {
     const read = ++lastRead.current;
     const newest = () => read === lastRead.current;
-    const overtaken = (): Promise<boolean> | boolean =>
-      lastAnswer.current === answered ? false : lastAnswer.current;
+    // Only a newer read overtakes one, and it is the latest answer by then.
+    const overtaken = (): Promise<boolean> => lastAnswer.current;
     const answered: Promise<boolean> = invoke<MiningRead>("get_mining_status")
       .then((answer) => {
         if (!newest()) return overtaken();
@@ -98,14 +99,6 @@ export default function Mining() {
       });
     lastAnswer.current = answered;
     return answered;
-  }, []);
-
-  // Leaving the page overtakes every read still out, and so ends the poll.
-  useEffect(() => {
-    const reads = lastRead;
-    return () => {
-      reads.current += 1;
-    };
   }, []);
 
   // The first read, sent before the poll starts so the poll waits for it.
@@ -144,14 +137,14 @@ export default function Mining() {
 
   // The held connection is dropped, so the node's grants are read anew,
   // and the miner is read once: polling resumes unless the grant is still
-  // missing.
+  // missing. The wallet's status is read again too, so a refusal the
+  // reconnect answered does not stay on the banner until the next poll.
   async function handleReconnect() {
-    // A read sent before connecting again answers for the old connection.
-    lastRead.current += 1;
     setReconnecting(true);
     setError(null);
     try {
       await invoke("reconnect_node");
+      refresh();
       await fetchStatus();
     } catch (e) {
       setError(String(e));
