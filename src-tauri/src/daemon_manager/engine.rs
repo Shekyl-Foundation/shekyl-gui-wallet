@@ -56,7 +56,8 @@ impl DaemonManager {
         if let Some(words) = self.refusal().await {
             return Err(words);
         }
-        Ok(ResolvedDaemon::Owner(self.target(network)).open(CALL_WITHIN))
+        Ok(ResolvedDaemon::Owner(self.target(network))
+            .open(&tokio::runtime::Handle::current(), CALL_WITHIN))
     }
 
     /// The owner's leg of the wallet's own node, on the network it runs.

@@ -186,7 +186,7 @@ impl NodeLink {
             .map_err(Unheld::Unusable)?
             .resolve()
             .map_err(|fault| Unheld::Unresolved(fault.into()))?;
-        let rpc = held_transport(resolved)?;
+        let rpc = held_transport(&tokio::runtime::Handle::current(), resolved)?;
         held.at = Some((pointed.door.clone(), rpc.clone()));
         Ok(rpc)
     }
@@ -292,7 +292,8 @@ fn refuses_every_read(e: &RpcError) -> bool {
 }
 
 /// The transport the link holds for a door core resolved: a channel, and
-/// only a channel.
+/// only a channel. Its connections live on `runtime`, the app's own, for
+/// as long as the link holds it.
 ///
 /// # Errors
 ///
@@ -300,10 +301,13 @@ fn refuses_every_read(e: &RpcError) -> bool {
 /// one: this account's own node took this computer's rendezvous after the
 /// read chose the door. The read is said as a change of node, and the next
 /// read takes the owner's leg, outside the link.
-fn held_transport(resolved: ResolvedDaemon) -> Result<DaemonTransport, Unheld> {
+fn held_transport(
+    runtime: &tokio::runtime::Handle,
+    resolved: ResolvedDaemon,
+) -> Result<DaemonTransport, Unheld> {
     match resolved {
         ResolvedDaemon::Owner(_) => Err(Unheld::Moved),
-        channel @ ResolvedDaemon::Channel(_) => Ok(channel.open(CALL_WITHIN)),
+        channel @ ResolvedDaemon::Channel(_) => Ok(channel.open(runtime, CALL_WITHIN)),
     }
 }
 
@@ -409,6 +413,9 @@ pub(crate) fn channel_words(fault: WalletChannelFault) -> String {
         WalletChannelFault::Budget => "The node did not answer in time. It may still be \
              working: check its status before sending again."
             .to_owned(),
+        WalletChannelFault::RuntimeGone => "The wallet's connection to the node has stopped \
+             working and cannot be opened again. Close Shekyl Wallet and open it again."
+            .to_owned(),
         WalletChannelFault::Local => "The wallet could not open its connection to the node: \
              its key or the node's bundle could not be read. The wallet's log says which."
             .to_owned(),
@@ -442,6 +449,9 @@ mod tests {
             WalletChannelFault::NotRecognised
         )));
         assert!(refuses_every_read(&channel(WalletChannelFault::Local)));
+        assert!(refuses_every_read(&channel(
+            WalletChannelFault::RuntimeGone
+        )));
         for passing in [
             WalletChannelFault::Unreachable,
             WalletChannelFault::TimedOut,
@@ -470,8 +480,8 @@ mod tests {
     /// node, and nothing is held: the next read takes the owner's leg,
     /// behind the manager's latch. Red edit: in `held_transport`, open the
     /// owner's leg as a channel is opened.
-    #[test]
-    fn an_owner_s_leg_is_never_held() {
+    #[tokio::test]
+    async fn an_owner_s_leg_is_never_held() {
         use shekyl_rpc_rendezvous::Instance;
         use shekyl_rpc_transport::local::LocalTarget;
         let owner = LocalTarget::test_override(
@@ -481,7 +491,10 @@ mod tests {
             None,
         );
         assert!(matches!(
-            held_transport(ResolvedDaemon::Owner(owner)),
+            held_transport(
+                &tokio::runtime::Handle::current(),
+                ResolvedDaemon::Owner(owner)
+            ),
             Err(Unheld::Moved)
         ));
     }
@@ -510,6 +523,7 @@ mod tests {
             WalletChannelFault::SessionCap,
             WalletChannelFault::Closed,
             WalletChannelFault::Budget,
+            WalletChannelFault::RuntimeGone,
             WalletChannelFault::Local,
         ] {
             let words = channel_words(fault);
