@@ -123,13 +123,15 @@ fips204 = { git = "https://github.com/Shekyl-Foundation/fips204", rev = "54b76cf
 # applies only in the root manifest being built, so the wallet compiles
 # core's crates under this one, and the release gate reads the exe against
 # allowlists reviewed at core's settings: overflow checks on, as the fips204
-# entry above assumes, and an abort on panic in dev and release, so no panic
-# unwinds through state that holds a secret. The abort writes no core: the
-# entry's first statement is core's process hardening (`lib.rs`, `run`). The
-# test and bench profiles set no panic strategy: Cargo ignores one there,
-# because the test harness unwinds. A wallet that aborts stops its node
-# cleanly: the abort closes the owning connection, and the node stops on its
-# own (`node_launch.rs`).
+# entry above and core's rustc 1.97.1 miscompile review assume, and an abort
+# on panic in dev and release, so no panic unwinds through state that holds
+# a secret. An abort skips the wipes an unwind runs, which guard against a
+# secret outliving the process; the entry's first statement is core's
+# process hardening (`lib.rs`, `run`), so the abort writes no core file and
+# the memory goes with the process. The test and bench profiles set no
+# panic strategy: Cargo ignores one there, because the test harness unwinds.
+# A wallet that aborts stops its node cleanly: the abort closes the owning
+# connection, and the node stops on its own (`node_launch.rs`).
 [profile.dev]
 panic = "abort"
 overflow-checks = true

@@ -2,6 +2,22 @@
 
 ## [Unreleased]
 
+- **Every build of the wallet has overflow checks on, as shekyl-core's
+  builds do.** A build profile applies only in the manifest being built,
+  so until now the wallet compiled core's crates with overflow checks off:
+  other code than core builds, and than core's rustc 1.97.1 miscompile
+  review and the fips204 patch assume.
+
+- **The wallet hardens its process before anything else, and a panic ends
+  it.** Its first step is shekyl-core's process hardening, as every core
+  program's is: no core file on Unix, and no other program of the same
+  account can attach to it (the dumpable flag cleared on Linux, tracing
+  disabled on FreeBSD). A panic is reported on standard error and ends the
+  wallet, on Windows without a crash dump. A wallet that cannot apply the
+  hardening says so and exits. With that in place the wallet aborts on a
+  panic, as core does, and the Windows release is checked by shekyl-core's
+  constant-time branch gate before it is uploaded.
+
 - **The wallet builds on rustc 1.97.1.** shekyl-core moved to 1.97.1
   because every rustc from 1.77 to 1.96 miscompiles a by-value `Copy`
   argument (rust-lang/rust issue 155241), and it now refuses an older
