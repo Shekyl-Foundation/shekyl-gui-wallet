@@ -44,6 +44,9 @@ export default function NodeAccessPanel({ network }: Props) {
     };
   }, [network]);
 
+  // Connecting again reads the key again too: a key that could not be read
+  // before (its file briefly unreadable) is shown once it reads, with its
+  // command, without leaving the page.
   async function reconnect() {
     setReconnecting(true);
     setReconnected(false);
@@ -51,6 +54,7 @@ export default function NodeAccessPanel({ network }: Props) {
     try {
       await invoke("reconnect_node");
       setReconnected(true);
+      setAccess(await invoke<NodeAccess>("node_access"));
     } catch (e) {
       setError(String(e));
     } finally {

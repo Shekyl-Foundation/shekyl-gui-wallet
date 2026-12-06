@@ -52,6 +52,11 @@ export interface WalletStatus {
   remote_endpoint: string | null;
   network: string;
   synced: boolean;
+  /** Why the node refuses this wallet at every read, with what its
+   * operator or the person does; `null` when it answered, or is only away
+   * and is asked again at the next read. The wallet does not ask a node
+   * that refuses it again on its own: "Connect again" does. */
+  refusal: string | null;
 }
 
 /**

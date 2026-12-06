@@ -72,11 +72,21 @@ pub(crate) async fn node_door(
     state: &crate::state::AppState,
     node: &crate::daemon_manager::DaemonManager,
 ) -> NodeDoor {
+    door_at(state.pointing().await, state, node)
+}
+
+/// [`node_door`] for a pointing already read, so a reply built from the
+/// same read describes the same door.
+pub(crate) fn door_at(
+    pointing: crate::state::Pointing,
+    state: &crate::state::AppState,
+    node: &crate::daemon_manager::DaemonManager,
+) -> NodeDoor {
     let crate::state::Pointing {
         network: on,
         remote,
         generation,
-    } = state.pointing().await;
+    } = pointing;
     let network = on.network();
     let door = match remote {
         Some(remote) => Door::Remote(remote, network),
@@ -91,6 +101,31 @@ pub(crate) async fn node_door(
         }
     };
     NodeDoor::Channel(Pointed { door, generation })
+}
+
+impl NodeDoor {
+    /// The network this door reads, by core's name.
+    pub(crate) const fn network_name(&self) -> &'static str {
+        match self {
+            Self::Channel(Pointed {
+                door: Door::Remote(_, network) | Door::Service(network, _),
+                ..
+            }) => network.name(),
+            Self::Own(on) => on.as_str(),
+        }
+    }
+
+    /// The node on another computer this door reads, as the person typed
+    /// it; `None` for this computer's node, its service or the wallet's own.
+    pub(crate) fn remote_endpoint(&self) -> Option<String> {
+        match self {
+            Self::Channel(Pointed {
+                door: Door::Remote(remote, _),
+                ..
+            }) => Some(remote.input.endpoint.clone()),
+            Self::Channel(_) | Self::Own(_) => None,
+        }
+    }
 }
 
 /// Call `M` on the wallet's node: over the channel to the node the person
@@ -124,12 +159,48 @@ where
     M::Request: Send + 'static,
     M::Reply: Send + 'static,
 {
-    match node_door(state, node).await {
+    node_read_at::<M>(state, node, &node_door(state, node).await, request, what).await
+}
+
+/// [`node_call`] through `door`. A command that reads more than once, or
+/// labels its reply with the network or the node, resolves the door once
+/// and reads every part through it, so one reply never mixes two nodes; a
+/// read through a door from before a change of node is refused
+/// ([`crate::node_link::Unheld::Moved`]).
+pub(crate) async fn node_call_at<M: RpcMethod>(
+    state: &crate::state::AppState,
+    node: &crate::daemon_manager::DaemonManager,
+    door: &NodeDoor,
+    request: M::Request,
+    what: &str,
+) -> Result<M::Reply, String>
+where
+    M::Request: Send + 'static,
+    M::Reply: Send + 'static,
+{
+    node_read_at::<M>(state, node, door, request, what)
+        .await
+        .map_err(|refused| refused.words)
+}
+
+/// [`node_read`] through `door` ([`node_call_at`]).
+pub(crate) async fn node_read_at<M: RpcMethod>(
+    state: &crate::state::AppState,
+    node: &crate::daemon_manager::DaemonManager,
+    door: &NodeDoor,
+    request: M::Request,
+    what: &str,
+) -> Result<M::Reply, Refused>
+where
+    M::Request: Send + 'static,
+    M::Reply: Send + 'static,
+{
+    match door {
         NodeDoor::Channel(pointed) => {
-            crate::node_link::call::<M>(&state.link, &pointed, request, what).await
+            crate::node_link::call::<M>(&state.link, pointed, request, what).await
         }
         NodeDoor::Own(network) => node
-            .own_call_on::<M>(network, request, what)
+            .own_call_on::<M>(*network, request, what)
             .await
             .map_err(Refused::from),
     }

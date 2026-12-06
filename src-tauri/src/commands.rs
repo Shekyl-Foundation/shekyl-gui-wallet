@@ -50,23 +50,9 @@ use crate::validate;
 use crate::wallet_name;
 use shekyl_rpc_client::wire::chain::CurveSelect;
 use shekyl_rpc_client::wire::shared::Selector;
-use shekyl_rpc_client::wire::{CurveShow, DaemonStatus};
-use shekyl_rpc_types::kinds::NoParams;
+use shekyl_rpc_client::wire::CurveShow;
 
 // ─── Data types ──────────────────────────────────────────────────────────────
-
-#[derive(Debug, Serialize)]
-pub struct WalletStatus {
-    pub connected: bool,
-    pub wallet_open: bool,
-    pub wallet_name: Option<String>,
-    /// The node on another computer the wallet reads, as typed; `None`
-    /// for this computer's node.
-    pub remote_endpoint: Option<String>,
-    pub network: String,
-    /// The node's own flag that it has caught up (`daemon_status`).
-    pub synced: bool,
-}
 
 #[derive(Debug, Serialize)]
 pub struct WalletFileInfo {
@@ -104,37 +90,6 @@ pub struct SecurityStatus {
 }
 
 // ─── Daemon-connected commands ───────────────────────────────────────────────
-
-#[tauri::command]
-pub async fn get_wallet_status(
-    state: State<'_, AppState>,
-    node: State<'_, std::sync::Arc<crate::daemon_manager::DaemonManager>>,
-) -> Result<WalletStatus, String> {
-    let remote = state.remote().await.map(|node| node.input.endpoint);
-    let network = state.network().await;
-    let wallet_open = *state.wallet_open.read().await;
-    let wallet_name = state.wallet_name.read().await.clone();
-
-    match daemon_rpc::node_call::<DaemonStatus>(&state, &node, NoParams, "the node's status").await
-    {
-        Ok(status) => Ok(WalletStatus {
-            connected: true,
-            wallet_open,
-            wallet_name,
-            remote_endpoint: remote.clone(),
-            network: network.as_str().into(),
-            synced: status.synchronized,
-        }),
-        Err(_) => Ok(WalletStatus {
-            connected: false,
-            wallet_open,
-            wallet_name,
-            remote_endpoint: remote,
-            network: network.as_str().into(),
-            synced: false,
-        }),
-    }
-}
 
 #[tauri::command]
 pub async fn get_pqc_status() -> Result<PqcStatus, String> {

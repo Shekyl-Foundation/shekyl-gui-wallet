@@ -104,6 +104,21 @@ pub(crate) enum Unheld {
 }
 
 impl Unheld {
+    /// The read of `what` refused: a door that does not resolve, or a kept
+    /// node that cannot be read, is refused at every read until someone
+    /// acts; a change of node is not.
+    pub(crate) fn refused(&self, what: &str) -> Refused {
+        Refused {
+            words: self.said(what),
+            missing: None,
+            terminal: match self {
+                Self::Moved => false,
+                Self::Unresolved(e) => refuses_every_read(e),
+                Self::Unusable(_) => true,
+            },
+        }
+    }
+
     /// In the person's words, for a read of `what`.
     pub(crate) fn said(&self, what: &str) -> String {
         match self {
@@ -247,6 +262,12 @@ pub struct MissingGrant {
 pub(crate) struct Refused {
     pub words: String,
     pub missing: Option<MissingGrant>,
+    /// Every read through this door is refused the same way until someone
+    /// acts: the node's operator enrolls the key or changes the service,
+    /// or the person imports the node's bundle, then connects again. The
+    /// wallet does not ask again on its own. A node that is away, busy or
+    /// still starting is not terminal.
+    pub terminal: bool,
 }
 
 impl From<String> for Refused {
@@ -254,7 +275,19 @@ impl From<String> for Refused {
         Self {
             words,
             missing: None,
+            terminal: false,
         }
+    }
+}
+
+/// Whether `e` refuses every read until someone acts ([`Refused::terminal`]):
+/// the channel's terminal faults as core names them, and a service on this
+/// computer that publishes no channel.
+fn refuses_every_read(e: &RpcError) -> bool {
+    match e {
+        RpcError::Channel(fault, _) => fault.terminal(),
+        RpcError::Service(_) => true,
+        _ => false,
     }
 }
 
@@ -292,12 +325,13 @@ where
     let rpc = link
         .transport(pointed)
         .await
-        .map_err(|unheld| unheld.said(what))?;
+        .map_err(|unheld| unheld.refused(what))?;
     match rpc.call::<M>(request).await {
         Ok(reply) => Ok(reply),
         Err(e) => Err(Refused {
             words: crate::daemon_rpc::said(&e, what),
             missing: missing_grant(&e, &rpc, &pointed.door),
+            terminal: refuses_every_read(&e),
         }),
     }
 }
@@ -384,6 +418,38 @@ pub(crate) fn channel_words(fault: WalletChannelFault) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// **A refusal that recurs at every read is terminal; an absence is
+    /// not.** Core's terminal channel faults, a service that publishes no
+    /// channel, and a kept node that cannot be read are; an unreachable or
+    /// busy node, and a change of node, are not. Red edit: in
+    /// `refuses_every_read`, answer `false` for `RpcError::Service`.
+    #[test]
+    fn a_refusal_is_terminal_only_when_every_read_meets_it() {
+        let channel = |fault| RpcError::Channel(fault, String::new());
+        assert!(refuses_every_read(&channel(
+            WalletChannelFault::NotEnrolled([7; 32])
+        )));
+        assert!(refuses_every_read(&channel(WalletChannelFault::Revoked(
+            [7; 32]
+        ))));
+        assert!(refuses_every_read(&channel(
+            WalletChannelFault::NotTheDaemon
+        )));
+        assert!(!refuses_every_read(&channel(
+            WalletChannelFault::Unreachable
+        )));
+        assert!(!refuses_every_read(&channel(WalletChannelFault::Busy)));
+        assert!(refuses_every_read(&RpcError::Service(None)));
+
+        assert!(Unheld::Unusable("gone".to_owned()).refused("x").terminal);
+        assert!(
+            Unheld::Unresolved(RpcError::Service(None))
+                .refused("x")
+                .terminal
+        );
+        assert!(!Unheld::Moved.refused("x").terminal);
+    }
 
     /// **The link never holds an owner's leg.** A service door that core
     /// resolves to the owner's leg (this account's node took the

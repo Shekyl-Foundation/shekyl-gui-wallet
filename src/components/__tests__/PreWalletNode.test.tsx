@@ -47,12 +47,13 @@ describe("PreWalletNode", () => {
       warnings: [],
       network: "mainnet",
       bundle_imported: false,
+      reads: "own",
     };
     vi.mocked(invoke).mockImplementation(answering((cmd: string, args?: unknown) => {
       if (cmd === "daemon_status") return status({ state: "running", message: null });
       if (cmd === "daemon_connection_disclosures") return current;
       if (cmd === "set_daemon_connection") {
-        current = { remote: null, warnings: [], network: (args as { network: string }).network, bundle_imported: false };
+        current = { remote: null, warnings: [], network: (args as { network: string }).network, bundle_imported: false, reads: "own" };
         return current;
       }
       return null;
@@ -135,6 +136,7 @@ describe("PreWalletNode", () => {
       warnings: [],
       network: "testnet",
       bundle_imported: true,
+      reads: "service",
     };
     let refuse = false;
     vi.mocked(invoke).mockImplementation(answering((cmd: string, args?: unknown) => {
@@ -145,7 +147,7 @@ describe("PreWalletNode", () => {
       if (cmd === "set_daemon_connection") {
         if (refuse) return rejected("That address is not a node address.");
         const { remote, network } = args as { remote?: RemoteInput; network: string };
-        current = { remote: remote ?? null, warnings: [], network, bundle_imported: true };
+        current = { remote: remote ?? null, warnings: [], network, bundle_imported: true, reads: remote ? "remote" : "service" };
         return current;
       }
       return null;

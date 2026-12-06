@@ -38,7 +38,14 @@ export interface DaemonConnection {
   network: string;
   /** Whether the node's bundle is imported for this network. */
   bundle_imported: boolean;
+  /** Which node the wallet reads, resolved as its reads resolve it: the one
+   * it starts, a node on another computer, or this computer's node run as
+   * a service. Only the wallet's own node has fixes in force here. */
+  reads: NodeReads;
 }
+
+/** Which node the wallet reads (`DaemonConnection.reads`). */
+export type NodeReads = "own" | "remote" | "service";
 
 /**
  * This account's key, as a node's operator enrolls it (`node_access`):

@@ -82,6 +82,7 @@ mod tx_journal;
 mod validate;
 mod wallet_care;
 mod wallet_name;
+mod wallet_status;
 #[cfg(test)]
 mod wire_vectors;
 
@@ -131,7 +132,7 @@ pub fn run() {
         })
         .invoke_handler(tauri::generate_handler![
             // Daemon / chain
-            commands::get_wallet_status,
+            wallet_status::get_wallet_status,
             daemon_connection::get_chain_health,
             daemon_connection::set_daemon_connection,
             daemon_connection::import_node_bundle,

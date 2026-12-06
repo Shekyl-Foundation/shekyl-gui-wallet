@@ -1,5 +1,5 @@
 import { useContext, type ReactNode } from "react";
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { invoke } from "@tauri-apps/api/core";
@@ -9,7 +9,7 @@ import { TorProvider } from "../../context/TorContext";
 import { WalletContext } from "../../context/walletState";
 import Settings from "../Settings";
 import { answering, rejected } from "../../test/tauri";
-import type { DaemonConnection, NodeAccess, RemoteInput } from "../../types/node";
+import type { DaemonConnection, NodeAccess, NodeReads, RemoteInput } from "../../types/node";
 
 /** The operator statement, as the backend returns it (core's words). */
 const OPERATOR_WARNING =
@@ -24,7 +24,14 @@ const ACCESS: NodeAccess = {
 
 /** A connection of the backend's shape. */
 function connection(over: Partial<DaemonConnection> = {}): DaemonConnection {
-  return { remote: null, warnings: [], network: "mainnet", bundle_imported: true, ...over };
+  return {
+    remote: null,
+    warnings: [],
+    network: "mainnet",
+    bundle_imported: true,
+    reads: "own",
+    ...over,
+  };
 }
 
 /**
@@ -240,6 +247,34 @@ describe("Settings — a node on another computer", () => {
   });
 });
 
+/**
+ * A key that could not be read when the panel opened is read again when the
+ * person connects again, so a key file that reads again is shown with its
+ * command without leaving the page (Copilot on #110). Red edit: drop the
+ * read of `node_access` from the panel's `reconnect`.
+ */
+describe("Settings — a key read again", () => {
+  it("shows the key once it reads, when the person connects again", async () => {
+    let reads = 0;
+    vi.mocked(invoke).mockImplementation(answering((cmd: string) => {
+      if (cmd === "daemon_connection_disclosures") return connection();
+      if (cmd === "node_access") {
+        reads += 1;
+        return reads === 1 ? rejected("The key file could not be read.") : ACCESS;
+      }
+      return null;
+    }));
+    renderSettings();
+    expect(await screen.findByText("The key file could not be read.")).toBeInTheDocument();
+    expect(screen.queryByText(ACCESS.fingerprint)).toBeNull();
+    await userEvent.click(screen.getByRole("button", { name: "Connect again" }));
+    expect(await screen.findByText(ACCESS.fingerprint)).toBeInTheDocument();
+    expect(screen.getByText(ACCESS.command)).toBeInTheDocument();
+    expect(screen.queryByText("The key file could not be read.")).toBeNull();
+    expect(reads).toBe(2);
+  });
+});
+
 describe("Settings — network", () => {
   it("switches by network alone, keeping this computer's node", async () => {
     mockDaemon([]);
@@ -388,12 +423,16 @@ describe("Settings — the wallet's node", () => {
 
   function mockNode(
     state: string,
-    { remote = null, torFix = null }: { remote?: RemoteInput | null; torFix?: unknown } = {},
+    {
+      remote = null,
+      torFix = null,
+      reads = remote ? "remote" : "own",
+    }: { remote?: RemoteInput | null; torFix?: unknown; reads?: NodeReads } = {},
   ) {
     inbound = false;
     vi.mocked(invoke).mockImplementation(answering((cmd: string, args?: unknown) => {
       if (cmd === "daemon_connection_disclosures") {
-        return connection({ remote, network: "testnet" });
+        return connection({ remote, network: "testnet", reads });
       }
       if (cmd === "get_daemon_settings") {
         return { data_dir: null, tor_fix: torFix, clearnet_inbound: inbound };
@@ -472,9 +511,11 @@ describe("Settings — the wallet's node", () => {
 
   /**
    * The fix in force is the wallet's own node's, and its way back restarts
-   * that node: it is shown while the wallet reads this computer's node and
-   * not beside the read of a node address a person typed (finding on #73).
-   * Red edit: pass the kept fix whatever the connection.
+   * that node: it is shown while the wallet reads that node, and not beside
+   * the read of a node address a person typed (finding on #73) or of this
+   * computer's node run as a service, which also names no node address
+   * (Copilot on #110). Red edits: pass the kept fix whatever the
+   * connection; gate it on a named node alone (`connection?.remote`).
    */
   it("shows the wallet's own node's Tor fix only while it reads that node", async () => {
     const operator = { fix: "operator", tor_socks: "127.0.0.1:9050" };
@@ -494,6 +535,18 @@ describe("Settings — the wallet's node", () => {
         "192.0.2.7:11029",
       ),
     );
+    expect(screen.queryByTestId("tor-fix-in-force")).toBeNull();
+    expect(screen.queryByText("Use the bundled Tor again")).toBeNull();
+    cleanup();
+
+    mockNode("service", { torFix: operator, reads: "service" });
+    renderSettings();
+    expect(await screen.findByTestId("tor-read")).toHaveTextContent(TOR_TEXT);
+    expect(
+      await screen.findByText(
+        "This computer’s node runs as a service; the wallet starts none beside it (testnet)",
+      ),
+    ).toBeInTheDocument();
     expect(screen.queryByTestId("tor-fix-in-force")).toBeNull();
     expect(screen.queryByText("Use the bundled Tor again")).toBeNull();
   });

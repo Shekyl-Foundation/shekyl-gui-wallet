@@ -463,14 +463,14 @@ async fn a_replaced_bundle_is_never_read_through_the_old_channel() {
     let source = dir.0.join("replacement.txt");
     std::fs::write(&source, crate::remote_node::bundle_for_test()).unwrap();
 
-    let refused = import_for(&state, NetworkType::Testnet, &source)
+    let refused = import_for(&state, &node, NetworkType::Testnet, &source)
         .await
         .expect_err("the bundle of the open wallet's node");
     assert_eq!(refused, BUNDLE_CHANGE_WAITS_FOR_CLOSE);
     assert_eq!(std::fs::read(&kept).unwrap(), before, "the bundle it reads");
     assert_eq!(state.link.held_door().await, held);
 
-    let other = import_for(&state, NetworkType::Stagenet, &source)
+    let other = import_for(&state, &node, NetworkType::Stagenet, &source)
         .await
         .expect("another network's bundle");
     assert!(crate::remote_node::bundle_path(
@@ -491,7 +491,7 @@ async fn a_replaced_bundle_is_never_read_through_the_old_channel() {
 
     close_wallet_in(&state, &node).await.expect("it closes");
     assert_eq!(state.link.held_door().await, held, "closing keeps it");
-    let applied = import_for(&state, NetworkType::Testnet, &source)
+    let applied = import_for(&state, &node, NetworkType::Testnet, &source)
         .await
         .expect("no wallet open");
     assert!(applied.bundle_imported);
@@ -689,7 +689,7 @@ async fn a_kept_node_whose_bundle_is_gone_is_said_and_never_read_around() {
         assert_eq!(refused.as_deref(), Some(NO_BUNDLE), "no wallet is made");
     }
 
-    let applied = import_for(&state, NetworkType::Testnet, &operator_copy)
+    let applied = import_for(&state, &node, NetworkType::Testnet, &operator_copy)
         .await
         .expect("no wallet open");
     assert!(applied.bundle_imported);

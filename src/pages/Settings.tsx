@@ -242,9 +242,10 @@ export default function Settings() {
 
         {/* The fix in force is the wallet's own node's, and its way back
             restarts that node: shown only while the wallet reads that
-            node, never beside the read of a node on another computer. */}
+            node, never beside the read of a node on another computer or
+            of this computer's node run as a service. */}
         <TorSettings
-          inForce={connection?.remote ? null : (daemonSettings?.tor_fix ?? null)}
+          inForce={connection?.reads === "own" ? (daemonSettings?.tor_fix ?? null) : null}
           onChanged={() => void loadDaemonInfo()}
         />
 

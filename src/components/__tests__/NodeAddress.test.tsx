@@ -8,7 +8,7 @@ import { answering } from "../../test/tauri";
 vi.mock("@tauri-apps/plugin-dialog", () => ({ open: vi.fn() }));
 
 function on(network: string): DaemonConnection {
-  return { remote: null, warnings: [], network, bundle_imported: false };
+  return { remote: null, warnings: [], network, bundle_imported: false, reads: "own" };
 }
 
 const TESTNET: NodeAccess = {
@@ -62,6 +62,7 @@ describe("NodeAddress — a kept node whose bundle is gone", () => {
       warnings: [],
       network: "testnet",
       bundle_imported: false,
+      reads: "remote",
     };
     vi.mocked(invoke).mockImplementation(
       answering((cmd: string) => (cmd === "node_access" ? TESTNET : null)),

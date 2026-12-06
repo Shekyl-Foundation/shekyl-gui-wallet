@@ -119,7 +119,12 @@ pub async fn get_mining_status(
     state: State<'_, AppState>,
     node: State<'_, std::sync::Arc<crate::daemon_manager::DaemonManager>>,
 ) -> Result<MiningRead, String> {
-    let ms = match daemon_rpc::node_read::<MineStatus>(&state, &node, NoParams, MINING).await {
+    // The door the read went through decides whose node it is, never a
+    // second read of the pointing after it.
+    let door = daemon_rpc::node_door(&state, &node).await;
+    let ms = match daemon_rpc::node_read_at::<MineStatus>(&state, &node, &door, NoParams, MINING)
+        .await
+    {
         Ok(ms) => ms,
         Err(crate::node_link::Refused {
             missing: Some(missing),
@@ -138,10 +143,7 @@ pub async fn get_mining_status(
     // Only the wallet's own node mines to the open wallet (Rick,
     // 2026-11-23): a node on another computer, or a service, is its
     // operator's.
-    let others_node = matches!(
-        daemon_rpc::node_door(&state, &node).await,
-        daemon_rpc::NodeDoor::Channel(_)
-    );
+    let others_node = matches!(door, daemon_rpc::NodeDoor::Channel(_));
     let mut status = mining_status(ms);
     status.set_payout(payout(
         status.address.as_deref(),

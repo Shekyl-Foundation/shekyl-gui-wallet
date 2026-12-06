@@ -754,10 +754,14 @@ async fn with_no_settings_dir_no_node_starts_and_no_setting_is_kept() {
 /// rendezvous the read is the own node's; with testnet's service record
 /// there, it is the service's channel, and the engine reads through the
 /// held link; with the state saying "service" and no record, it is the own
-/// node's again. Red edit: in `node_door`, decide by the state
-/// (`node.status().await.state != "service"` for the rendezvous's answer).
+/// node's again. The page's connection says the same at each step: the
+/// wallet reads its own node, then the service, then its own node again.
+/// Red edits: in `node_door`, decide by the state
+/// (`node.status().await.state != "service"` for the rendezvous's answer);
+/// in `in_effect`, decide `reads` by a named node alone (Copilot on #110).
 #[tokio::test(flavor = "multi_thread")]
 async fn this_computer_is_read_where_its_rendezvous_is_now_never_from_the_state() {
+    use crate::daemon_connection::{in_effect, NodeReads};
     use crate::daemon_rpc::{node_door, NodeDoor};
     use crate::engine_daemon::EngineNode;
     use crate::node_link::Door;
@@ -781,6 +785,7 @@ async fn this_computer_is_read_where_its_rendezvous_is_now_never_from_the_state(
         node_door(&state, &dm).await,
         NodeDoor::Own(NetworkType::Testnet)
     );
+    assert_eq!(in_effect(&state, &dm).await.reads, NodeReads::Own);
 
     let record = service_record_path(
         &services,
@@ -800,6 +805,11 @@ async fn this_computer_is_read_where_its_rendezvous_is_now_never_from_the_state(
         panic!("testnet's service is read over its channel, whatever the state says");
     };
     assert_eq!(pointed.door, Door::Service(Network::Testnet, None));
+    assert_eq!(
+        in_effect(&state, &dm).await.reads,
+        NodeReads::Service,
+        "the page is told the wallet reads the service, which names no node address"
+    );
     assert!(
         matches!(
             EngineNode::of(&state, &dm).await,
@@ -815,6 +825,7 @@ async fn this_computer_is_read_where_its_rendezvous_is_now_never_from_the_state(
         NodeDoor::Own(NetworkType::Testnet),
         "no service at the rendezvous, whatever the state says"
     );
+    assert_eq!(in_effect(&state, &dm).await.reads, NodeReads::Own);
 }
 
 /// **A read of one network is never answered by another network's
