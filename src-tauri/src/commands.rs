@@ -187,7 +187,7 @@ pub async fn check_wallet_files(state: State<'_, AppState>) -> Result<Vec<Wallet
         });
     }
 
-    wallets.sort_by(|a, b| b.modified.cmp(&a.modified));
+    wallets.sort_by_key(|w| std::cmp::Reverse(w.modified));
     Ok(wallets)
 }
 

@@ -2,6 +2,12 @@
 
 ## [Unreleased]
 
+- **The wallet builds on rustc 1.97.1.** shekyl-core moved to 1.97.1
+  because every rustc from 1.77 to 1.96 miscompiles a by-value `Copy`
+  argument (rust-lang/rust issue 155241), and it now refuses an older
+  compiler. `rust-toolchain.toml` and the release job pin 1.97.1. One new
+  clippy lint is fixed: the wallet list sorts by key.
+
 - **A node on another computer is read over its channel (core RT-W12).**
   Settings, and the node editor shown before a wallet is open, name such a
   node by the bundle its operator exported, its address, and the SOCKS
