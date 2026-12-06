@@ -1,0 +1,74 @@
+import { act, render, screen } from "@testing-library/react";
+import { describe, it, expect, vi, beforeEach } from "vitest";
+import { invoke } from "@tauri-apps/api/core";
+import { DaemonProvider } from "../DaemonContext";
+import { useDaemon } from "../useDaemon";
+import type { WalletStatus } from "../../types/daemon";
+import { settle } from "../../test/tauri";
+
+function status(refusal: string | null): WalletStatus {
+  return {
+    connected: false,
+    wallet_open: true,
+    wallet_name: "w",
+    remote_endpoint: "192.0.2.7:11029",
+    network: "testnet",
+    synced: false,
+    refusal,
+  };
+}
+
+/** Shows the provider's refusal, and a button that asks for a fresh read. */
+function Probe() {
+  const { status: read, refresh } = useDaemon();
+  return (
+    <>
+      <p data-testid="refusal">{read ? (read.refusal ?? "none") : "no read"}</p>
+      <button onClick={() => refresh()}>refresh</button>
+    </>
+  );
+}
+
+beforeEach(() => {
+  vi.mocked(invoke).mockReset();
+});
+
+describe("DaemonProvider", () => {
+  /**
+   * A refusal read before "Connect again" never paints over the read that
+   * follows it (Bugbot on #110): the poll's first read, still in flight
+   * when the person connects again, answers with the node's refusal after
+   * the refresh has answered that the refusal is gone, and is dropped. Red
+   * edit: drop the numbering in `fetchData` (the stale refusal is shown
+   * last).
+   */
+  it("never paints a refusal read before a refresh over the refresh", async () => {
+    let call = 0;
+    vi.mocked(invoke).mockImplementation(async (cmd: string) => {
+      if (cmd !== "get_wallet_status") return null;
+      call += 1;
+      if (call === 1) {
+        await new Promise((done) => setTimeout(done, 300));
+        return status("This node has not enrolled this wallet yet.");
+      }
+      return status(null);
+    });
+    render(
+      <DaemonProvider>
+        <Probe />
+      </DaemonProvider>,
+    );
+    // The poll's first read is in flight; a refresh overtakes it.
+    await act(async () => {
+      await new Promise((done) => setTimeout(done, 20));
+    });
+    await settle(() => {
+      screen.getByRole("button", { name: "refresh" }).click();
+    });
+    expect(await screen.findByText("none")).toBeInTheDocument();
+    await act(async () => {
+      await new Promise((done) => setTimeout(done, 400));
+    });
+    expect(screen.getByTestId("refusal")).toHaveTextContent("none");
+  });
+});
