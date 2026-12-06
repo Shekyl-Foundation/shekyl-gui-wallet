@@ -105,7 +105,7 @@ The first statement of the wallet's entry (`run` in `src-tauri/src/lib.rs`) is s
 - **Every Unix:** the core-file limit is zero on both bounds, so a crash writes no core and the process cannot raise the limit again.
 - **Linux:** `PR_SET_DUMPABLE` is cleared, so a process of the same account that is not root cannot `ptrace` the wallet or read its memory through `/proc`.
 - **FreeBSD:** `PROC_TRACE_CTL` is disabled, which refuses `ptrace` and `procfs` memory reads from any process, root included.
-- **Windows:** a fault ends the process through a top-level exception filter, before Windows Error Reporting's fault path, so no crash dump is written.
+- **Windows:** a fault ends the process through a top-level exception filter, before Windows Error Reporting's fault path, so a fault writes no crash dump. A fail-fast passes no filter: an allocation failure's abort, a corrupted OS heap, and a native library's stack-buffer check (`/GS`, in the webview's loader or any other DLL the wallet loads) end that way. A machine-wide `LocalDumps` policy can capture a dump of those. The error-mode flag `start` also sets kept such ends out of Windows Error Reporting when core tested them, but Windows does not promise it (core `DAEMON_CONFIG_CUTOVER.md` DC-F38, DC-F44).
 - **The panic hook:** the release profile aborts on panic (`Cargo.toml`), and the hook writes `shekyl-wallet: panic in thread …` to standard error first. On Windows it ends the process the way a fault does, with `0xC0000409` and no dump. A Windows release build has no console, so there that line goes nowhere; the abort, and the absence of a dump, still hold.
 
 A process that cannot apply a step says which one on standard error and exits 1 without starting. Windows has no failing step.
