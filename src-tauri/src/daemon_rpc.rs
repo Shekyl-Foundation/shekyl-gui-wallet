@@ -47,31 +47,34 @@ use shekyl_rpc_client::{ErrorClass, RpcError, RpcMethod};
 use shekyl_rpc_transport::local::LocalFault;
 use shekyl_rpc_transport::JsonRpcError;
 
-use crate::node_link::{Door, Refused};
+use crate::node_link::{Door, Pointed, Refused};
 
 /// The channel door the wallet reads, when it is a channel: the node on
-/// another computer the person named, or the service node on this one.
-/// `None`: the wallet's own node, over its owner's leg.
+/// another computer the person named, or the service node on this one,
+/// with the generation of the pointing it was read from. `None`: the
+/// wallet's own node, over its owner's leg.
 pub(crate) async fn channel_door(
     state: &crate::state::AppState,
     node: &crate::daemon_manager::DaemonManager,
-) -> Option<Door> {
-    // The network and the node in one read: never a node named for one
-    // network paired with another.
-    let crate::state::Pointing { network, remote } = state.pointing().await;
-    let network = network.network();
-    if let Some(remote) = remote {
-        return Some(Door::Remote(remote, network));
-    }
-    if !node.is_service().await {
-        return None;
-    }
-    // Without an account root there is no key; core's own default then
-    // says so at the first read.
-    Some(Door::Service(
+) -> Option<Pointed> {
+    // The network, the node and the generation in one read: never a node
+    // named for one network paired with another, nor with a later pointing.
+    let crate::state::Pointing {
         network,
-        state.root.client_key_file(network).ok(),
-    ))
+        remote,
+        generation,
+    } = state.pointing().await;
+    let network = network.network();
+    let door = match remote {
+        Some(remote) => Door::Remote(remote, network),
+        None if node.is_service().await => {
+            // Without an account root there is no key; core's own default
+            // then says so at the first read.
+            Door::Service(network, state.root.client_key_file(network).ok())
+        }
+        None => return None,
+    };
+    Some(Pointed { door, generation })
 }
 
 /// Call `M` on the wallet's node: over the channel to the node the person
@@ -106,7 +109,7 @@ where
     M::Reply: Send + 'static,
 {
     match channel_door(state, node).await {
-        Some(door) => crate::node_link::call::<M>(&state.link, &door, request, what).await,
+        Some(pointed) => crate::node_link::call::<M>(&state.link, &pointed, request, what).await,
         None => node
             .own_call::<M>(request, what)
             .await
@@ -174,6 +177,58 @@ mod tests {
                 message: message.into(),
             },
         ))
+    }
+
+    /// **A service on this computer that takes no wallet connections is
+    /// said as that, with what its operator does.** A service record with
+    /// no channel, resolved by core's own resolver, reaches the person as
+    /// the service's refusal, never as an unreadable key or bundle. Red
+    /// edit: in `said`, drop the `RpcError::Service` arm (it falls to the
+    /// generic words).
+    #[test]
+    fn a_service_with_no_channel_is_said_as_the_service_s_refusal() {
+        use shekyl_engine_core::Network;
+        use shekyl_rpc_rendezvous::{service_record_path, Instance, ServiceRecord};
+        use shekyl_rpc_transport::local::LocalTarget;
+        let dir = std::env::temp_dir().join(format!(
+            "shekyl-gui-service-closed-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        let (owner, services) = (dir.join("s"), dir.join("services"));
+        std::fs::create_dir_all(&owner).unwrap();
+        std::fs::create_dir_all(&services).unwrap();
+        std::fs::write(
+            service_record_path(
+                &services,
+                &Network::Regtest.network_id(),
+                &Instance::Default,
+            ),
+            ServiceRecord {
+                channel: None,
+                view: None,
+            }
+            .bytes(),
+        )
+        .unwrap();
+        let here = LocalTarget::test_override(
+            Network::Regtest,
+            &Instance::Default,
+            Some(&owner),
+            Some(&services),
+        );
+        let Err(fault) = shekyl_rpc_transport::service_channel(&here, Network::Regtest, None)
+        else {
+            panic!("a service with no channel is no door");
+        };
+        assert_eq!(
+            said(&RpcError::from(fault), "the status"),
+            crate::daemon_manager::SERVICE_CLOSED
+        );
+        drop(std::fs::remove_dir_all(&dir));
     }
 
     #[test]

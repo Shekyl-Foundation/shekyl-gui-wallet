@@ -24,7 +24,7 @@ use shekyl_rpc_transport::{DaemonTarget, DaemonTransport};
 use shekyl_wallet_contract::error::from_daemon_rpc_error;
 
 use crate::daemon_manager::DaemonManager;
-use crate::node_link::{Door, NodeLink};
+use crate::node_link::{NodeLink, Pointed};
 use crate::state::AppState;
 
 /// This computer's account rendezvous, as core names it.
@@ -66,12 +66,12 @@ pub(crate) enum EngineNode {
     /// account rendezvous the manager watches.
     #[cfg(test)]
     Owner(LocalTarget),
-    /// The channel the GUI holds to `door`: the engine uses a clone of the
-    /// same transport as every other read, so one pool serves them all. The
-    /// latch does not apply.
+    /// The channel the GUI holds to `pointed`'s door: the engine uses a
+    /// clone of the same transport as every other read, so one pool serves
+    /// them all. The latch does not apply.
     Channel {
-        /// Where the channel goes.
-        door: Door,
+        /// Where the channel goes, and the pointing it was read from.
+        pointed: Pointed,
         /// The held channel.
         link: Arc<NodeLink>,
     },
@@ -88,9 +88,9 @@ impl std::fmt::Debug for EngineNode {
                 .finish_non_exhaustive(),
             #[cfg(test)]
             Self::Owner(target) => f.debug_tuple("Owner").field(target).finish(),
-            Self::Channel { door, .. } => f
+            Self::Channel { pointed, .. } => f
                 .debug_struct("Channel")
-                .field("door", door)
+                .field("pointed", pointed)
                 .finish_non_exhaustive(),
         }
     }
@@ -104,8 +104,8 @@ impl EngineNode {
     /// watches.
     pub(crate) async fn of(state: &AppState, manager: &Arc<DaemonManager>) -> Self {
         match crate::daemon_rpc::channel_door(state, manager).await {
-            Some(door) => Self::Channel {
-                door,
+            Some(pointed) => Self::Channel {
+                pointed,
                 link: Arc::clone(&state.link),
             },
             None => Self::ThisComputer {
@@ -126,7 +126,7 @@ impl EngineNode {
             Self::ThisComputer { key_file, .. } => this_computer(session_network, key_file.clone()),
             #[cfg(test)]
             Self::Owner(owner) => DaemonTarget::Owner(owner.clone()),
-            Self::Channel { door, .. } => door.target(),
+            Self::Channel { pointed, .. } => pointed.door.target(),
         }
     }
 
@@ -176,10 +176,10 @@ pub(crate) async fn make_daemon(
         EngineNode::ThisComputer { manager, key_file } => {
             manager.engine_transport(network, key_file.clone()).await?
         }
-        EngineNode::Channel { door, link } => link
-            .transport(door)
+        EngineNode::Channel { pointed, link } => link
+            .transport(pointed)
             .await
-            .map_err(|e| crate::daemon_rpc::said(&e, "the node"))?,
+            .map_err(|unheld| unheld.said("the node"))?,
         #[cfg(test)]
         owner @ EngineNode::Owner(_) => owner
             .target(network)

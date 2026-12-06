@@ -58,20 +58,24 @@ pub(crate) const NODE_CHANGE_WAITS_FOR_CLOSE: &str =
     "Close the wallet before changing the node it uses: an open wallet keeps the node it was \
      opened on.";
 
-/// The connection in effect, for the page.
-async fn in_effect(state: &AppState, net: NetworkType) -> DaemonConnection {
-    let remote = state.remote().await;
+/// The connection in effect, for the page: the network, its node and its
+/// bundle from one read of where the wallet points, so a reply that spans
+/// a change never labels one network's node with another network.
+async fn in_effect(state: &AppState) -> DaemonConnection {
+    let crate::state::Pointing {
+        network, remote, ..
+    } = state.pointing().await;
     DaemonConnection {
         warnings: remote
             .as_ref()
             .map(RemoteNode::disclosures)
             .unwrap_or_default(),
         remote: remote.map(|node| node.input),
-        network: net.as_str(),
+        network: network.as_str(),
         bundle_imported: state
             .root
             .settings_dir()
-            .is_ok_and(|dir| crate::remote_node::bundle_path(&dir, net.network()).is_file()),
+            .is_ok_and(|dir| crate::remote_node::bundle_path(&dir, network.network()).is_file()),
     }
 }
 
@@ -112,7 +116,7 @@ pub(crate) async fn point_at(
             return Err(NODE_CHANGE_WAITS_FOR_CLOSE.to_owned());
         }
         // The node the open wallet already uses: nothing changes.
-        return Ok(in_effect(state, net).await);
+        return Ok(in_effect(state).await);
     }
     let remote = match &typed {
         Some(input) => Some(RemoteNode::named(input, &state.root, net.network())?),
@@ -128,7 +132,7 @@ pub(crate) async fn point_at(
     let dm = std::sync::Arc::clone(dm);
     tauri::async_runtime::spawn(async move { dm.relaunch(net).await });
     drop(session);
-    Ok(in_effect(state, net).await)
+    Ok(in_effect(state).await)
 }
 
 /// What replacing the bundle of the node an open wallet reads says. The
@@ -171,7 +175,7 @@ pub(crate) async fn import_for(
     crate::remote_node::import_bundle(&state.root.settings_dir()?, net.network(), source)?;
     state.link.forget_bundle_of(net.network()).await;
     drop(session);
-    Ok(in_effect(state, net).await)
+    Ok(in_effect(state).await)
 }
 
 /// The connection in effect and its disclosures, so a wallet that starts
@@ -181,8 +185,7 @@ pub(crate) async fn import_for(
 pub async fn daemon_connection_disclosures(
     state: State<'_, AppState>,
 ) -> Result<DaemonConnection, String> {
-    let net = state.network().await;
-    Ok(in_effect(&state, net).await)
+    Ok(in_effect(&state).await)
 }
 
 /// This account's key for the wallet's network, and the command a node's

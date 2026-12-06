@@ -247,6 +247,48 @@ describe("Mining", () => {
   });
 
   /**
+   * A read overtaken by a newer one changes nothing when it answers late.
+   * The first read is still out when the poll's read finds the grant
+   * missing; the first then fails. The grant and its command stay shown,
+   * and the page asks the node nothing more until "Connect again". Red
+   * edit: in `fetchStatus`, drop the `newest()` check from the failure.
+   */
+  it("keeps a missing grant when an older read fails after it", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      const command = `shekyl-cli rpc client set ${"ef".repeat(32)} --ceiling wallet mining-control`;
+      let failFirst: (why: string) => void = () => {};
+      const first = new Promise((_, reject) => {
+        failFirst = reject;
+      });
+      let reads = 0;
+      vi.mocked(invoke).mockImplementation(answering((cmd: string) => {
+        if (cmd === "get_mining_status") {
+          reads += 1;
+          return reads === 1 ? first : { kind: "grant-missing", grant: "mining-control", command };
+        }
+        return null;
+      }));
+      renderMining();
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(5_000);
+      });
+      expect(await screen.findByText(command)).toBeInTheDocument();
+      expect(reads).toBe(2);
+
+      await act(async () => {
+        failFirst("The node did not answer at this address.");
+        await vi.advanceTimersByTimeAsync(20_000);
+      });
+      expect(screen.getByText(command)).toBeInTheDocument();
+      expect(screen.queryByText("The node did not answer at this address.")).toBeNull();
+      expect(reads).toBe(2);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  /**
    * Connecting again to a node that then does not answer: the failure is
    * said in place of the grant's command, which the failed read no longer
    * vouches for, and the page polls again as it does after any failed

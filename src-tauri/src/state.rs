@@ -132,6 +132,13 @@ pub struct AppState {
 pub struct Pointing {
     pub network: NetworkType,
     pub remote: Option<crate::remote_node::RemoteNode>,
+    /// Which pointing this is: one more at each [`AppState::point`]. A read
+    /// carries the generation its door was resolved from, and the held
+    /// channel refuses a read from an earlier one
+    /// ([`crate::node_link::NodeLink::transport`]), so a read that began
+    /// before a change of node never replaces the channel of the node
+    /// pointed at since.
+    pub generation: u64,
 }
 
 impl AppState {
@@ -160,6 +167,7 @@ impl AppState {
             pointing: RwLock::new(Pointing {
                 network: net,
                 remote,
+                generation: 0,
             }),
             link: std::sync::Arc::default(),
             settings,
@@ -216,7 +224,14 @@ impl AppState {
         network: NetworkType,
         remote: Option<crate::remote_node::RemoteNode>,
     ) {
-        *self.pointing.write().await = Pointing { network, remote };
+        let mut pointing = self.pointing.write().await;
+        // One per change the person makes: a u64 does not run out.
+        let generation = pointing.generation + 1;
+        *pointing = Pointing {
+            network,
+            remote,
+            generation,
+        };
     }
 }
 

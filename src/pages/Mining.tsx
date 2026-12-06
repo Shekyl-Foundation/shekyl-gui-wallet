@@ -1,4 +1,4 @@
-import { useEffect, useState, useCallback } from "react";
+import { useEffect, useRef, useState, useCallback } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import {
   Pickaxe,
@@ -49,32 +49,49 @@ export default function Mining() {
       ? navigator.hardwareConcurrency
       : 8;
 
+  // Each read takes the next number, and only the newest read's answer is
+  // applied. A read overtaken by a newer one, by "Connect again" or by
+  // leaving the page changes nothing: clearing the poll does not cancel a
+  // read already sent, and its late answer would otherwise undo a newer
+  // one, such as a grant found missing.
+  const lastRead = useRef(0);
+
   // A chain, not awaits: state is set only after the read answers. The
   // actions await it so their own state follows the fresh status.
-  const fetchStatus = useCallback(
-    (): Promise<void> =>
-      invoke<MiningRead>("get_mining_status")
-        .then((read) => {
-          if (read.kind === "grant-missing") {
-            setStatus(null);
-            setMissing({ grant: read.grant, command: read.command });
-          } else {
-            setStatus(read);
-            setMissing(null);
-          }
-          setStatusError(null);
-        })
-        .catch((e: unknown) => {
-          // A read that failed says nothing about the grant: the failure
-          // replaces a grant shown before, and the page polls as it does
-          // for any failed read, so it finds the grant again if it is
-          // still missing.
+  const fetchStatus = useCallback((): Promise<void> => {
+    const read = ++lastRead.current;
+    const newest = () => read === lastRead.current;
+    return invoke<MiningRead>("get_mining_status")
+      .then((answer) => {
+        if (!newest()) return;
+        if (answer.kind === "grant-missing") {
           setStatus(null);
+          setMissing({ grant: answer.grant, command: answer.command });
+        } else {
+          setStatus(answer);
           setMissing(null);
-          setStatusError(String(e));
-        }),
-    [],
-  );
+        }
+        setStatusError(null);
+      })
+      .catch((e: unknown) => {
+        if (!newest()) return;
+        // A read that failed says nothing about the grant: the failure
+        // replaces a grant shown before, and the page polls as it does
+        // for any failed read, so it finds the grant again if it is
+        // still missing.
+        setStatus(null);
+        setMissing(null);
+        setStatusError(String(e));
+      });
+  }, []);
+
+  // Leaving the page overtakes every read still out.
+  useEffect(() => {
+    const reads = lastRead;
+    return () => {
+      reads.current += 1;
+    };
+  }, []);
 
   // Polled while the node answers; never while a grant is missing.
   useEffect(() => {
@@ -91,6 +108,8 @@ export default function Mining() {
   // and the miner is read once: polling resumes unless the grant is still
   // missing.
   async function handleReconnect() {
+    // A read sent before connecting again answers for the old connection.
+    lastRead.current += 1;
     setReconnecting(true);
     setError(null);
     try {

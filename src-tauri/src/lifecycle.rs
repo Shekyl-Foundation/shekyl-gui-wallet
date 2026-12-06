@@ -756,7 +756,20 @@ mod tests {
         let other = import_for(&state, NetworkType::Stagenet, &source)
             .await
             .expect("another network's bundle");
-        assert!(other.bundle_imported);
+        assert!(crate::remote_node::bundle_path(
+            &state.root.settings_dir().unwrap(),
+            Network::Stagenet
+        )
+        .is_file());
+        // The reply is the connection in effect, read whole: the wallet's
+        // network and its node, never the imported network's label on them.
+        assert_eq!(other.network, "testnet", "the network the wallet is on");
+        assert_eq!(
+            other.remote,
+            state.remote().await.map(|node| node.input),
+            "the node it reads"
+        );
+        assert!(other.bundle_imported, "testnet's bundle");
         assert_eq!(state.link.held_door().await, held, "not that node's");
 
         close_wallet_in(&state, &node).await.expect("it closes");
@@ -771,6 +784,60 @@ mod tests {
             None,
             "the old bundle's channel"
         );
+    }
+
+    /// **A read that began before a change of node never replaces the
+    /// channel of the node the wallet opened on since.** A read resolves
+    /// its door at the first node; the wallet is pointed at another node
+    /// and a wallet opened there; then the read asks the link for its
+    /// door. It is refused, and the open wallet's channel stays held, so
+    /// the status reads and "Connect again" go on using the engine's pool.
+    /// Red edits: in `NodeLink::transport`, drop the refusal of an earlier
+    /// generation, or drop the taking up of a newer one.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_read_from_before_a_change_of_node_keeps_the_open_wallet_s_channel() {
+        use crate::daemon_connection::point_at;
+        use crate::node_link::{Door, Unheld};
+        use crate::remote_node::RemoteInput;
+        use shekyl_engine_core::Network;
+        let (_dir, state, node) = offline("stale-read").await;
+        let stale = crate::daemon_rpc::channel_door(&state, &node)
+            .await
+            .expect("the subject: a node on another computer");
+
+        let other = RemoteInput {
+            endpoint: "127.0.0.1:2".to_owned(),
+            socks: None,
+        };
+        point_at(&state, &node, NetworkType::Testnet, Some(other.clone()))
+            .await
+            .expect("with no wallet open the node changes");
+        {
+            let mut eng = state.engine.lock().await;
+            let daemon = EngineNode::of(&state, &node).await;
+            let wallet_dir = state.wallet_dir().await.unwrap();
+            eng.create(
+                &wallet_dir,
+                "w",
+                &engine_session::test_password(),
+                NetworkType::Testnet,
+                &daemon,
+            )
+            .await
+            .expect("a wallet made offline");
+        }
+        let held = state.link.held_door().await;
+        assert!(
+            matches!(&held, Some(Door::Remote(node, Network::Testnet)) if node.input == other),
+            "the open wallet's channel, to the node pointed at since: {held:?}"
+        );
+        assert_ne!(Some(&stale.door), held.as_ref(), "two nodes");
+
+        assert!(matches!(
+            state.link.transport(&stale).await,
+            Err(Unheld::Moved)
+        ));
+        assert_eq!(state.link.held_door().await, held, "still the wallet's");
     }
 
     /// **Connecting again with a wallet open keeps the channel its engine

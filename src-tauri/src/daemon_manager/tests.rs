@@ -262,7 +262,9 @@ async fn a_service_on_the_network_launches_no_node_and_is_read_over_its_channel(
         crate::account_root::AccountRoot::NoHome,
     );
     assert_eq!(
-        crate::daemon_rpc::channel_door(&state, &dm).await,
+        crate::daemon_rpc::channel_door(&state, &dm)
+            .await
+            .map(|pointed| pointed.door),
         Some(crate::node_link::Door::Service(network.network(), None)),
         "a service is read over its channel"
     );
@@ -488,7 +490,7 @@ async fn an_owner_socket_and_a_channel_keep_the_target_they_were_given() {
     use shekyl_rpc_transport::DaemonTarget;
 
     use crate::engine_daemon::EngineNode;
-    use crate::node_link::{Door, NodeLink};
+    use crate::node_link::{Door, NodeLink, Pointed};
 
     let dm = DaemonManager::new(
         Ok(std::env::temp_dir().join("shekyl-gui-none")),
@@ -534,7 +536,10 @@ async fn an_owner_socket_and_a_channel_keep_the_target_they_were_given() {
     let root = crate::account_root::AccountRoot::Ready(settings.clone());
     let remote = crate::remote_node::offline_for_test(&root, Network::Testnet);
     let channel = EngineNode::Channel {
-        door: Door::Remote(remote.clone(), Network::Testnet),
+        pointed: Pointed {
+            door: Door::Remote(remote.clone(), Network::Testnet),
+            generation: 0,
+        },
         link: std::sync::Arc::new(NodeLink::default()),
     };
     let DaemonTarget::Channel {

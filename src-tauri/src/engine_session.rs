@@ -99,7 +99,10 @@ impl EngineSession {
         matches!(
             &self.daemon_node,
             Some(EngineNode::Channel {
-                door: crate::node_link::Door::Remote(_, on),
+                pointed: crate::node_link::Pointed {
+                    door: crate::node_link::Door::Remote(_, on),
+                    ..
+                },
                 ..
             }) if *on == network
         )

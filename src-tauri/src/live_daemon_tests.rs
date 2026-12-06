@@ -32,7 +32,7 @@ use shekyl_rpc_types::wire::rpc::{CeilingWord, ClientCeiling};
 
 use crate::account_root::AccountRoot;
 use crate::daemon_manager::{sidecar_args, DaemonConfig, LaunchNames};
-use crate::node_link::{Door, NodeLink};
+use crate::node_link::{Door, NodeLink, Pointed};
 use crate::remote_node::{RemoteInput, RemoteNode};
 use crate::state::NetworkType;
 
@@ -339,7 +339,10 @@ async fn a_node_on_another_computer_is_read_over_its_channel_once_enrolled() {
     let root = AccountRoot::Ready(d.dir.join("root"));
     let remote = d.named_in(&root).await;
     let access = crate::remote_node::key_access(remote.key_file()).unwrap();
-    let door = Door::Remote(remote, Network::Regtest);
+    let door = Pointed {
+        door: Door::Remote(remote, Network::Regtest),
+        generation: 0,
+    };
     let link = NodeLink::default();
 
     let refused = crate::node_link::call::<DaemonStatus>(&link, &door, NoParams, "the status")
@@ -395,7 +398,10 @@ async fn a_missing_mining_grant_names_itself_and_the_command_that_adds_it() {
     let root = AccountRoot::Ready(d.dir.join("root"));
     let remote = d.named_in(&root).await;
     let access = crate::remote_node::key_access(remote.key_file()).unwrap();
-    let door = Door::Remote(remote, Network::Regtest);
+    let door = Pointed {
+        door: Door::Remote(remote, Network::Regtest),
+        generation: 0,
+    };
     let link = NodeLink::default();
     d.enroll(&access.fingerprint, &[CeilingWord::Wallet], false)
         .await;

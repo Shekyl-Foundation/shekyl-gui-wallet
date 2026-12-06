@@ -19,6 +19,12 @@
 //! with a wallet open renews the held channel's pool in place
 //! ([`NodeLink::reopen`]), because the wallet's engine holds a clone of it
 //! from its open and must be renewed with it.
+//!
+//! A read resolves its door from one pointing of the wallet and carries
+//! that pointing's generation ([`Pointed`]). The link holds the channel of
+//! the newest generation it has seen and refuses a read from an earlier
+//! one, so a read that began before a change of node cannot put the old
+//! node's channel back in place of the one the wallet opened on since.
 
 use serde::Serialize;
 use shekyl_engine_core::Network;
@@ -63,31 +69,89 @@ impl Door {
     }
 }
 
+/// A door, and the generation of the pointing it was read from
+/// ([`crate::state::Pointing::generation`]).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct Pointed {
+    /// Where the channel goes.
+    pub door: Door,
+    /// The pointing it was read from.
+    pub generation: u64,
+}
+
+/// Why the link gives a read no transport.
+#[derive(Debug)]
+pub(crate) enum Unheld {
+    /// The read resolved its door before the wallet was pointed elsewhere:
+    /// the node it names is no longer the wallet's.
+    Moved,
+    /// The door does not resolve: the key or the bundle cannot be read, or
+    /// a service record is unusable.
+    Unresolved(RpcError),
+}
+
+impl Unheld {
+    /// In the person's words, for a read of `what`.
+    pub(crate) fn said(&self, what: &str) -> String {
+        match self {
+            Self::Moved => format!(
+                "The wallet changed nodes while reading {what}. The next read asks the node it \
+                 uses now."
+            ),
+            Self::Unresolved(e) => crate::daemon_rpc::said(e, what),
+        }
+    }
+}
+
+/// The held transport, the door it reaches, and the newest pointing the
+/// link has seen.
+#[derive(Default)]
+struct Held {
+    generation: u64,
+    at: Option<(Door, DaemonTransport)>,
+}
+
 /// The held transport and the door it reaches.
 #[derive(Default)]
 pub(crate) struct NodeLink {
-    held: tokio::sync::Mutex<Option<(Door, DaemonTransport)>>,
+    held: tokio::sync::Mutex<Held>,
 }
 
 impl NodeLink {
-    /// The transport for `door`: the one held, when it reaches `door`;
-    /// otherwise a new one, held in its place. Nothing dials here (core's
-    /// `connect` is synchronous): the first call admits the key.
+    /// The transport for `pointed`: the one held, when it reaches the
+    /// door; otherwise a new one, held in its place. A door from a newer
+    /// pointing than any seen drops what is held first. Nothing dials here
+    /// (core's `connect` is synchronous): the first call admits the key.
     ///
     /// # Errors
     ///
-    /// The door does not resolve: the key or the bundle cannot be read, or
-    /// a service record is unusable. Nothing is held then, and the next
-    /// read resolves again, which reads files and dials nothing.
-    pub(crate) async fn transport(&self, door: &Door) -> Result<DaemonTransport, RpcError> {
+    /// - [`Unheld::Moved`]: the door is from an earlier pointing than one
+    ///   already seen. What is held is kept.
+    /// - [`Unheld::Unresolved`]: the door does not resolve. Nothing is held
+    ///   then, and the next read resolves again, which reads files and
+    ///   dials nothing.
+    pub(crate) async fn transport(&self, pointed: &Pointed) -> Result<DaemonTransport, Unheld> {
         let mut held = self.held.lock().await;
-        if let Some((at, rpc)) = held.as_ref() {
-            if at == door {
+        if pointed.generation < held.generation {
+            return Err(Unheld::Moved);
+        }
+        if pointed.generation > held.generation {
+            *held = Held {
+                generation: pointed.generation,
+                at: None,
+            };
+        }
+        if let Some((at, rpc)) = held.at.as_ref() {
+            if *at == pointed.door {
                 return Ok(rpc.clone());
             }
         }
-        let rpc = door.target().connect(Some(CALL_WITHIN))?;
-        *held = Some((door.clone(), rpc.clone()));
+        let rpc = pointed
+            .door
+            .target()
+            .connect(Some(CALL_WITHIN))
+            .map_err(Unheld::Unresolved)?;
+        held.at = Some((pointed.door.clone(), rpc.clone()));
         Ok(rpc)
     }
 
@@ -97,7 +161,7 @@ impl NodeLink {
     /// wallet open. A clone of the dropped transport is not moved: with a
     /// wallet open, connecting again is [`Self::reopen`].
     pub(crate) async fn reset(&self) {
-        *self.held.lock().await = None;
+        self.held.lock().await.at = None;
     }
 
     /// Connect again to the same node: the pool the held channel and every
@@ -108,7 +172,7 @@ impl NodeLink {
         // Under the guard, so it is the held channel that is reopened. The
         // reopen resets core's pool under its own lock: it never awaits, and
         // never comes back to this link.
-        if let Some((_, DaemonTransport::Channel(channel))) = self.held.lock().await.as_ref() {
+        if let Some((_, DaemonTransport::Channel(channel))) = self.held.lock().await.at.as_ref() {
             channel.reopen();
         }
     }
@@ -119,8 +183,8 @@ impl NodeLink {
     /// so the held one would otherwise go on proving the old node.
     pub(crate) async fn forget_bundle_of(&self, network: Network) {
         let mut held = self.held.lock().await;
-        if matches!(held.as_ref(), Some((Door::Remote(_, on), _)) if *on == network) {
-            *held = None;
+        if matches!(held.at.as_ref(), Some((Door::Remote(_, on), _)) if *on == network) {
+            held.at = None;
         }
     }
 
@@ -130,6 +194,7 @@ impl NodeLink {
         self.held
             .lock()
             .await
+            .at
             .as_ref()
             .map(|(door, _)| door.clone())
     }
@@ -162,7 +227,7 @@ impl From<String> for Refused {
     }
 }
 
-/// Call `M` over the held transport for `door`.
+/// Call `M` over the held transport for `pointed`.
 ///
 /// # Errors
 ///
@@ -170,7 +235,7 @@ impl From<String> for Refused {
 /// it lacked when the node refused it for that.
 pub(crate) async fn call<M: RpcMethod>(
     link: &NodeLink,
-    door: &Door,
+    pointed: &Pointed,
     request: M::Request,
     what: &str,
 ) -> Result<M::Reply, Refused>
@@ -178,14 +243,14 @@ where
     M::Request: Send,
 {
     let rpc = link
-        .transport(door)
+        .transport(pointed)
         .await
-        .map_err(|e| crate::daemon_rpc::said(&e, what))?;
+        .map_err(|unheld| unheld.said(what))?;
     match rpc.call::<M>(request).await {
         Ok(reply) => Ok(reply),
         Err(e) => Err(Refused {
             words: crate::daemon_rpc::said(&e, what),
-            missing: missing_grant(&e, &rpc, door),
+            missing: missing_grant(&e, &rpc, &pointed.door),
         }),
     }
 }
