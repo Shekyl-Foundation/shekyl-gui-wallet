@@ -65,6 +65,10 @@ use std::time::{Duration, Instant};
 /// How long the wallet has to end once it finds no display.
 const END_WITHIN: Duration = Duration::from_secs(60);
 
+/// How long the child's standard error may stay open once the child has
+/// ended: only a process it started can hold it that long.
+const READ_WITHIN: Duration = Duration::from_secs(10);
+
 /// Raises the soft core limit to the hard one, then becomes `$0`.
 const RAISE_THEN_EXEC: &str = r#"ulimit -Sc "$(ulimit -Hc)" && exec "$0""#;
 
@@ -89,13 +93,13 @@ fn raised(program: &str) -> Command {
 /// running at [`END_WITHIN`] is killed and the test fails.
 fn ended(mut child: Child) -> (String, ExitStatus, String) {
     let mut pipe = child.stderr.take().expect("piped stderr");
-    // Read on a thread: a child that outlives the deadline is killed, and a
-    // process it started may still hold the pipe, so the deadline's failure
-    // path never waits for the read. A child that ends in time has closed
-    // its end, and the read is joined.
-    let reader = std::thread::spawn(move || {
+    // Read on a thread, and wait for it with a bound: the read ends at EOF,
+    // which a process the child started can hold off after the child ends.
+    // The deadline's failure path does not wait for it at all.
+    let (sent, read) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
         let mut text = String::new();
-        pipe.read_to_string(&mut text).map(|_| text)
+        drop(sent.send(pipe.read_to_string(&mut text).map(|_| text)));
     });
     let pid = child.id();
     let deadline = Instant::now() + END_WITHIN;
@@ -134,9 +138,14 @@ fn ended(mut child: Child) -> (String, ExitStatus, String) {
         .unwrap_or_else(|| panic!("no core row in /proc/{pid}/limits:\n{limits}"))
         .to_owned();
     let status = child.wait().expect("reap the child");
-    let stderr = reader
-        .join()
-        .expect("the stderr reader")
+    let stderr = read
+        .recv_timeout(READ_WITHIN)
+        .unwrap_or_else(|_| {
+            panic!(
+                "{pid} ended, and its standard error was still open {READ_WITHIN:?} later: \
+                 a process it started holds it"
+            )
+        })
         .expect("read the child's standard error");
     (row, status, stderr)
 }

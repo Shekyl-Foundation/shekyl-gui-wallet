@@ -481,11 +481,20 @@ jobs:
           [ -f "$exe" ] || { echo "::error::$exe is missing"; exit 1; }
           installed="$(cygpath -u "$RUNNER_TEMP")/shekyl-wallet-installed"
           found=0
+          # The comparison exits 0 for the gate's exe and 3 for another one;
+          # any other status is the comparison failing, never a mismatch.
           for f in "$installed"/*.exe; do
-            [ -f "$f" ] && python -c 'import sys
+            [ -f "$f" ] || continue
+            rc=0
+            python -c 'import sys
           built, installed = (open(p, "rb").read() for p in sys.argv[1:3])
           unk, nss = b"__TAURI_BUNDLE_TYPE_VAR_UNK", b"__TAURI_BUNDLE_TYPE_VAR_NSS"
-          sys.exit(built.count(unk) != 1 or built.replace(unk, nss) != installed)' "$exe" "$f" && found=1
+          sys.exit(0 if built.count(unk) == 1 and built.replace(unk, nss) == installed else 3)' "$exe" "$f" || rc=$?
+            case "$rc" in
+              0) found=1 ;;
+              3) ;;
+              *) echo "::error::comparing $f with the gate's exe failed (status $rc)"; exit 1 ;;
+            esac
           done
           [ "$found" = 1 ] || { echo "::error::the installer does not carry the exe the gate reads"; exit 1; }
           pin="${LLVM_BRANCH_GATE_RELEASE:?LLVM_BRANCH_GATE_RELEASE is unset}"
