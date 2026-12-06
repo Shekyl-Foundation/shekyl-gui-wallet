@@ -56,7 +56,7 @@ describe("NodeAddress — a kept node whose bundle is gone", () => {
    * imported (`connection?.bundle_imported ? connection.remote?.endpoint :
    * undefined`).
    */
-  it("shows the kept node and asks for its bundle", () => {
+  it("shows the kept node and asks for its bundle", async () => {
     const kept: DaemonConnection = {
       remote: { endpoint: "192.168.1.20:12029", socks: "127.0.0.1:9050" },
       warnings: [],
@@ -67,6 +67,8 @@ describe("NodeAddress — a kept node whose bundle is gone", () => {
       answering((cmd: string) => (cmd === "node_access" ? TESTNET : null)),
     );
     render(<NodeAddress connection={kept} onApplied={() => {}} />);
+    // The key panel's read settles first: the key is the account's to show.
+    expect(await screen.findByText(TESTNET.fingerprint)).toBeInTheDocument();
     expect(screen.getByLabelText("Node address")).toHaveValue("192.168.1.20:12029");
     expect(screen.getByDisplayValue("127.0.0.1:9050")).toBeInTheDocument();
     expect(
