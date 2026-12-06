@@ -248,10 +248,11 @@ describe("Mining", () => {
 
   /**
    * A read overtaken by a newer one changes nothing when it answers late.
-   * The first read is still out when the poll's read finds the grant
-   * missing; the first then fails. The grant and its command stay shown,
-   * and the page asks the node nothing more until "Connect again". Red
-   * edit: in `fetchStatus`, drop the `newest()` check from the failure.
+   * The first read is still out when the person starts the miner, and the
+   * start's read finds the grant missing; the first then fails. The grant
+   * and its command stay shown, and the page asks the node nothing more
+   * until "Connect again". Red edit: in `fetchStatus`, drop the `newest()`
+   * check from the failure.
    */
   it("keeps a missing grant when an older read fails after it", async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
@@ -270,9 +271,7 @@ describe("Mining", () => {
         return null;
       }));
       renderMining();
-      await act(async () => {
-        await vi.advanceTimersByTimeAsync(5_000);
-      });
+      fireEvent.click(screen.getByRole("button", { name: /Start Mining/ }));
       expect(await screen.findByText(command)).toBeInTheDocument();
       expect(reads).toBe(2);
 
@@ -292,8 +291,8 @@ describe("Mining", () => {
    * A node slower than the poll's beat is still read: the next read is
    * sent only after the one before has answered, so every answer is the
    * newest and is shown, the status and a missing grant alike. Red edit:
-   * poll on a fixed 5 s interval again (each read is then overtaken before
-   * it answers, and nothing is ever shown).
+   * poll on a fixed beat again, each read sent 5 s after the last was sent
+   * (the missing grant's read is then overtaken and never shown).
    */
   it("shows a slow node's answers, its status and then a missing grant", async () => {
     vi.useFakeTimers({ shouldAdvanceTime: false });

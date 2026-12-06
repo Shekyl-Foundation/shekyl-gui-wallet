@@ -55,8 +55,9 @@ export default function Mining() {
   // read already sent, and its late answer would otherwise undo a newer
   // one, such as a grant found missing.
   const lastRead = useRef(0);
-  // Settles when the latest read sent has answered or failed: the poll
-  // waits for it, so it never sends a read while one is still out.
+  // Settles when the latest read sent, the poll's or an action's, has
+  // answered or failed: the poll waits for it, so it never sends a read
+  // while another is still out.
   const lastAnswer = useRef<Promise<void>>(Promise.resolve());
 
   // A chain, not awaits: state is set only after the read answers. The
@@ -104,16 +105,19 @@ export default function Mining() {
   }, [fetchStatus]);
 
   // Polled while the node answers; never while a grant is missing. Each
-  // read is sent 5 s after the latest read has answered, never on a fixed
-  // beat: a node slower than the beat would have every read overtaken by
-  // the next one, and no answer would ever be shown.
+  // read is sent 5 s after the poll's last read has answered, and only once
+  // any read an action sent since has answered too; never on a fixed beat:
+  // a node slower than the beat would have every read overtaken by the
+  // next one, and no answer would ever be shown.
   useEffect(() => {
     if (missing) return;
     let live = true;
     let timer: ReturnType<typeof setTimeout> | undefined;
     const next = () => {
       if (!live) return;
-      timer = setTimeout(() => void fetchStatus().then(next), 5_000);
+      timer = setTimeout(() => {
+        void lastAnswer.current.then(() => (live ? fetchStatus().then(next) : undefined));
+      }, 5_000);
     };
     void lastAnswer.current.then(next);
     return () => {
