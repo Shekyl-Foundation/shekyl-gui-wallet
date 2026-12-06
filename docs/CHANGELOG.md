@@ -2,6 +2,15 @@
 
 ## [Unreleased]
 
+- **Every build of the wallet has overflow checks on, as shekyl-core's
+  builds do.** A build profile applies only in the manifest being built,
+  so until now the wallet compiled core's crates with overflow checks off:
+  other code than core builds, and than core's rustc 1.97.1 miscompile
+  review and the fips204 patch assume. A panic still unwinds: core aborts,
+  but an abort skips the wallet's wipes and can leave a core file holding
+  a password or a seed, so the wallet aborts only once it suppresses core
+  dumps.
+
 - **The wallet builds on rustc 1.97.1.** shekyl-core moved to 1.97.1
   because every rustc from 1.77 to 1.96 miscompiles a by-value `Copy`
   argument (rust-lang/rust issue 155241), and it now refuses an older
