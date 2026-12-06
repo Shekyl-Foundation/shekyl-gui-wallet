@@ -217,13 +217,15 @@ impl AppState {
     }
 
     /// Put the wallet on `network` and the node `remote` names for it
-    /// (`None`: this computer's), in one write. A change holds the session
-    /// guard around this (see [`AppState::engine`]).
+    /// (`None`: this computer's), in one write, and return the new
+    /// pointing's generation. A change holds the session guard around this
+    /// (see [`AppState::engine`]) and tells the held channel the generation
+    /// ([`crate::node_link::NodeLink::moved_to`]).
     pub async fn point(
         &self,
         network: NetworkType,
         remote: Option<crate::remote_node::RemoteNode>,
-    ) {
+    ) -> u64 {
         let mut pointing = self.pointing.write().await;
         // One per change the person makes: a u64 does not run out.
         let generation = pointing.generation + 1;
@@ -232,6 +234,7 @@ impl AppState {
             remote,
             generation,
         };
+        generation
     }
 }
 

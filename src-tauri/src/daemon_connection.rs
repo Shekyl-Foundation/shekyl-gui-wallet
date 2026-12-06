@@ -125,8 +125,8 @@ pub(crate) async fn point_at(
     state
         .settings
         .save_connection(net, remote.as_ref().map(|node| &node.input));
-    state.point(net, remote).await;
-    state.link.reset().await;
+    let generation = state.point(net, remote).await;
+    state.link.moved_to(generation).await;
     // The relaunch waits for the running node to be gone and the new one to
     // start; the page does not.
     let dm = std::sync::Arc::clone(dm);

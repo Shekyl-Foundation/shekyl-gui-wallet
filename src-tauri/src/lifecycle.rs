@@ -792,8 +792,8 @@ mod tests {
     /// and a wallet opened there; then the read asks the link for its
     /// door. It is refused, and the open wallet's channel stays held, so
     /// the status reads and "Connect again" go on using the engine's pool.
-    /// Red edits: in `NodeLink::transport`, drop the refusal of an earlier
-    /// generation, or drop the taking up of a newer one.
+    /// Red edit: in `NodeLink::transport`, drop the refusal of an earlier
+    /// generation.
     #[tokio::test(flavor = "multi_thread")]
     async fn a_read_from_before_a_change_of_node_keeps_the_open_wallet_s_channel() {
         use crate::daemon_connection::point_at;
@@ -838,6 +838,66 @@ mod tests {
             Err(Unheld::Moved)
         ));
         assert_eq!(state.link.held_door().await, held, "still the wallet's");
+    }
+
+    /// **A read from a newer pointing than the link has seen is taken up,
+    /// and a read from the earlier one is refused after it.** A read can
+    /// run between `AppState::point` and the switch's `moved_to`. Red edit:
+    /// in `NodeLink::transport`, drop the taking up of a newer generation.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_read_from_a_newer_pointing_is_taken_up() {
+        use crate::node_link::{Pointed, Unheld};
+        let (_dir, state, node) = offline("newer-read").await;
+        let earlier = crate::daemon_rpc::channel_door(&state, &node)
+            .await
+            .expect("the subject: a node on another computer");
+        let newer = Pointed {
+            door: earlier.door.clone(),
+            generation: earlier.generation + 1,
+        };
+        state
+            .link
+            .transport(&newer)
+            .await
+            .expect("the newer pointing's channel");
+        assert!(matches!(
+            state.link.transport(&earlier).await,
+            Err(Unheld::Moved)
+        ));
+    }
+
+    /// **A switch to this computer's node refuses a read of the node named
+    /// before.** This computer's own node is read over its owner's leg, so
+    /// no read after the switch tells the link of it: the switch itself
+    /// does. A read that resolved the node on another computer before the
+    /// switch is refused, and nothing is held, so no session is kept to a
+    /// node the person no longer names. Red edit: in `point_at`, call
+    /// `reset` in place of `moved_to`.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_read_from_before_a_switch_to_this_computer_holds_nothing() {
+        use crate::daemon_connection::point_at;
+        use crate::node_link::Unheld;
+        let (_dir, state, node) = offline("stale-to-here").await;
+        let stale = crate::daemon_rpc::channel_door(&state, &node)
+            .await
+            .expect("the subject: a node on another computer");
+        state
+            .link
+            .transport(&stale)
+            .await
+            .expect("its channel, held before the switch");
+        assert!(state.link.held_door().await.is_some());
+
+        point_at(&state, &node, NetworkType::Testnet, None)
+            .await
+            .expect("with no wallet open the node changes");
+        assert_eq!(crate::daemon_rpc::channel_door(&state, &node).await, None);
+        assert_eq!(state.link.held_door().await, None, "the switch drops it");
+        assert!(matches!(
+            state.link.transport(&stale).await,
+            Err(Unheld::Moved)
+        ));
+        assert_eq!(state.link.held_door().await, None, "nothing is held");
     }
 
     /// **Connecting again with a wallet open keeps the channel its engine

@@ -157,11 +157,21 @@ impl NodeLink {
 
     /// Drop the held transport: the next read resolves its door again (the
     /// key, the bundle, a service's record) and opens a new pool, which
-    /// asks the node again. A change of node, and "Connect again" with no
-    /// wallet open. A clone of the dropped transport is not moved: with a
-    /// wallet open, connecting again is [`Self::reopen`].
+    /// asks the node again. "Connect again" with no wallet open; a change
+    /// of node is [`Self::moved_to`]. A clone of the dropped transport is
+    /// not moved: with a wallet open, connecting again is [`Self::reopen`].
     pub(crate) async fn reset(&self) {
         self.held.lock().await.at = None;
+    }
+
+    /// The wallet was pointed elsewhere, at `generation`: the held
+    /// transport is dropped, and a read resolved from an earlier pointing
+    /// is refused from now on, even when the new pointing reads no channel
+    /// (this computer's own node) and so tells the link nothing itself.
+    pub(crate) async fn moved_to(&self, generation: u64) {
+        let mut held = self.held.lock().await;
+        held.generation = held.generation.max(generation);
+        held.at = None;
     }
 
     /// Connect again to the same node: the pool the held channel and every
