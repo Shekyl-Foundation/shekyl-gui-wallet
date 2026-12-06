@@ -95,14 +95,23 @@ pub async fn get_tor_status(
     state: State<'_, AppState>,
     node: State<'_, std::sync::Arc<crate::daemon_manager::DaemonManager>>,
 ) -> Result<TorRead, String> {
-    let status =
-        daemon_rpc::node_call::<DaemonStatus>(&state, &node, NoParams, "the node's Tor state")
-            .await?;
+    // The door the read went through decides the fixes, never a second
+    // read of the pointing after it.
+    let door = daemon_rpc::node_door(&state, &node).await;
+    let status = daemon_rpc::node_call_at::<DaemonStatus>(
+        &state,
+        &node,
+        &door,
+        NoParams,
+        "the node's Tor state",
+    )
+    .await?;
     let mut read = tor_read(&status);
-    // The fixes are acts on the node this wallet starts. A node address a
-    // person typed is someone's own to fix: its read is shown, and no fix
-    // of its is offered against the wallet's launch line.
-    if !state.targets_this_computer().await {
+    // The fixes are acts on the node this wallet starts. A node it did not
+    // start, on another computer or a service on this one, is its
+    // operator's to fix: its read is shown, and no fix of its is offered
+    // against the wallet's launch line.
+    if matches!(door, daemon_rpc::NodeDoor::Channel(_)) {
         read.fixes.clear();
     }
     Ok(read)

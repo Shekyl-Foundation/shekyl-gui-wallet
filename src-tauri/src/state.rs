@@ -79,12 +79,16 @@ impl NetworkType {
 
 pub struct AppState {
     // Daemon
-    /// The node address a person typed, which the wallet then uses, local
-    /// or not: their choice (Rick, 2026-11-18). `None`: "this computer",
-    /// the one target (core `RPC_CHANNEL.md` RT-15), reached over its
-    /// owner's leg.
-    pub node_address: RwLock<Option<String>>,
-    pub network: RwLock<NetworkType>,
+    /// The network the wallet is on and the node it reads there: one value
+    /// under one lock. Read through [`AppState::pointing`],
+    /// [`AppState::network`] and [`AppState::remote`], which return copies,
+    /// and written whole through [`AppState::point`]. A node read resolves
+    /// its door from both (`daemon_rpc::node_door`), so they are never
+    /// read apart, and with no guard handed out none is held across a read.
+    pointing: RwLock<Pointing>,
+    /// The one channel held to the node the wallet reads, when that is a
+    /// channel; shared by every read and the engine.
+    pub link: std::sync::Arc<crate::node_link::NodeLink>,
     /// Where the GUI's settings are kept: this account's file, named once
     /// at the start; a test's state names its own or none.
     pub settings: gui_config::Store,
@@ -118,6 +122,25 @@ pub struct AppState {
     pub engine: tokio::sync::Mutex<engine_session::EngineSession>,
 }
 
+/// The network the wallet is on, and the node on another computer the
+/// person named for it (core RT-W12). `remote` is `None` for "this
+/// computer", the one target (core `RPC_CHANNEL.md` RT-15), reached over its
+/// owner's leg, or over its loopback channel when it runs as a service. A
+/// node on another computer is named for one network (its bundle and this
+/// account's key are that network's), so the two change together.
+#[derive(Debug, Clone)]
+pub struct Pointing {
+    pub network: NetworkType,
+    pub remote: Option<crate::remote_node::RemoteNode>,
+    /// Which pointing this is: one more at each [`AppState::point`]. A read
+    /// carries the generation its door was resolved from, and the held
+    /// channel refuses a read from an earlier one
+    /// ([`crate::node_link::NodeLink::transport`]), so a read that began
+    /// before a change of node never replaces the channel of the node
+    /// pointed at since.
+    pub generation: u64,
+}
+
 impl AppState {
     /// The app's state on mainnet, for a test: no root, so nothing is read
     /// from or made in the home of the account the tests run under.
@@ -134,10 +157,19 @@ impl AppState {
     /// settings kept in `settings` and its default wallet directory read
     /// off `root`.
     pub fn on(net: NetworkType, settings: gui_config::Store, root: AccountRoot) -> Self {
-        let resolved = gui_config::resolve_wallet_dir(settings.load());
+        let saved = settings.load();
+        let remote = saved
+            .remote_node
+            .as_ref()
+            .and_then(|kept| crate::remote_node::restore(kept, &root, net.network()));
+        let resolved = gui_config::resolve_wallet_dir(saved);
         Self {
-            node_address: RwLock::new(None),
-            network: RwLock::new(net),
+            pointing: RwLock::new(Pointing {
+                network: net,
+                remote,
+                generation: 0,
+            }),
+            link: std::sync::Arc::default(),
             settings,
             root,
             wallet_dir: RwLock::new(resolved.choice),
@@ -153,7 +185,7 @@ impl AppState {
     /// the words that say why there is none. The default is read here, not
     /// kept, because the network changes while the app runs.
     pub async fn wallet_dir(&self) -> Result<PathBuf, String> {
-        let network = *self.network.read().await;
+        let network = self.network().await;
         self.wallet_dir_on(network).await
     }
 
@@ -169,43 +201,41 @@ impl AppState {
         }
     }
 
-    /// The node address a person typed, if any.
-    pub async fn node_address(&self) -> Option<String> {
-        self.node_address.read().await.clone()
+    /// The network and the node, read together: a copy, the lock released.
+    pub async fn pointing(&self) -> Pointing {
+        self.pointing.read().await.clone()
     }
 
-    /// Whether the wallet is pointed at the node on this computer, the
-    /// default, and not at a node address a person typed. An address a
-    /// person typed is theirs even when it names this computer: it is
-    /// called as any explicit node is, over HTTP, with what it grants.
-    pub async fn targets_this_computer(&self) -> bool {
-        self.node_address.read().await.is_none()
+    /// The network the wallet is on now.
+    pub async fn network(&self) -> NetworkType {
+        self.pointing.read().await.network
     }
 
-    /// The node the wallet engine reads, one target with no fallback (core
-    /// `RPC_CHANNEL.md` RT-15): "this computer", through
-    /// [`crate::engine_daemon::this_computer`] with the account's default
-    /// key file, or the node address a person typed.
-    pub async fn engine_target(&self) -> shekyl_rpc_transport::DaemonTarget {
-        match self.node_address().await {
-            Some(address) => {
-                shekyl_rpc_transport::DaemonTarget::address(strip_json_rpc(&address).to_owned())
-            }
-            None => crate::engine_daemon::this_computer(self.network.read().await.network(), None),
-        }
+    /// The node on another computer the person named, if any.
+    pub async fn remote(&self) -> Option<crate::remote_node::RemoteNode> {
+        self.pointing.read().await.remote.clone()
     }
-}
 
-/// Strip a trailing `/json_rpc` (with any surrounding slashes) from a daemon
-/// URL, leaving the plain HTTP base. Slashes are trimmed on both sides of the
-/// suffix so `http://host/json_rpc`, `http://host/json_rpc/`, and
-/// `http://host/` all collapse to `http://host`.
-fn strip_json_rpc(url: &str) -> &str {
-    let trimmed = url.trim_end_matches('/');
-    trimmed
-        .strip_suffix("/json_rpc")
-        .unwrap_or(trimmed)
-        .trim_end_matches('/')
+    /// Put the wallet on `network` and the node `remote` names for it
+    /// (`None`: this computer's), in one write, and return the new
+    /// pointing's generation. A change holds the session guard around this
+    /// (see [`AppState::engine`]) and tells the held channel the generation
+    /// ([`crate::node_link::NodeLink::moved_to`]).
+    pub async fn point(
+        &self,
+        network: NetworkType,
+        remote: Option<crate::remote_node::RemoteNode>,
+    ) -> u64 {
+        let mut pointing = self.pointing.write().await;
+        // One per change the person makes: a u64 does not run out.
+        let generation = pointing.generation + 1;
+        *pointing = Pointing {
+            network,
+            remote,
+            generation,
+        };
+        generation
+    }
 }
 
 #[cfg(test)]
@@ -260,7 +290,7 @@ mod wallet_dir_tests {
             state.wallet_dir().await,
             Ok(root.join("wallets").join("mainnet"))
         );
-        *state.network.write().await = NetworkType::Testnet;
+        state.point(NetworkType::Testnet, None).await;
         assert_eq!(
             state.wallet_dir().await,
             Ok(root.join("wallets").join("testnet"))
@@ -268,7 +298,7 @@ mod wallet_dir_tests {
         let chosen = std::path::PathBuf::from("chosen");
         *state.wallet_dir.write().await = Some(chosen.clone());
         assert_eq!(state.wallet_dir().await, Ok(chosen.clone()));
-        *state.network.write().await = NetworkType::Stagenet;
+        state.point(NetworkType::Stagenet, None).await;
         assert_eq!(state.wallet_dir().await, Ok(chosen));
     }
 }

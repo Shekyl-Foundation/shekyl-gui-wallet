@@ -101,7 +101,7 @@ impl DaemonManager {
             }
             inner.network
         };
-        let target = self.target(network);
+        let target = self.target(network.network());
         let stop = tokio::task::spawn_blocking(move || {
             target.call::<DaemonStop>(&NoParams, shekyl_rpc_transport::local::CALL_WITHIN)
         })
@@ -378,7 +378,7 @@ mod tests {
             .replace_stopping_locked(network)
             .await
             .expect_err("no node is started beside a service");
-        assert_eq!(said, shekyl_rpc_client::service_refusal(Some(view)));
+        assert_eq!(said, crate::daemon_manager::SERVICE_WORDS);
         let status = dm.status().await;
         assert_eq!(status.state, "service", "{status:?}");
         assert!(dm.launched().is_empty(), "nothing was launched");

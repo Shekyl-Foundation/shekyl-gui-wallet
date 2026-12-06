@@ -2,6 +2,7 @@ import { Loader2, ShieldCheck, Settings, Lock } from "lucide-react";
 import { useNavigate } from "react-router";
 import { useDaemon } from "../context/useDaemon";
 import { useWallet } from "../context/useWallet";
+import NodeRefusal from "./NodeRefusal";
 
 // After this many seconds without a successful connect we reveal secondary
 // copy that acknowledges the most common causes (daemon still booting,
@@ -16,9 +17,13 @@ export default function DaemonConnectingScreen() {
   const { lockWallet } = useWallet();
   const navigate = useNavigate();
 
-  const daemonUrl = status?.daemon_address ?? "(unknown)";
+  const daemonUrl = status?.remote_endpoint ?? "This computer’s node";
   const network = status?.network ?? "";
-  const showSecondary = waitingSeconds >= SECONDARY_COPY_THRESHOLD_SECONDS;
+  // A node that refuses this wallet is not waited for: it is said, with
+  // what its operator or the person does, and asked again only when the
+  // person connects again.
+  const refusal = status?.refusal ?? null;
+  const showSecondary = refusal === null && waitingSeconds >= SECONDARY_COPY_THRESHOLD_SECONDS;
 
   return (
     <div className="flex h-full w-full items-center justify-center px-6 py-12">
@@ -27,16 +32,27 @@ export default function DaemonConnectingScreen() {
           <ShieldCheck className="h-8 w-8 text-gold-400" />
         </div>
 
-        <div className="space-y-2">
-          <h1 className="text-lg font-bold text-white">Connecting to shekyld</h1>
-          <p className="flex items-center justify-center gap-2 text-xs text-purple-300">
-            <Loader2 className="h-3.5 w-3.5 animate-spin text-gold-400" />
-            <span>
-              Waiting for the daemon to answer
-              {waitingSeconds > 0 && ` · ${waitingSeconds}s`}
-            </span>
-          </p>
-        </div>
+        {refusal === null ? (
+          <div className="space-y-2">
+            <h1 className="text-lg font-bold text-white">Connecting to shekyld</h1>
+            <p className="flex items-center justify-center gap-2 text-xs text-purple-300">
+              <Loader2 className="h-3.5 w-3.5 animate-spin text-gold-400" />
+              <span>
+                Waiting for the daemon to answer
+                {waitingSeconds > 0 && ` · ${waitingSeconds}s`}
+              </span>
+            </p>
+          </div>
+        ) : (
+          <div className="space-y-2">
+            <h1 className="text-lg font-bold text-white">
+              {refusal.remedy === "restart"
+                ? "The wallet cannot connect to its node"
+                : "The node does not let this wallet in"}
+            </h1>
+            <NodeRefusal refusal={refusal} className="text-xs text-amber-200" />
+          </div>
+        )}
 
         <div className="card space-y-2 text-left text-xs">
           <div className="flex items-center justify-between gap-3">

@@ -23,6 +23,10 @@ const NODE_STOPPED: &str = "The wallet's node stopped.";
 /// What the engine's way to the node says before the node has started.
 const NODE_NOT_STARTED: &str = "The wallet's node has not started.";
 
+/// The words for the wallet's node while it starts, or is still to start
+/// on the network the wallet was just pointed at.
+const NODE_STARTING: &str = "The wallet's node is starting.";
+
 const TOR_FILE: &str = if cfg!(windows) { "tor.exe" } else { "tor" };
 const NODE_FILE: &str = if cfg!(windows) {
     "shekyld.exe"
@@ -74,9 +78,10 @@ pub(crate) struct LaunchNames {
 /// command line and the daemon's defaults alone, the same on every machine,
 /// whatever a service install keeps in the shared
 /// `/etc/shekyl/shekyld-<network>.toml` (Rick, 2026-11-18); the GUI's
-/// network; no admin listener; no view listener (the daemon's default:
-/// the wallet and its engine read the node over its owner's leg, which the
-/// daemon serves without being asked; Rick, 2026-11-18); no inbound
+/// network; no view listener (the daemon's default: the wallet and its
+/// engine read the node over its owner's leg, which the daemon serves
+/// without being asked; Rick, 2026-11-18), and no admin listener, which
+/// the daemon no longer has (RT-W12); no inbound
 /// clearnet listener unless the person turned it on (`clearnet-listen
 /// none`: the node only dials out on clearnet); the data directory when
 /// configured.
@@ -96,8 +101,6 @@ pub(crate) fn sidecar_args(
         "none".into(),
         "--network".into(),
         network.as_str().into(),
-        "--rpc-admin-listen".into(),
-        "none".into(),
     ];
     // The wallet's node dials out and takes no inbound clearnet connection
     // unless the person turned it on (Rick, 2026-11-17); on, the daemon's
@@ -180,11 +183,11 @@ pub(crate) enum NodeState {
     Failed(String),
     /// This build has no node to start.
     Unavailable(String),
-    /// "This computer"'s node on this network runs as a service, which the
-    /// wallet reaches only over the channel from RT-W12; until then over
-    /// its view listener, when it has one, as a typed address. The wallet
-    /// starts no node of its own beside it (Rick, 2026-11-18).
-    Service(Option<std::net::SocketAddr>),
+    /// "This computer"'s node on this network runs as a service. The wallet
+    /// reads it over the service's loopback channel with this account's key
+    /// (core RT-W12, D1), and starts no node of its own beside it (Rick,
+    /// 2026-11-18).
+    Service,
 }
 
 impl NodeState {
@@ -199,7 +202,7 @@ impl NodeState {
             Self::Refused(_) => "refused",
             Self::Failed(_) => "failed",
             Self::Unavailable(_) => "unavailable",
-            Self::Service(_) => "service",
+            Self::Service => "service",
         }
     }
 
@@ -207,7 +210,7 @@ impl NodeState {
     fn words(&self, network: NetworkType) -> Option<String> {
         match self {
             Self::Found => Some(found_words(network)),
-            Self::Service(view) => Some(shekyl_rpc_client::service_refusal(*view)),
+            Self::Service => Some(SERVICE_WORDS.to_owned()),
             Self::Waiting(words)
             | Self::Refused(words)
             | Self::Failed(words)
@@ -216,6 +219,20 @@ impl NodeState {
         }
     }
 }
+
+/// What a read says when "this computer"'s node is a service that published
+/// no channel: nothing reaches it until its operator opens one.
+pub(crate) const SERVICE_CLOSED: &str =
+    "This computer's node runs as a service that takes no wallet connections. Its operator \
+     can open them on this computer; then choose \"Connect again\" in Settings.";
+
+/// What the page says while "this computer"'s node is a service: the wallet
+/// reads it, over the service's channel, and its operator enrolls this
+/// wallet if the node asks.
+pub(crate) const SERVICE_WORDS: &str =
+    "This computer's node runs as a service. The wallet reads it over the service's own \
+     channel; if the node has not enrolled this wallet, Settings shows the command its operator \
+     runs.";
 
 /// What stands at "this computer" when no node of this account answers
 /// there: nothing, so the wallet may start its own node; or something the
@@ -237,7 +254,7 @@ pub(crate) fn standing(fault: LocalFault) -> Standing {
         LocalFault::NoPlace { .. } | LocalFault::NotRunning { .. } | LocalFault::Stale { .. } => {
             Standing::Nothing
         }
-        LocalFault::Service { view, .. } => Standing::Blocked(NodeState::Service(view)),
+        LocalFault::Service { .. } => Standing::Blocked(NodeState::Service),
         fault @ LocalFault::PeerCheck(_) => {
             Standing::Blocked(NodeState::Refused(fault.to_string()))
         }
@@ -266,9 +283,6 @@ pub struct DaemonStatus {
     /// stopped, or may still pay the wallet open before. Said whatever the
     /// node's state, so it is seen without opening the Mining page.
     pub payout_fault: Option<String>,
-    /// A service node's view listener, while "this computer" is a service
-    /// with one: the page offers "Use the service's node".
-    pub service_view: Option<String>,
 }
 
 /// The words for a node of this account the wallet found running.
@@ -407,12 +421,12 @@ impl DaemonManager {
     /// "This computer" on `network`, as core defines it: this account's
     /// node over its owner's leg, or the machine's service, said as one. A
     /// test names its own directories instead.
-    fn target(&self, network: NetworkType) -> LocalTarget {
+    pub(crate) fn target(&self, network: shekyl_engine_core::Network) -> LocalTarget {
         #[cfg(test)]
-        if let Some(target) = self.test_target(network.network()) {
+        if let Some(target) = self.test_target(network) {
             return target;
         }
-        LocalTarget::this_computer(network.network())
+        LocalTarget::this_computer(network)
     }
 
     /// A test's own directories in place of "this computer", when it
@@ -430,71 +444,6 @@ impl DaemonManager {
                 self.env.service_rendezvous.as_deref(),
             )
         })
-    }
-
-    /// The owner's leg of the wallet's own node, for a call: only while the
-    /// node this wallet started is ready. Otherwise the state, in words.
-    pub(crate) async fn own_target(&self) -> Result<LocalTarget, String> {
-        let inner = self.inner.read().await;
-        match &inner.state {
-            NodeState::Running => Ok(self.target(inner.network)),
-            NodeState::Idle => Err(NODE_NOT_STARTED.to_owned()),
-            NodeState::Starting => Err("The wallet's node is starting.".to_owned()),
-            NodeState::Stopping => Err("The node is stopping.".to_owned()),
-            state @ (NodeState::Found
-            | NodeState::Service(_)
-            | NodeState::Waiting(_)
-            | NodeState::Refused(_)
-            | NodeState::Failed(_)
-            | NodeState::Unavailable(_)) => Err(state.words(inner.network).unwrap_or_default()),
-        }
-    }
-
-    /// The service node's view listener, while "this computer" is a
-    /// service with one: what "Use the service's node" points the wallet at.
-    pub(crate) async fn service_view(&self) -> Option<std::net::SocketAddr> {
-        match self.inner.read().await.state {
-            NodeState::Service(view) => view,
-            _ => None,
-        }
-    }
-
-    /// Call `M` on the owner's leg of the wallet's own node, while it is
-    /// ready. A failed peer check there is latched: something other than
-    /// this wallet's node answers at its address, so the state becomes
-    /// `refused`, the engine's way closes, and nothing is dialled again
-    /// until the person starts the node again. The wallet's own node is not
-    /// killed: it is still the wallet's, by its owning connection.
-    pub(crate) async fn own_call<M: shekyl_rpc_client::RpcMethod>(
-        &self,
-        request: M::Request,
-        what: &str,
-    ) -> Result<M::Reply, String>
-    where
-        M::Request: Send + 'static,
-        M::Reply: Send + 'static,
-    {
-        let target = self.own_target().await?;
-        // The owner's leg is a blocking dial and exchange, under its own
-        // deadline (`shekyl_rpc_transport::local::CALL_WITHIN`).
-        let reply = tokio::task::spawn_blocking(move || {
-            target.call::<M>(&request, shekyl_rpc_transport::local::CALL_WITHIN)
-        })
-        .await
-        .map_err(|e| format!("Could not read {what} from the node: {e}"))?;
-        match reply {
-            Ok(reply) => Ok(reply),
-            Err(e) => {
-                let words = crate::daemon_rpc::said_local(&e, what);
-                if let shekyl_rpc_transport::JsonRpcError::Transport(
-                    fault @ LocalFault::PeerCheck(_),
-                ) = &e
-                {
-                    self.refuse(fault.to_string()).await;
-                }
-                Err(words)
-            }
-        }
     }
 
     async fn set_state(&self, state: NodeState) {
@@ -609,7 +558,7 @@ impl DaemonManager {
 
     /// Dial "this computer" on `network`, and close the connection.
     async fn dial(&self, network: NetworkType) -> Result<(), LocalFault> {
-        let target = self.target(network);
+        let target = self.target(network.network());
         tokio::task::spawn_blocking(move || target.dial().map(drop))
             .await
             .unwrap_or_else(|e| Err(LocalFault::Unreachable(e.to_string())))
@@ -872,10 +821,6 @@ impl DaemonManager {
             state => state.words(inner.network),
         };
         DaemonStatus {
-            service_view: match inner.state {
-                NodeState::Service(view) => view.map(|v| v.to_string()),
-                _ => None,
-            },
             state: inner.state.keyword(),
             message,
             network: inner.network.as_str(),

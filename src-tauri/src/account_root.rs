@@ -36,6 +36,9 @@ pub const NO_WALLET_DIR: &str =
 /// What the wallet's node says when the account has no home: it has
 /// nowhere to keep its settings, so it is not started and nothing is
 /// saved.
+pub const NO_KEY_FILE: &str =
+    "This account has no home folder, so the wallet has no key to present to a node.";
+
 pub const NO_SETTINGS_DIR: &str =
     "This account has no home folder, so the wallet's node has nowhere to keep its settings and is not started.";
 
@@ -102,6 +105,21 @@ impl AccountRoot {
             Self::NoHome => Err(NO_WALLET_DIR.to_owned()),
             Self::NotMade { root, error } => Err(format!(
                 "The wallet could not make its folder {} ({error}), so there is no default wallet folder. Choose a folder for your wallets.",
+                root.display()
+            )),
+        }
+    }
+
+    /// This account's channel key for `network`, the one the CLI and the
+    /// wallet RPC of this account use (core RT-W12 D2), named in the root by
+    /// core (`key_file_in`). Without a root there is no key, and the words
+    /// say why.
+    pub fn client_key_file(&self, network: Network) -> Result<PathBuf, String> {
+        match self {
+            Self::Ready(root) => Ok(shekyl_rpc_transport::channel::key_file_in(root, network)),
+            Self::NoHome => Err(NO_KEY_FILE.to_owned()),
+            Self::NotMade { root, error } => Err(format!(
+                "The wallet could not make its folder {} ({error}), so it has no key to present to a node.",
                 root.display()
             )),
         }

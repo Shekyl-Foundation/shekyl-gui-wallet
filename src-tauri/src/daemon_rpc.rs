@@ -28,77 +28,110 @@
 
 //! The daemon's wire, read through core's client.
 //!
-//! Two legs, one target (shekyl-core `RPC_CHANNEL.md` RT-15: one target per
+//! One door, one target (shekyl-core `RPC_CHANNEL.md` RT-15: one target per
 //! client, never a ladder). The wallet's own node, the default, is called
-//! on its owner's leg ([`node_call`]): "this computer", peer-checked, with
-//! every grant, since the wallet started that node and is its host's
-//! administrator. A node address a person typed is called over HTTP
-//! ([`call`]), with whatever that node grants.
+//! on its owner's leg (the node's manager): "this computer", peer-checked,
+//! with every grant, since the wallet started that node and is its host's
+//! administrator. A service node on this computer, and a node on another
+//! computer, are called over the channel with this account's key, with
+//! what its operator enrolled (RT-W12; [`crate::node_link`]). No call goes
+//! to a node in plaintext.
 //!
 //! Every call is a row of `shekyl_rpc_types::wire`, made with
-//! [`Rpc::call`] over [`HttpRpc`], and every reply is core's own type
+//! [`shekyl_rpc_client::Rpc::call`], and every reply is core's own type
 //! (shekyl-core RK-D1). The wallet keeps no reply type of its own, so a
 //! wire change is a compile error here, never a field that silently reads
 //! zero.
 
-use std::time::Duration;
-
-use shekyl_rpc_client::{ErrorClass, Rpc, RpcError, RpcMethod};
+use shekyl_rpc_client::{ErrorClass, RpcError, RpcMethod};
 use shekyl_rpc_transport::local::LocalFault;
-use shekyl_rpc_transport::{HttpRpc, JsonRpcError};
+use shekyl_rpc_transport::JsonRpcError;
 
-/// How long one read may take before the wallet treats the node as gone.
-const CALL_TIMEOUT: Duration = Duration::from_secs(10);
+use crate::node_link::{Door, Pointed, Refused};
 
-/// The node's base URL: the configured daemon URL without `/json_rpc`,
-/// which the client adds itself.
-fn base(url: &str) -> &str {
-    let trimmed = url.trim_end_matches('/');
-    trimmed
-        .strip_suffix("/json_rpc")
-        .unwrap_or(trimmed)
-        .trim_end_matches('/')
+/// The node a read goes to, from one pointing of the wallet.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum NodeDoor {
+    /// A channel: to the node on another computer the person named, or to
+    /// the service node on this one, with the generation of the pointing
+    /// it was read from.
+    Channel(Pointed),
+    /// The wallet's own node, over its owner's leg, on the network the
+    /// pointing names.
+    Own(crate::state::NetworkType),
 }
 
-/// Call `M` on the node at `url`. `what` names, in the person's words,
-/// what the call was for; a refusal or failure is said in terms of it.
-pub(crate) async fn call<M: RpcMethod>(
-    url: &str,
-    request: M::Request,
-    what: &str,
-) -> Result<M::Reply, String>
-where
-    M::Request: Send,
-{
-    call_within::<M>(url, request, what, CALL_TIMEOUT).await
+/// The door the wallet reads now. The network, the node and the generation
+/// come from one read of the pointing, so a door never pairs a node named
+/// for one network with another, nor with a later pointing. With no node
+/// on another computer named, "this computer" is a channel when core
+/// resolves the network's rendezvous to the service's record now, never
+/// when the node's state last said so: a switch of network starts the
+/// node after it returns.
+pub(crate) async fn node_door(
+    state: &crate::state::AppState,
+    node: &crate::daemon_manager::DaemonManager,
+) -> NodeDoor {
+    door_at(state.pointing().await, state, node)
 }
 
-async fn call_within<M: RpcMethod>(
-    url: &str,
-    request: M::Request,
-    what: &str,
-    deadline: Duration,
-) -> Result<M::Reply, String>
-where
-    M::Request: Send,
-{
-    // One deadline for the whole exchange: with credentials in the URL,
-    // `HttpRpc::new` already talks to the node (its authentication
-    // challenge), and a node that stalls there must not hold the poll.
-    let exchange = async {
-        let rpc = HttpRpc::new(base(url).to_owned())
-            .await
-            .map_err(|e| format!("Could not reach the node for {what}: {e}"))?;
-        rpc.call::<M>(request).await.map_err(|e| said(&e, what))
+/// [`node_door`] for a pointing already read, so a reply built from the
+/// same read describes the same door.
+pub(crate) fn door_at(
+    pointing: crate::state::Pointing,
+    state: &crate::state::AppState,
+    node: &crate::daemon_manager::DaemonManager,
+) -> NodeDoor {
+    let crate::state::Pointing {
+        network: on,
+        remote,
+        generation,
+    } = pointing;
+    let network = on.network();
+    let door = match remote {
+        Some(remote) => Door::Remote(remote, network),
+        None => {
+            // Without an account root there is no key; core's own default
+            // then says so at the first read.
+            let key_file = state.root.client_key_file(network).ok();
+            if !node.reads_over_channel(network, key_file.as_deref()) {
+                return NodeDoor::Own(on);
+            }
+            Door::Service(network, key_file)
+        }
     };
-    tokio::time::timeout(deadline, exchange)
-        .await
-        .unwrap_or_else(|_| Err(format!("The node did not answer in time for {what}.")))
+    NodeDoor::Channel(Pointed { door, generation })
 }
 
-/// Call `M` on the wallet's node: over the owner's leg of the node this
-/// wallet started, or over HTTP at the node address a person typed. The
-/// target decides the leg; a failure on one is never retried on the other.
+impl NodeDoor {
+    /// The network this door reads, by core's name.
+    pub(crate) const fn network_name(&self) -> &'static str {
+        match self {
+            Self::Channel(Pointed {
+                door: Door::Remote(_, network) | Door::Service(network, _),
+                ..
+            }) => network.name(),
+            Self::Own(on) => on.as_str(),
+        }
+    }
+
+    /// The node on another computer this door reads, as the person typed
+    /// it; `None` for this computer's node, its service or the wallet's own.
+    pub(crate) fn remote_endpoint(&self) -> Option<String> {
+        match self {
+            Self::Channel(Pointed {
+                door: Door::Remote(remote, _),
+                ..
+            }) => Some(remote.input.endpoint.clone()),
+            Self::Channel(_) | Self::Own(_) => None,
+        }
+    }
+}
+
+/// Call `M` on the wallet's node: over the channel to the node the person
+/// named or the service node on this computer, or over the owner's leg of
+/// the node this wallet started. The door decides the leg; a failure on
+/// one is never retried on another.
 pub(crate) async fn node_call<M: RpcMethod>(
     state: &crate::state::AppState,
     node: &crate::daemon_manager::DaemonManager,
@@ -109,10 +142,68 @@ where
     M::Request: Send + 'static,
     M::Reply: Send + 'static,
 {
-    if let Some(address) = state.node_address().await {
-        return call::<M>(&address, request, what).await;
+    node_read::<M>(state, node, request, what)
+        .await
+        .map_err(|refused| refused.words)
+}
+
+/// [`node_call`], with the grant the node did not give this account when
+/// that is why it refused, for a page that says what to enroll.
+pub(crate) async fn node_read<M: RpcMethod>(
+    state: &crate::state::AppState,
+    node: &crate::daemon_manager::DaemonManager,
+    request: M::Request,
+    what: &str,
+) -> Result<M::Reply, Refused>
+where
+    M::Request: Send + 'static,
+    M::Reply: Send + 'static,
+{
+    node_read_at::<M>(state, node, &node_door(state, node).await, request, what).await
+}
+
+/// [`node_call`] through `door`. A command that reads more than once, or
+/// labels its reply with the network or the node, resolves the door once
+/// and reads every part through it, so one reply never mixes two nodes; a
+/// read through a door from before a change of node is refused
+/// ([`crate::node_link::Unheld::Moved`]).
+pub(crate) async fn node_call_at<M: RpcMethod>(
+    state: &crate::state::AppState,
+    node: &crate::daemon_manager::DaemonManager,
+    door: &NodeDoor,
+    request: M::Request,
+    what: &str,
+) -> Result<M::Reply, String>
+where
+    M::Request: Send + 'static,
+    M::Reply: Send + 'static,
+{
+    node_read_at::<M>(state, node, door, request, what)
+        .await
+        .map_err(|refused| refused.words)
+}
+
+/// [`node_read`] through `door` ([`node_call_at`]).
+pub(crate) async fn node_read_at<M: RpcMethod>(
+    state: &crate::state::AppState,
+    node: &crate::daemon_manager::DaemonManager,
+    door: &NodeDoor,
+    request: M::Request,
+    what: &str,
+) -> Result<M::Reply, Refused>
+where
+    M::Request: Send + 'static,
+    M::Reply: Send + 'static,
+{
+    match door {
+        NodeDoor::Channel(pointed) => {
+            crate::node_link::call::<M>(&state.link, pointed, request, what).await
+        }
+        NodeDoor::Own(network) => node
+            .own_call_on::<M>(*network, request, what)
+            .await
+            .map_err(Refused::from),
     }
-    node.own_call::<M>(request, what).await
 }
 
 /// A failed call on the owner's leg in the person's words. A failed peer
@@ -145,17 +236,18 @@ fn different_version(what: &str) -> String {
 pub(crate) fn said(e: &RpcError, what: &str) -> String {
     match e {
         // The connection does not hold the method's grant (`RPC_CHANNEL.md`
-        // §6.1): the wallet's own node gives it the view grants only.
+        // §6.1): the node did not enroll it for this account's key.
         RpcError::Refused(refusal) if refusal.class == ErrorClass::OutsideTheGrant => {
             format!("This node does not let this wallet see or change {what}.")
         }
         RpcError::Refused(refusal) => refusal.diagnostic.message.clone(),
         RpcError::NoSuchMethod(_) => different_version(what),
-        // Core's own sentences (`shekyl_rpc_client`): a failed peer check is
-        // a security failure, said whole; a service node says where it
-        // listens.
+        // A failed peer check is a security failure, said whole in core's
+        // sentence. A service that published no channel is said in the
+        // GUI's words: core's names the daemon's options (rule 81).
         RpcError::PeerCheck(_) => e.to_string(),
-        RpcError::Service(view) => shekyl_rpc_client::service_refusal(*view),
+        RpcError::Service(_) => crate::daemon_manager::SERVICE_CLOSED.to_owned(),
+        RpcError::Channel(fault, _) => crate::node_link::channel_words(*fault),
         other => format!("Could not read {what} from the node: {other}"),
     }
 }
@@ -176,18 +268,56 @@ mod tests {
         ))
     }
 
+    /// **A service on this computer that takes no wallet connections is
+    /// said as that, with what its operator does.** A service record with
+    /// no channel, resolved by core's own resolver, reaches the person as
+    /// the service's refusal, never as an unreadable key or bundle. Red
+    /// edit: in `said`, drop the `RpcError::Service` arm (it falls to the
+    /// generic words).
     #[test]
-    fn the_base_drops_json_rpc_and_slashes() {
-        assert_eq!(
-            base("http://127.0.0.1:12029/json_rpc"),
-            "http://127.0.0.1:12029"
+    fn a_service_with_no_channel_is_said_as_the_service_s_refusal() {
+        use shekyl_engine_core::Network;
+        use shekyl_rpc_rendezvous::{service_record_path, Instance, ServiceRecord};
+        use shekyl_rpc_transport::local::LocalTarget;
+        let dir = std::env::temp_dir().join(format!(
+            "shekyl-gui-service-closed-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        let (owner, services) = (dir.join("s"), dir.join("services"));
+        std::fs::create_dir_all(&owner).unwrap();
+        std::fs::create_dir_all(&services).unwrap();
+        std::fs::write(
+            service_record_path(
+                &services,
+                &Network::Regtest.network_id(),
+                &Instance::Default,
+            ),
+            ServiceRecord {
+                channel: None,
+                view: None,
+            }
+            .bytes(),
+        )
+        .unwrap();
+        let here = LocalTarget::test_override(
+            Network::Regtest,
+            &Instance::Default,
+            Some(&owner),
+            Some(&services),
         );
+        let Err(fault) = shekyl_rpc_transport::service_channel(&here, Network::Regtest, None)
+        else {
+            panic!("a service with no channel is no door");
+        };
         assert_eq!(
-            base("http://127.0.0.1:12029/json_rpc/"),
-            "http://127.0.0.1:12029"
+            said(&RpcError::from(fault), "the status"),
+            crate::daemon_manager::SERVICE_CLOSED
         );
-        assert_eq!(base("http://127.0.0.1:12029/"), "http://127.0.0.1:12029");
-        assert_eq!(base("http://127.0.0.1:12029"), "http://127.0.0.1:12029");
+        drop(std::fs::remove_dir_all(&dir));
     }
 
     #[test]
@@ -211,42 +341,6 @@ mod tests {
             "the node has no mining address",
         );
         assert_eq!(said(&e, "mining"), "the node has no mining address");
-    }
-
-    /// With credentials in the URL the client's construction already talks
-    /// to the node; a node that accepts and then never answers is still
-    /// bounded by the call's deadline.
-    #[tokio::test]
-    async fn a_node_that_stalls_the_authentication_challenge_times_out() {
-        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-        let port = listener.local_addr().unwrap().port();
-        let held = tokio::spawn(async move {
-            let mut open = Vec::new();
-            loop {
-                let (socket, _) = listener.accept().await.unwrap();
-                open.push(socket);
-            }
-        });
-        let url = format!("http://wallet:secret@127.0.0.1:{port}/json_rpc");
-        let started = std::time::Instant::now();
-        let err = call_within::<shekyl_rpc_client::wire::Version>(
-            &url,
-            shekyl_rpc_types::kinds::NoParams,
-            "the node's version",
-            Duration::from_millis(300),
-        )
-        .await
-        .expect_err("a silent node is not an answer");
-        held.abort();
-        assert_eq!(
-            err,
-            "The node did not answer in time for the node's version."
-        );
-        assert!(
-            started.elapsed() < Duration::from_secs(5),
-            "{:?}",
-            started.elapsed()
-        );
     }
 
     #[test]

@@ -47,9 +47,26 @@ export interface WalletStatus {
   connected: boolean;
   wallet_open: boolean;
   wallet_name: string | null;
-  daemon_address: string | null;
+  /** The node on another computer the wallet reads, as typed; `null` for
+   * this computer's node. */
+  remote_endpoint: string | null;
   network: string;
   synced: boolean;
+  /** Why the node refuses this wallet at every read, and what ends it;
+   * `null` when it answered, or is only away and is asked again at the
+   * next read. The wallet does not ask again on its own. */
+  refusal: StandingRefusal | null;
+}
+
+/** A refusal every read meets until someone acts. */
+export interface StandingRefusal {
+  /** Why, in the backend's words, with what the node's operator or the
+   * person does. */
+  words: string;
+  /** What ends it. `connect_again`: someone acts, then "Connect again"
+   * asks the node anew. `restart`: the wallet is closed and opened again,
+   * and "Connect again" is not offered, as it cannot help. */
+  remedy: "connect_again" | "restart";
 }
 
 /**
@@ -142,6 +159,26 @@ export interface MiningStatus {
    */
   start_pays_the_open_wallet: boolean;
 }
+
+/**
+ * A grant the node did not give this wallet, and the command its operator
+ * runs on the node's computer to give it (`node_link.rs`, `MissingGrant`).
+ */
+export interface MissingGrant {
+  /** The grant's name, as the operator's command spells it. */
+  grant: string;
+  command: string;
+}
+
+/**
+ * What `get_mining_status` reads: the miner's state, or the grant the node
+ * did not give this wallet. Once a grant is missing the page asks no more:
+ * the node refuses until its operator runs the command and the person
+ * connects again.
+ */
+export type MiningRead =
+  | ({ kind: "status" } & MiningStatus)
+  | ({ kind: "grant-missing" } & MissingGrant);
 
 export interface PqcStatus {
   enabled: boolean;
