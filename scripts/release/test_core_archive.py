@@ -288,7 +288,7 @@ class DaemonScratchTests(unittest.TestCase):
                 # The daemon's own predicate (shekyl-daemon-config's
                 # `Entry::writer`): an owner other than root or this account
                 # can write, because an owner can change the mode.
-                others_write = st.st_mode & 0o022 or st.st_uid not in (0, me)
+                others_write = bool(st.st_mode & 0o022) or st.st_uid not in (0, me)
                 self.assertFalse(others_write, f"{dir_}: mode {st.st_mode & 0o7777:04o} uid {st.st_uid}")
 
     def test_windows_keeps_the_account_s_own_temporary_directory(self):

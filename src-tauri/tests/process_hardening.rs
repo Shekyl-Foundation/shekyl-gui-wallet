@@ -90,8 +90,9 @@ fn raised(program: &str) -> Command {
 fn ended(mut child: Child) -> (String, ExitStatus, String) {
     let mut pipe = child.stderr.take().expect("piped stderr");
     // Read on a thread: a child that outlives the deadline is killed, and a
-    // process it started may still hold the pipe, so that read is never
-    // waited for.
+    // process it started may still hold the pipe, so the deadline's failure
+    // path never waits for the read. A child that ends in time has closed
+    // its end, and the read is joined.
     let reader = std::thread::spawn(move || {
         let mut text = String::new();
         pipe.read_to_string(&mut text).map(|_| text)
