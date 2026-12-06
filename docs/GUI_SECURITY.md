@@ -98,6 +98,20 @@ Spent-marking is unchanged: the engine's refresh is the sole settlement authorit
 - On `close_wallet`, the sync loop is cancelled and the scanner state is replaced with `(LedgerBlock::empty(), LedgerIndexes::empty())` (triggering Drop/zeroize on the old state)
 - On `shutdown` (window destroy), the same wipe occurs — sync loop cancelled and scanner state replaced
 
+## Process Hardening
+
+The first statement of the wallet's entry (`run` in `src-tauri/src/lib.rs`) is shekyl-core's `shekyl_process::start`, the call every core program starts with (core `DAEMON_CONFIG_CUTOVER.md` DC-Q21, DC-F46). It runs before the per-account root is made, a window opened or a wallet unlocked. Core's `rust/shekyl-process/src/harden.rs` is the full statement of what holds and what does not:
+
+- **Every Unix:** the core-file limit is zero on both bounds, so a crash writes no core and the process cannot raise the limit again.
+- **Linux:** `PR_SET_DUMPABLE` is cleared, so a process of the same account that is not root cannot `ptrace` the wallet or read its memory through `/proc`.
+- **FreeBSD:** `PROC_TRACE_CTL` is disabled, which refuses `ptrace` and `procfs` memory reads from any process, root included.
+- **Windows:** a fault ends the process through a top-level exception filter, before Windows Error Reporting's fault path, so no crash dump is written.
+- **The panic hook:** the release profile aborts on panic (`Cargo.toml`), and the hook writes `shekyl-wallet: panic in thread …` to standard error first. On Windows it ends the process the way a fault does, with `0xC0000409` and no dump. A Windows release build has no console, so there that line goes nowhere; the abort, and the absence of a dump, still hold.
+
+A process that cannot apply a step says which one on standard error and exits 1 without starting. Windows has no failing step.
+
+**What it does not cover: the webview's own processes.** The window's content runs in processes the webview starts: WebKitGTK's web and network processes on Linux, WebKit's on macOS, WebView2's on Windows. They hold the page, so they hold what the page shows, a seed phrase on the create page among it. A child inherits the zero core limit, so on Unix a helper's crash writes no core file either. But `PR_SET_DUMPABLE` resets when a child execs, and FreeBSD's trace control is not inherited across exec either, so a same-account process can attach to a helper. On Windows the helpers are WebView2's, outside the wallet's filter. See *Known OS-Level Exposures*, item 5.
+
 ## Seed/Password Entry Threat Model
 
 ### Known OS-Level Exposures
@@ -111,6 +125,8 @@ These are inherent to any desktop wallet with a GUI:
 3. **Webview profile isolation**: Tauri uses an isolated webview profile (not shared with the system browser). Browser extensions cannot access the wallet's DOM.
 
 4. **Screen capture**: The seed display page is visible to screen capture tools and remote desktop software.
+
+5. **The webview's processes**: The page, and so a seed phrase it shows, lives in the webview's own processes, which the wallet's process hardening does not cover (*Process Hardening*). A program running as the same account can attach to them and read what the page holds.
 
 ### Mitigations in Place
 
@@ -136,7 +152,7 @@ These are tracked for implementation in future releases:
 - [x] ~~**Clipboard access denial for seed fields**~~ — **declined 2026-09-25.** Denying the copy button does not deny the capability (the words are selectable text), and users denied a copy photograph the screen, which is worse. Ruled the other way: the button stays and is the mitigated path — Rust-side clear after 60 s and on leaving the page, with the warning shown at the moment of copying.
 - [x] **Automatic clipboard clearing** — Rust places the phrase (`copy_to_clipboard`), keeps only a SHA-256 digest, and arms a 60 s clear. Leaving the create page and destroying the window clear early, off the UI timer. A clear forgets the digest when the clipboard has changed or the OS clear succeeds, and leaves it tracked when a read or clear fails so the expiry task can retry. Another app's later clipboard value is not wiped. The webview has no clipboard capability.
 - [ ] **Memory-locked allocations** — `mlock()` on pages holding wallet secrets in the Rust process
-- [ ] **`prctl(PR_SET_DUMPABLE, 0)`** — suppress core dumps containing secrets on Linux
+- [x] **No core dump, no same-account tracer** — the wallet's process hardening (*Process Hardening*). The webview's processes stay outside it.
 
 ## Scanner State Persistence
 

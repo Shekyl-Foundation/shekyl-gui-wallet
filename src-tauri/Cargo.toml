@@ -56,6 +56,11 @@ shekyl-units = { path = "../../shekyl-core/rust/shekyl-units" }
 # root, read from the account interface as core names it (rule 83 IG-13),
 # and that root made as the daemon makes it.
 shekyl-os-account = { path = "../../shekyl-core/rust/shekyl-os-account" }
+# The first statement of the wallet's entry, as of every core program: no
+# core, no same-account tracer, and the panic hook, whose line names the
+# wallet and which on Windows ends a panic without a crash dump (shekyl-core
+# `DAEMON_CONFIG_CUTOVER.md` DC-Q21, DC-F46).
+shekyl-process = { path = "../../shekyl-core/rust/shekyl-process" }
 # Production: IncomingFact / HistoryOrder carry domain newtypes until the
 # Tauri JSON edge. Tests also construct StakingReadView fixtures with them.
 shekyl-types = { path = "../../shekyl-core/rust/shekyl-types" }
@@ -111,10 +116,12 @@ fips204 = { git = "https://github.com/Shekyl-Foundation/fips204", rev = "54b76cf
 # core's crates under this one, and the release gate reads the exe against
 # allowlists reviewed at core's settings: overflow checks on, as the fips204
 # entry above assumes, and an abort on panic in dev and release, so no panic
-# unwinds through state that holds a secret. The test and bench profiles set
-# no panic strategy: Cargo ignores one there, because the test harness
-# unwinds. A wallet that aborts leaves its node running: the node holds its
-# own owning connection (`node_launch.rs`).
+# unwinds through state that holds a secret. The abort writes no core: the
+# entry's first statement is core's process hardening (`lib.rs`, `run`). The
+# test and bench profiles set no panic strategy: Cargo ignores one there,
+# because the test harness unwinds. A wallet that aborts stops its node
+# cleanly: the abort closes the owning connection, and the node stops on its
+# own (`node_launch.rs`).
 [profile.dev]
 panic = "abort"
 overflow-checks = true
