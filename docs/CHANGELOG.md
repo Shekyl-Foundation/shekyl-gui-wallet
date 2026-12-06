@@ -2,6 +2,42 @@
 
 ## [Unreleased]
 
+- **The wallet builds on rustc 1.97.1.** shekyl-core moved to 1.97.1
+  because every rustc from 1.77 to 1.96 miscompiles a by-value `Copy`
+  argument (rust-lang/rust issue 155241), and it now refuses an older
+  compiler. `rust-toolchain.toml` and the release job pin 1.97.1. One new
+  clippy lint is fixed: the wallet list sorts by key.
+
+- **A node on another computer is read over its channel (core RT-W12).**
+  Settings, and the node editor shown before a wallet is open, name such a
+  node by the bundle its operator exported, its address, and the SOCKS
+  proxy for an onion address. Beneath it is this account's key for the
+  network: its fingerprint and the command the node's operator runs to
+  enroll it, with a copy button and "Connect again". A service node on
+  this computer is read over its loopback channel the same way, so "Use
+  the service's node" is gone. One held connection serves the status
+  reads, the Mining page and the wallet engine. A node that refuses the
+  key is said with the operator's command and is never retried on its
+  own. "Connect again" with a wallet open takes up an enrollment or a
+  grant for that wallet's engine too, not only for the status reads and
+  the Mining page. A bundle file is read through core's one bundle reader,
+  which refuses a file far longer than a bundle without reading it whole.
+  Importing a node's bundle again drops the connection made with
+  the old one, and is refused while a wallet is open on that node. A
+  node kept from an earlier session stays the node when its bundle is
+  gone: every read and a wallet's create or open say to import the bundle,
+  and the wallet never reads this computer's node in its place. Whether
+  "this computer" is the wallet's own node or a service is read from its
+  rendezvous at each read, so a read right after a change of network
+  never goes to the other network's node, and the Mining page polls a slow
+  node only after its last answer. The
+  wallet asks for every grant, and the node gives what it enrolled. When a node has not given the mining grant, the Mining page
+  names the grant and the exact command that adds it, and asks nothing
+  more until the person connects again. The plaintext HTTP client is gone,
+  and the wallet's own node is started without `--rpc-admin-listen none`,
+  which the daemon no longer accepts. The proxy item in FOLLOWUPS is closed
+  by this change.
+
 - **The balance shows money that is still syncing.** Core now leaves out of
   a send any output its curve tree is not ready to spend yet, which in
   practice is the window between opening a wallet and its first refresh

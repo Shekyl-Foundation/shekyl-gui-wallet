@@ -179,8 +179,8 @@ jobs:
           git -C ../shekyl-core submodule update --init --recursive --depth 1 --quiet
           echo "shekyl-core at $(git -C ../shekyl-core rev-parse HEAD)"
 
-      - name: Install Rust 1.94.0
-        uses: dtolnay/rust-toolchain@1.94.0
+      - name: Install Rust 1.97.1
+        uses: dtolnay/rust-toolchain@1.97.1
         with:
           components: rustfmt, clippy
           targets: ${{ startsWith(matrix.platform, 'macos') && matrix.tauri_target || '' }}

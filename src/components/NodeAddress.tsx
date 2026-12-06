@@ -1,6 +1,8 @@
 import { useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
-import type { DaemonConnection } from "../types/node";
+import { open as openDialog } from "@tauri-apps/plugin-dialog";
+import NodeAccessPanel from "./NodeAccessPanel";
+import type { DaemonConnection, RemoteInput } from "../types/node";
 
 interface Props {
   /** The connection in effect, as last read; `null` before the first read. */
@@ -10,49 +12,105 @@ interface Props {
 }
 
 /**
- * Which node the wallet reads: this computer's, the one the wallet starts,
- * or a node address a person typed. One editor, shown in Settings and
- * before a wallet is open, since a wallet cannot be made or opened against
- * a node that refuses it and Settings is reached only with one open.
+ * Which node the wallet reads: this computer's, or a node on another
+ * computer. One editor, shown in Settings and before a wallet is open,
+ * since a wallet cannot be made or opened against a node that refuses it
+ * and Settings is reached only with one open.
  *
- * An address is sent when the field holds one; an empty field is this
- * computer's node. A typed node stays typed until "Use this computer's
- * node". The backend's refusal is shown in its own words: with a wallet
- * open, the node it uses does not change until the wallet is closed.
+ * A node on another computer is named by three things: the bundle its
+ * operator exported (which proves the node is that node), its address,
+ * and, for an onion address, the SOCKS proxy Tor listens on. The bundle
+ * is imported first, for the wallet's network; then the address is saved.
+ * An empty address is this computer's node. A node on another computer
+ * stays named until "Use this computer's node". The backend's refusal is
+ * shown in its own words: with a wallet open, the node it uses does not
+ * change until the wallet is closed.
+ *
+ * Below the editor, this account's key: the node's operator lets the
+ * wallet in with the command shown there.
  */
 export default function NodeAddress({ connection, onApplied }: Props) {
-  // The field is the person's once they edit it; until then it shows the
-  // address in effect, so a later read never writes over what they type.
-  const [typed, setTyped] = useState<string | null>(null);
+  // The fields are the person's once they edit them; until then they show
+  // the node in effect, so a later read never writes over what they type.
+  const [typedEndpoint, setTypedEndpoint] = useState<string | null>(null);
+  const [typedSocks, setTypedSocks] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const inEffect = connection?.url ?? "";
-  const field = typed ?? inEffect;
-  const typedNode = connection !== null && connection.url !== null;
+  const endpoint = typedEndpoint ?? connection?.remote?.endpoint ?? "";
+  const socks = typedSocks ?? connection?.remote?.socks ?? "";
+  const remoteNode = connection !== null && connection.remote !== null;
 
-  async function apply(url: string | undefined) {
-    if (!connection) return;
+  async function run(work: () => Promise<DaemonConnection>) {
     setSaving(true);
     setError(null);
     try {
-      const applied = await invoke<DaemonConnection>("set_daemon_connection", {
-        network: connection.network,
-        ...(url === undefined ? {} : { url }),
-      });
-      setTyped(null);
-      onApplied(applied);
+      onApplied(await work());
     } catch (e) {
       setError(String(e));
     } finally {
       setSaving(false);
     }
   }
-  const save = () => apply(field.trim() === "" ? undefined : field.trim());
-  const takeThisComputer = () => apply(undefined);
+
+  function apply(remote: RemoteInput | null) {
+    if (!connection) return;
+    void run(async () => {
+      const applied = await invoke<DaemonConnection>("set_daemon_connection", {
+        network: connection.network,
+        ...(remote === null ? {} : { remote }),
+      });
+      setTypedEndpoint(null);
+      setTypedSocks(null);
+      return applied;
+    });
+  }
+
+  const save = () =>
+    apply(
+      endpoint.trim() === ""
+        ? null
+        : { endpoint: endpoint.trim(), socks: socks.trim() === "" ? null : socks.trim() },
+    );
+  const takeThisComputer = () => apply(null);
+
+  async function importBundle() {
+    if (!connection) return;
+    let picked: string | string[] | null;
+    try {
+      picked = await openDialog({ multiple: false, directory: false });
+    } catch (e) {
+      setError(String(e));
+      return;
+    }
+    if (typeof picked !== "string" || picked.length === 0) return;
+    const path = picked;
+    void run(() =>
+      invoke<DaemonConnection>("import_node_bundle", {
+        network: connection.network,
+        path,
+      }),
+    );
+  }
 
   return (
-    <div className="space-y-2">
+    <div className="space-y-3">
+      <div className="space-y-2">
+        <p className="text-xs text-purple-300">Node’s bundle</p>
+        <p className="text-[11px] text-purple-400">
+          {connection?.bundle_imported
+            ? `Imported for ${connection.network}. Import again to replace it.`
+            : "A node on another computer is read only once its operator’s bundle is imported."}
+        </p>
+        <button
+          type="button"
+          onClick={() => void importBundle()}
+          disabled={saving || !connection}
+          className="btn btn-secondary w-full text-xs"
+        >
+          Import the node’s bundle…
+        </button>
+      </div>
       <div className="space-y-2">
         <label className="text-xs text-purple-300" htmlFor="node-address">
           Node address
@@ -62,25 +120,36 @@ export default function NodeAddress({ connection, onApplied }: Props) {
           type="text"
           className="input font-mono text-sm"
           placeholder="Empty: this computer’s node"
-          value={field}
-          onChange={(e) => setTyped(e.target.value)}
+          value={endpoint}
+          onChange={(e) => setTypedEndpoint(e.target.value)}
+        />
+        <label className="text-xs text-purple-300" htmlFor="node-socks">
+          SOCKS proxy (for an onion address)
+        </label>
+        <input
+          id="node-socks"
+          type="text"
+          className="input font-mono text-sm"
+          placeholder="127.0.0.1:9050"
+          value={socks}
+          onChange={(e) => setTypedSocks(e.target.value)}
         />
         <p className="text-[11px] text-purple-400">
-          {typedNode
-            ? "A node address you typed: the wallet asks it over the network."
+          {remoteNode
+            ? "A node on another computer: the wallet reads it over its own encrypted connection."
             : "This computer’s node, the one the wallet starts."}
         </p>
       </div>
       <button
-        onClick={() => void save()}
+        onClick={save}
         disabled={saving || !connection}
         className="btn btn-secondary w-full text-xs"
       >
         {saving ? "Connecting..." : "Save & Reconnect"}
       </button>
-      {typedNode && (
+      {remoteNode && (
         <button
-          onClick={() => void takeThisComputer()}
+          onClick={takeThisComputer}
           disabled={saving}
           className="btn btn-ghost w-full text-xs"
         >
@@ -101,6 +170,9 @@ export default function NodeAddress({ connection, onApplied }: Props) {
           {warning}
         </p>
       ))}
+      {/* Keyed by network: a switch discards the previous network's key at
+          once, so its command is never shown under the new network's name. */}
+      {connection && <NodeAccessPanel key={connection.network} network={connection.network} />}
     </div>
   );
 }

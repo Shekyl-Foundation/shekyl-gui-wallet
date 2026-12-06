@@ -737,52 +737,34 @@ An open wallet on an unlocked computer is an open wallet.
 
 ### Daemon won't connect
 
-- Make sure `shekyld` is running. The wallet cannot function without it.
-- Check that the daemon URL in **Settings** matches the daemon's actual
-  address and port (default: `http://127.0.0.1:11029` for mainnet).
+- With no node named in **Settings**, the wallet reads this computer's
+  node: the one it starts, or this computer's service node if one runs on
+  the network. Nothing needs typing for either.
 - **The wallet and the daemon must be the same network.** A mainnet
   wallet pointed at a testnet daemon (or the other way around) is
   refused, with a message that names both sides. Point **Settings** at a
   daemon on the same network as the wallet, or switch the wallet's
   network to match.
+- **To use a node on another computer**, its operator gives you two
+  things, and you give them one:
+  1. The node's bundle. They export it on the node's computer with
+     `shekyl-cli rpc bundle show`; you import the file in **Settings**
+     with "Import the node's bundle…". It proves the node you reach is
+     that node. To replace it, import again; while a wallet is open on
+     that node, close the wallet first.
+  2. Its address and port. For an onion address, also enter the SOCKS
+     proxy your Tor listens on (for example `127.0.0.1:9050`).
+  3. In return, the command shown under "This wallet's key". The
+     operator runs it on the node's computer to let this wallet in. Then
+     press "Connect again".
 
-- **The daemon serves RPC to its own machine only.** `shekyld` binds
-  loopback: a wildcard (`0.0.0.0`) or network address is refused at
-  start, and `--confirm-external-bind` no longer exists. Nothing is
-  listening on the network, so opening the RPC port on a firewall is not
-  a step that can help.
-- **To use a node on another machine, bring its RPC port to this one.**
-  Forward the remote daemon's loopback port to your desktop over a
-  channel you already trust, **before starting the wallet**:
-
-  ```bash
-  ssh -L 11029:127.0.0.1:11029 you@your-node
-  ```
-
-  Then start the wallet and leave the daemon URL on `127.0.0.1`. The
-  wallet checks that port as it launches: if a daemon already answers
-  there it uses that one and does not start a daemon of its own, which is
-  what you want — the remote node is the node. The daemon at the far end
-  still binds only its own loopback; the tunnel crosses the network, not
-  the daemon.
-
-  **If the wallet is already running**, it has started its own daemon on
-  that port, and the forward above will refuse to open (`bind: Address
-  already in use`). Either quit the wallet and start over, or forward to a
-  free port instead and point **Settings** at it:
-
-  ```bash
-  ssh -L 21029:127.0.0.1:11029 you@your-node
-  ```
-
-  with the daemon URL set to `http://127.0.0.1:21029/json_rpc`. Note the
-  wallet will still run its own local daemon alongside in that case.
-
-  This wallet dials the daemon directly and has no Tor or SOCKS transport,
-  so a `.onion` daemon address cannot be used here; the `shekyl-cli`
-  wallet has `--proxy` for that.
-- Make sure the wallet and daemon are on the same network (both mainnet,
-  both testnet, etc.).
+  Until the operator has run that command, the wallet says so and shows
+  the command again; it does not keep asking the node.
+- **Mining on a node on another computer** needs the operator to give
+  this wallet the mining grant too. The Mining page names it and shows
+  the exact command; press "Connect again" once it has run.
+- **This computer's service node** lets the wallet in the same way: its
+  operator runs the command shown under "This wallet's key".
 
 ### Wallet bridge fails to initialize
 

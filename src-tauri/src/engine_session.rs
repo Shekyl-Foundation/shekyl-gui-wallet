@@ -93,6 +93,28 @@ impl EngineSession {
         self.engine.is_some()
     }
 
+    /// Whether the open wallet reads a node on another computer on
+    /// `network`, the node that network's bundle names.
+    pub(crate) fn reads_bundle_of(&self, network: Network) -> bool {
+        matches!(
+            &self.daemon_node,
+            Some(EngineNode::Channel {
+                pointed: crate::node_link::Pointed {
+                    door: crate::node_link::Door::Remote(_, on),
+                    ..
+                },
+                ..
+            }) if *on == network
+        )
+    }
+
+    /// Whether the open wallet's engine reads over the held channel. It
+    /// holds a clone of it, fixed when it opened, which only
+    /// [`crate::node_link::NodeLink::reopen`] moves.
+    pub(crate) fn reads_channel(&self) -> bool {
+        matches!(&self.daemon_node, Some(EngineNode::Channel { .. }))
+    }
+
     /// Create, restore, and open share this refusal so the wording stays one sentence.
     fn reject_if_open(&self) -> Result<(), String> {
         if self.is_open() {

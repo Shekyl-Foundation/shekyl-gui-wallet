@@ -226,9 +226,11 @@ shekyl-gui-wallet/
     src/
       lib.rs                # Tauri app builder, state management, command registration
       commands.rs           # Daemon + mining + wallet + staking + security commands
-      daemon_rpc.rs         # JSON-RPC + HTTP client for shekyld (chain, mining, curve tree)
+      daemon_rpc.rs         # Typed daemon calls for shekyld (chain, mining, curve tree)
+      node_link.rs          # The one held channel to a node on another computer or a service
+      remote_node.rs        # A node on another computer: address, SOCKS, bundle, account key
       engine_session.rs     # In-process Engine session: lifecycle, refresh, P-scan, staking
-      state.rs              # App state (daemon URL, network, HTTP client)
+      state.rs              # App state (node on another computer, network, held channel)
       main.rs               # Entry point
     tauri.conf.json         # App metadata, window config, bundle settings
     capabilities/           # Tauri 2 permission system

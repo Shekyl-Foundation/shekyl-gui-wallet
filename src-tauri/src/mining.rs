@@ -7,10 +7,12 @@
 //! wire, through core's client.
 //!
 //! They need the `mining-control` grant. The wallet's own node admits them
-//! on its owner's leg, where the wallet holds every grant. A node address a
-//! person typed is a view listener, which refuses them, and the page says
-//! so in the node's words (`daemon_rpc::said`). The miner pays the node's
-//! own `mine-address`, set when the node starts.
+//! on its owner's leg, where the wallet holds every grant. A node the
+//! wallet did not start, on another computer or a service on this one, is
+//! reached over the channel with what its operator enrolled; when that
+//! lacks the grant, the page is told which grant and the operator's command
+//! that adds it, and asks no more. The miner pays the node's own
+//! `mine-address`, set when the node starts.
 
 use serde::Serialize;
 use shekyl_rpc_client::wire::node::{AutoWord, MineStart, Threads};
@@ -46,8 +48,21 @@ pub struct MiningStatus {
     /// Whose address the miner pays, as far as this wallet can tell.
     pub payout: Payout,
     /// Whether Start mining here pays the open wallet. `false` on a node
-    /// address a person typed: its operator's address is paid, set or not.
+    /// the wallet did not start: its operator's address is paid, set or not.
     pub start_pays_the_open_wallet: bool,
+}
+
+/// What the Mining page reads: the miner's state, or the grant the node
+/// did not give this wallet, with the command that gives it. The page asks
+/// no more once a grant is missing: the node refuses until its operator
+/// runs the command and the person connects again.
+#[derive(Debug, Serialize)]
+#[serde(tag = "kind", rename_all = "kebab-case")]
+pub enum MiningRead {
+    /// The miner's state.
+    Status(MiningStatus),
+    /// The node did not give this wallet the grant mining needs.
+    GrantMissing(crate::node_link::MissingGrant),
 }
 
 /// Whose address the node's miner pays. The page says which, so a person
@@ -60,20 +75,20 @@ pub enum Payout {
     /// Another address, set on the wallet's own node for a wallet that is
     /// not open (Start mining moves it to the open wallet).
     AnotherWallet,
-    /// The address a node's operator set, on a node address a person
-    /// typed: Start mining does not change it.
+    /// The address a node's operator set, on a node the wallet did not
+    /// start: Start mining does not change it.
     SetByTheNode,
     /// None, on the wallet's own node: it posts no job, and Start mining
     /// gives it the open wallet's.
     Nothing,
-    /// None, on a node address a person typed: its operator sets one, and
-    /// Start mining does not.
+    /// None, on a node the wallet did not start: its operator sets one,
+    /// and Start mining does not.
     NoneOnTheNode,
 }
 
 impl Payout {
     /// Whether Start mining on this node pays the open wallet: on the
-    /// wallet's own node, never on a node address a person typed.
+    /// wallet's own node, never on a node it did not start.
     const fn start_pays_the_open_wallet(self) -> bool {
         match self {
             Self::OpenWallet | Self::AnotherWallet | Self::Nothing => true,
@@ -83,8 +98,8 @@ impl Payout {
 }
 
 /// Whose address `address` is, for the page.
-fn payout(address: Option<&str>, open_wallet: Option<&str>, typed_node: bool) -> Payout {
-    match (address, typed_node) {
+fn payout(address: Option<&str>, open_wallet: Option<&str>, others_node: bool) -> Payout {
+    match (address, others_node) {
         (None, false) => Payout::Nothing,
         (None, true) => Payout::NoneOnTheNode,
         (Some(_), true) => Payout::SetByTheNode,
@@ -96,12 +111,27 @@ fn payout(address: Option<&str>, open_wallet: Option<&str>, typed_node: bool) ->
 /// What a mining read or change is called when the node refuses it.
 const MINING: &str = "mining";
 
+/// The miner's state, or the grant the node did not give this wallet
+/// (Rick, 2026-12-04: the page names the grant and the operator's exact
+/// command, and never retries).
 #[tauri::command]
 pub async fn get_mining_status(
     state: State<'_, AppState>,
     node: State<'_, std::sync::Arc<crate::daemon_manager::DaemonManager>>,
-) -> Result<MiningStatus, String> {
-    let ms = daemon_rpc::node_call::<MineStatus>(&state, &node, NoParams, MINING).await?;
+) -> Result<MiningRead, String> {
+    // The door the read went through decides whose node it is, never a
+    // second read of the pointing after it.
+    let door = daemon_rpc::node_door(&state, &node).await;
+    let ms = match daemon_rpc::node_read_at::<MineStatus>(&state, &node, &door, NoParams, MINING)
+        .await
+    {
+        Ok(ms) => ms,
+        Err(crate::node_link::Refused {
+            missing: Some(missing),
+            ..
+        }) => return Ok(MiningRead::GrantMissing(missing)),
+        Err(refused) => return Err(refused.words),
+    };
     let open_wallet = {
         let eng = state.engine.lock().await;
         if eng.is_open() {
@@ -110,14 +140,17 @@ pub async fn get_mining_status(
             None
         }
     };
-    let typed_node = !state.targets_this_computer().await;
+    // Only the wallet's own node mines to the open wallet (Rick,
+    // 2026-11-23): a node on another computer, or a service, is its
+    // operator's.
+    let others_node = matches!(door, daemon_rpc::NodeDoor::Channel(_));
     let mut status = mining_status(ms);
     status.set_payout(payout(
         status.address.as_deref(),
         open_wallet.as_deref(),
-        typed_node,
+        others_node,
     ));
-    Ok(status)
+    Ok(MiningRead::Status(status))
 }
 
 impl MiningStatus {
@@ -155,8 +188,8 @@ fn mining_status(ms: shekyl_rpc_client::wire::node::MineStatus) -> MiningStatus 
 /// `INPUT_GRAMMAR.md` IG-12), so a node running with another address, or
 /// none, is stopped and started again with this one before the miner
 /// starts: one transaction in the node's manager, against the wallet open
-/// when it runs (`DaemonManager::start_mining`). A node address a person
-/// typed keeps the address its operator set.
+/// when it runs (`DaemonManager::start_mining`). A node the wallet did not
+/// start keeps the address its operator set.
 #[tauri::command]
 pub async fn start_mining_cmd(
     state: State<'_, AppState>,
@@ -164,15 +197,17 @@ pub async fn start_mining_cmd(
     threads: Option<u64>,
 ) -> Result<bool, String> {
     let threads = threads.map_or(Threads::Auto(AutoWord::Auto), |n| Threads::Count(Count(n)));
-    match state.node_address().await {
-        None => node.start_mining(threads).await?,
-        Some(address) => {
-            daemon_rpc::call::<shekyl_rpc_client::wire::MineStart>(
-                &address,
+    match daemon_rpc::node_door(&state, &node).await {
+        daemon_rpc::NodeDoor::Own(network) => node.start_mining(network, threads).await?,
+        daemon_rpc::NodeDoor::Channel(pointed) => {
+            crate::node_link::call::<shekyl_rpc_client::wire::MineStart>(
+                &state.link,
+                &pointed,
                 MineStart { threads },
                 MINING,
             )
-            .await?;
+            .await
+            .map_err(|refused| refused.words)?;
         }
     }
     Ok(true)
@@ -224,7 +259,7 @@ mod tests {
                 "difficulty": "0x2a3f1c",
                 "cause": null
             }))
-            .expect("a 4.11 mine_status reply");
+            .expect("a mine_status reply");
         let m = mining_status(ms);
         assert_eq!(m.hash_rate, Some(1200.0));
         assert_eq!(m.address.as_deref(), Some("SKL1abc"));
@@ -232,14 +267,14 @@ mod tests {
     }
 
     /// The page is told whose address the miner pays: the open wallet's,
-    /// another wallet's on the wallet's own node, or one a typed node's
-    /// operator set, which Start mining does not change. Red edit: report
-    /// `OpenWallet` for any address (a typed node's rewards would read as
-    /// the open wallet's).
+    /// another wallet's on the wallet's own node, or one the operator of a
+    /// node the wallet did not start set, which Start mining does not
+    /// change. Red edit: report `OpenWallet` for any address (another
+    /// node's rewards would read as the open wallet's).
     #[test]
     fn the_page_is_told_whose_address_the_miner_pays() {
         assert_eq!(payout(None, Some("SKL1a"), false), Payout::Nothing);
-        // A typed node with no address is not the wallet's to give one:
+        // Another's node with no address is not the wallet's to give one:
         // Start mining there pays whatever its operator sets. Red edit:
         // `(None, _) => Payout::Nothing`.
         assert_eq!(payout(None, Some("SKL1a"), true), Payout::NoneOnTheNode);

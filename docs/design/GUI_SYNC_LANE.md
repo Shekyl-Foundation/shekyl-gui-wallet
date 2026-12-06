@@ -22,7 +22,7 @@ sit held with nothing said.
 | Fact | Anchor |
 | --- | --- |
 | The GUI's installers carry `shekyld` and no tor. The release job builds `shekyld` on the runner with make/cmake and copies it into `src-tauri/binaries/`; nothing stages `tor/` or `tor-licenses/` | GUI `.github/workflows/release.yml:160-250`; `tauri.conf.json` `externalBin` is `shekyld` only |
-| The sidecar is spawned view-only on plaintext loopback: `--rpc-admin-listen none --rpc-view-listen 127.0.0.1:<port>`. No `tor`, `clearnet` or `tor-file` argument | GUI `src-tauri/src/daemon_manager.rs:115-124` |
+| The sidecar is spawned with no listener argument: `--config-file none --network <network>`, `--clearnet-listen none` unless inbound is on, the bundled `--tor-file`. The wallet and its engine read it over its owner's leg; the daemon has no admin listener (RT-W12), and the view listener is off by default | GUI `src-tauri/src/daemon_manager.rs` `sidecar_args` |
 | The view preset has no Status part and refuses the admin paths, mining among them | core `rust/shekyl-daemon-rpc/src/server.rs:658-669` (`SPECIFIED_ADMIN_ONLY_PATHS`); GUI `daemon_rpc.rs:298-344` calls `/start_mining`, `/stop_mining`, `/mining_status` |
 | No same-user socket or pipe exists in the daemon. RT-15 is ruled; RT-W10, which builds it, is "not authorized" | core `RPC_CHANNEL.md` §13; no `UnixListener` or named-pipe server in `shekyl-daemon-rpc` |
 | The supervisor's typed read (`Status`, `OwnTx`, `ManagedTorFix`, `Cause`, `render`) exists only on the increment-3 branch, in-process, in `shekyl-tor-control-client`. Nothing serves it on the RPC wire; `InfoHealth` has no Tor boolean | core `feat/tsr-inc3-lifecycle` `rust/shekyl-tor-control-client/src/supervisor/posture.rs`; `dev` `rust/shekyl-rpc-types/src/info.rs:114-133` |
@@ -204,13 +204,25 @@ carry Tor's own bytes as pinned.
     with a Retry, which waits again. The wallet never kills a node it did
     not start (Rick, 2026-11-17).
 - **One target, no fallback (core RT-15; Rick, 2026-11-18).** With no
-  address typed, the wallet and its engine read "this computer" over its
-  owner's leg, core's `DaemonTarget::ThisComputer`, named by its network
-  alone: core reads this account's and the service's rendezvous
-  directories itself, so the wallet assembles nothing; with one typed, that address, local or
-  not: it is the person's choice. There is no engine gate: the owner's leg
-  is the account's own socket or pipe, peer-checked at every dial. The
-  wallet's node opens no view listener. A failed peer check is latched as a
+  address typed, the wallet reads "this computer" where core's
+  `service_channel` resolves the network's rendezvous at that read: the
+  owner's leg of the wallet's own node when its path is there, else the
+  service's channel. It is never decided from the node's state, which a
+  switch of network updates only after the node restarts, and a read of
+  one network is never answered by another network's node. The engine's
+  own-node door is the owner's leg alone (`DaemonTarget::Owner`), never a
+  target core would resolve to a channel outside the held one. A node on another
+  computer is read over its channel (core RT-W12, D11): the person imports
+  the bundle its operator exported, and types its address and, for an
+  onion, the SOCKS proxy; the wallet presents this account's key, whose
+  fingerprint and enrollment command Settings shows. A node kept from an
+  earlier session stays the node when it can no longer be read (its bundle
+  removed): every read, and a wallet's create or open, says why, and the
+  wallet never reads this computer's node in its place until the person
+  imports the bundle again or names another node. There is no plaintext
+  leg: the owner's leg is the account's own socket or pipe, peer-checked
+  at every dial, and the wallet's node opens no view listener and has no
+  admin listener. A failed peer check is latched as a
   refusal and never retried. The latch is one, the node manager's `refused`
   state (`daemon_manager/engine.rs`): the wallet's own calls and the
   engine's client both set it, the notice says it, and while it stands the
@@ -218,17 +230,37 @@ carry Tor's own bytes as pinned.
   target. Only the failed check is latched: a node found, a node that
   failed and a service do not stand in the engine's way.
 - **One session guard.** The engine session's mutex is held by whatever
-  opens or closes a wallet and by whatever changes the network or the node
-  address, from the first read of them to the last write, and the node's
+  opens or closes a wallet and by whatever changes the network, the node
+  address or a node's bundle, from the first read of them to the last write, and the node's
   manager is told of the open or the close inside it. So no wallet opens
   on a network or a node that a change is replacing, and the manager hears
   of opens and closes in the order they happened.
 - **An open wallet keeps its node.** The engine keeps the node it was
   opened on for its scans and its sends (one target per client), so a
-  change of node address with a wallet open is refused in words until the
-  wallet is closed, as a change of network is. Saving the address already
-  in use is accepted and changes nothing. The node address can be named
-  before a wallet is open, beside the network ("Change node").
+  change of node with a wallet open is refused in words until the wallet
+  is closed, as a change of network is. So is replacing the bundle of the
+  node an open wallet reads: the bundle proves which node that is.
+  Saving the node already in use is accepted and changes nothing. The node can be named before a wallet is
+  open, beside the network ("Change node").
+- **One channel, held, never retried.** A node on another computer, and a
+  service on this one, are read over one held transport (`node_link.rs`):
+  the status reads, the Mining page and the engine share its pool, inside
+  the node's sessions per key, which the CLI and the wallet RPC of the
+  account share. A refusal of the key (not enrolled, revoked, not the
+  bundle's node) is said with the operator's command and is not retried:
+  the transport is rebuilt only on a change of node, a new bundle for the
+  node it reaches (a door compares the bundle's path, so the import drops
+  it), or "Connect again". With a wallet open on the channel, "Connect
+  again" reopens it in place (core `WalletChannel::reopen`): the engine
+  holds a clone of it from its open, so the pool every clone shares, the
+  engine's included, is renewed in place: its idle sessions close, and a
+  call already on it closes its session when it ends. With
+  none, the transport is dropped and its door is resolved again.
+  The wallet asks for every grant, as the other clients do, and the node
+  cuts the request to what it enrolled (Rick, 2026-11-26). A call refused
+  for a missing grant names the grant and the command that adds it to the
+  key's ceiling; the Mining page then asks no more until the person
+  connects again.
 - **Only a dial that says no node is there starts one.** Every fault of a
   dial of "this computer" is placed by one exhaustive function
   (`standing`), used at the start and while a found node stops: a service
@@ -239,10 +271,9 @@ carry Tor's own bytes as pinned.
   living node already runs with the arguments the settings give, so a
   start that failed is tried again when the same value is asked for.
 - **A service on this computer.** When "this computer"'s node on the
-  network is a service, the wallet starts no node beside it. It says so in
-  core's `service_refusal` and offers "Use the service's node", which makes
-  the service's view listener (from its rendezvous record) the typed
-  address.
+  network is a service, the wallet starts no node beside it and reads the
+  service over its loopback channel with this account's key; until the
+  service's operator enrolls the key, the refusal says the command.
 - **The miner follows the open wallet** under the lifecycle lock, against
   the wallet open when it runs, so an earlier open's hand-off never moves
   the miner back. If the move fails, the miner is stopped and the node's
@@ -380,8 +411,9 @@ when that adjustment lands.
    things no build sees:
    - the grant-reach test (`grant_reach_tests.rs`): the GUI's own calls
      against the owner's leg, the engine's `DAEMON_METHODS` against the
-     owner's leg and a typed node's view listener. A call a leg refuses
-     fails it.
+     owner's leg and a node on another computer enrolled at the wallet
+     preset. A call a leg refuses fails it, except mining, which names its
+     missing grant.
    - chain facts written into GUI text (lock windows, block spacing,
      descriptions of mechanisms): each comes from core, never a copy.
 4. The CLI's half is in core's tree. Its daemon calls are typed and its
