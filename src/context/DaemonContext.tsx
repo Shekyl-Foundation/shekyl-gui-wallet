@@ -30,8 +30,15 @@ export function DaemonProvider({ children }: { children: ReactNode }) {
   // directly during render is flagged).
   const [startedAt] = useState(() => Date.now());
   const hasEverConnectedRef = useRef(false);
+  // Each read is numbered; an answer older than the latest read begun is
+  // dropped, so a poll begun before "Connect again" never paints its
+  // refusal over the read that follows the reconnect (Bugbot on #110). The
+  // poll waits for its own read before the next, so only a refresh begins
+  // one beside it. Not state: never drawn.
+  const generation = useRef(0);
 
   const fetchData = useCallback(async () => {
+    const mine = ++generation.current;
     // Cheap probe first — in production this Tauri command never throws; it
     // reports `connected: false` on daemon unreachable. In tests `invoke`
     // is mocked and may resolve to undefined, so we defend against that too.
@@ -40,6 +47,7 @@ export function DaemonProvider({ children }: { children: ReactNode }) {
       const raw = await invoke<WalletStatus | undefined>("get_wallet_status");
       nextStatus = raw ?? null;
     } catch (e) {
+      if (mine !== generation.current) return;
       // Only happens if the Tauri bridge itself is broken, not on daemon
       // outages. Treat as hard error.
       setError(String(e));
@@ -48,6 +56,7 @@ export function DaemonProvider({ children }: { children: ReactNode }) {
       return;
     }
 
+    if (mine !== generation.current) return;
     setStatus(nextStatus);
     setConnected(nextStatus?.connected ?? false);
 
@@ -65,6 +74,7 @@ export function DaemonProvider({ children }: { children: ReactNode }) {
       invoke<PqcStatus>("get_pqc_status"),
       invoke<SecurityStatus>("get_security_status"),
     ]);
+    if (mine !== generation.current) return;
 
     if (healthRes.status === "fulfilled") setHealth(healthRes.value);
     if (pqcRes.status === "fulfilled") setPqc(pqcRes.value);

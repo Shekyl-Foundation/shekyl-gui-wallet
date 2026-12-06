@@ -50,21 +50,9 @@ use crate::validate;
 use crate::wallet_name;
 use shekyl_rpc_client::wire::chain::CurveSelect;
 use shekyl_rpc_client::wire::shared::Selector;
-use shekyl_rpc_client::wire::{CurveShow, DaemonStatus};
-use shekyl_rpc_types::kinds::NoParams;
+use shekyl_rpc_client::wire::CurveShow;
 
 // ─── Data types ──────────────────────────────────────────────────────────────
-
-#[derive(Debug, Serialize)]
-pub struct WalletStatus {
-    pub connected: bool,
-    pub wallet_open: bool,
-    pub wallet_name: Option<String>,
-    pub daemon_address: Option<String>,
-    pub network: String,
-    /// The node's own flag that it has caught up (`daemon_status`).
-    pub synced: bool,
-}
 
 #[derive(Debug, Serialize)]
 pub struct WalletFileInfo {
@@ -102,37 +90,6 @@ pub struct SecurityStatus {
 }
 
 // ─── Daemon-connected commands ───────────────────────────────────────────────
-
-#[tauri::command]
-pub async fn get_wallet_status(
-    state: State<'_, AppState>,
-    node: State<'_, std::sync::Arc<crate::daemon_manager::DaemonManager>>,
-) -> Result<WalletStatus, String> {
-    let address = state.node_address().await;
-    let network = state.network.read().await;
-    let wallet_open = *state.wallet_open.read().await;
-    let wallet_name = state.wallet_name.read().await.clone();
-
-    match daemon_rpc::node_call::<DaemonStatus>(&state, &node, NoParams, "the node's status").await
-    {
-        Ok(status) => Ok(WalletStatus {
-            connected: true,
-            wallet_open,
-            wallet_name,
-            daemon_address: address.clone(),
-            network: network.as_str().into(),
-            synced: status.synchronized,
-        }),
-        Err(_) => Ok(WalletStatus {
-            connected: false,
-            wallet_open,
-            wallet_name,
-            daemon_address: address.clone(),
-            network: network.as_str().into(),
-            synced: false,
-        }),
-    }
-}
 
 #[tauri::command]
 pub async fn get_pqc_status() -> Result<PqcStatus, String> {
@@ -185,7 +142,7 @@ pub async fn check_wallet_files(state: State<'_, AppState>) -> Result<Vec<Wallet
         });
     }
 
-    wallets.sort_by(|a, b| b.modified.cmp(&a.modified));
+    wallets.sort_by_key(|w| std::cmp::Reverse(w.modified));
     Ok(wallets)
 }
 
@@ -232,7 +189,7 @@ pub async fn set_wallet_dir(state: State<'_, AppState>, dir: String) -> Result<S
 /// follows the network from here on.
 #[tauri::command]
 pub async fn reset_wallet_dir(state: State<'_, AppState>) -> Result<String, String> {
-    let network = state.network.read().await.network();
+    let network = state.network().await.network();
     let default = state.root.default_wallet_dir(network)?;
     let display = default.to_string_lossy().to_string();
     let mut cfg = state.settings.load();

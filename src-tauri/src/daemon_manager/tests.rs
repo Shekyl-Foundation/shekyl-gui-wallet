@@ -31,8 +31,6 @@ fn the_sidecar_names_the_bundled_tor() {
         "none",
         "--network",
         "testnet",
-        "--rpc-admin-listen",
-        "none",
         "--clearnet-listen",
         "none",
         "--tor-file",
@@ -141,8 +139,10 @@ fn the_launch_names_the_mining_address_and_no_admin_listener() {
     );
     let at = args.iter().position(|a| a == "--mine-address").unwrap();
     assert_eq!(args[at + 1], OsString::from("SKL1abc"));
-    let admin = args.iter().position(|a| a == "--rpc-admin-listen").unwrap();
-    assert_eq!(args[admin + 1], OsString::from("none"));
+    // The daemon has no plaintext admin listener to turn off (RT-W12): the
+    // wallet reads its own node over the owner's leg, and passing the
+    // retired option would be refused.
+    assert!(!args.iter().any(|a| a == "--rpc-admin-listen"), "{args:?}");
     // No inbound clearnet listener (Rick, 2026-11-17).
     let listen = args.iter().position(|a| a == "--clearnet-listen").unwrap();
     assert_eq!(args[listen + 1], OsString::from("none"));
@@ -204,23 +204,37 @@ impl Drop for TestDir {
     }
 }
 
-/// **A service on this network: no node is launched, the words are core's,
-/// and the offer points the wallet at the service's view listener** (Rick,
-/// 2026-11-18). A service's rendezvous record names a view listener, and
-/// no node of this account answers at "this computer": the wallet starts
-/// no node beside the service (none is launched), says so in core's
-/// `service_refusal`, and "Use the service's node" makes that listener the
-/// typed address. Red edit: in `start_waiting_locked`, launch on
-/// `LocalFault::Service` as on `NotRunning` (a node is launched beside the
-/// service). Unix: the test names its own socket directory.
+/// A launch environment whose "this computer" is `dir`'s own: its socket
+/// directory `s` (an instance of its own on Windows), and a service
+/// rendezvous `services` that holds no record until a test writes one. No
+/// test then reads the rendezvous of the account or the machine it runs on.
+fn nowhere(dir: &Path) -> LaunchEnv {
+    LaunchEnv {
+        socket_dir: cfg!(unix).then(|| dir.join("s")),
+        instance: cfg!(windows).then(|| format!("t{}", std::process::id() % 60_000)),
+        service_rendezvous: Some(dir.join("services")),
+        ..LaunchEnv::default()
+    }
+}
+
+/// **A service on this network: no node is launched, and the wallet reads
+/// the service over its channel** (Rick, 2026-11-18; core RT-W12 D1). A
+/// service's rendezvous record is there, and no node of this account
+/// answers at "this computer": the wallet starts no node beside the service
+/// (none is launched), says so, and every read goes to the service's door,
+/// the channel with this account's key, never the owner's leg. Red edits:
+/// in `start_waiting_locked`, launch on `LocalFault::Service` as on
+/// `NotRunning` (a node is launched beside the service); in
+/// `daemon_rpc::node_door`, drop the service door (the reads go to the
+/// owner's leg, which a service does not serve). Unix: the test names its
+/// own socket directory.
 #[cfg(unix)]
 #[tokio::test(flavor = "multi_thread")]
-async fn a_service_on_the_network_launches_no_node_and_offers_its_view_listener() {
+async fn a_service_on_the_network_launches_no_node_and_is_read_over_its_channel() {
     use shekyl_rpc_rendezvous::{service_record_path, Instance, ServiceRecord};
     let dir = TestDir::new("service");
     let services = dir.0.join("services");
     std::fs::create_dir_all(&services).unwrap();
-    let view: std::net::SocketAddr = "127.0.0.1:12030".parse().unwrap();
     let network = NetworkType::Testnet;
     std::fs::write(
         service_record_path(
@@ -230,7 +244,7 @@ async fn a_service_on_the_network_launches_no_node_and_offers_its_view_listener(
         ),
         ServiceRecord {
             channel: None,
-            view: Some(view),
+            view: Some("127.0.0.1:12030".parse().unwrap()),
         }
         .bytes(),
     )
@@ -253,27 +267,26 @@ async fn a_service_on_the_network_launches_no_node_and_offers_its_view_listener(
         dm.launched().is_empty(),
         "no node is launched beside a service"
     );
-    assert_eq!(
-        status.message.as_deref(),
-        Some(shekyl_rpc_client::service_refusal(Some(view)).as_str()),
-        "core's words"
-    );
-    assert_eq!(status.service_view.as_deref(), Some("127.0.0.1:12030"));
+    assert_eq!(status.message.as_deref(), Some(SERVICE_WORDS));
 
     let state = crate::state::AppState::on(
         network,
         crate::gui_config::Store::none(),
         crate::account_root::AccountRoot::NoHome,
     );
-    let applied = crate::daemon_connection::point_at_service(&state, &dm)
-        .await
-        .expect("the offer");
-    assert_eq!(applied.url.as_deref(), Some("http://127.0.0.1:12030"));
+    let crate::daemon_rpc::NodeDoor::Channel(pointed) =
+        crate::daemon_rpc::node_door(&state, &dm).await
+    else {
+        panic!("a service is read over its channel");
+    };
     assert_eq!(
-        state.node_address().await.as_deref(),
-        Some("http://127.0.0.1:12030")
+        pointed.door,
+        crate::node_link::Door::Service(network.network(), None)
     );
-    assert!(!state.targets_this_computer().await);
+    assert!(matches!(
+        crate::engine_daemon::EngineNode::of(&state, &dm).await,
+        crate::engine_daemon::EngineNode::Channel { .. }
+    ));
 }
 
 /// A program that starts and never says it is ready: it ignores its
@@ -367,21 +380,12 @@ fn only_a_dial_that_says_no_node_is_there_starts_one() {
     ] {
         assert_eq!(standing(fault), Standing::Nothing);
     }
-    let view: std::net::SocketAddr = "127.0.0.1:12030".parse().unwrap();
-    assert_eq!(
-        standing(LocalFault::Service {
-            node: node(),
-            view: Some(view)
-        }),
-        Standing::Blocked(NodeState::Service(Some(view)))
-    );
-    assert_eq!(
-        standing(LocalFault::Service {
-            node: node(),
-            view: None
-        }),
-        Standing::Blocked(NodeState::Service(None))
-    );
+    for view in [Some("127.0.0.1:12030".parse().unwrap()), None] {
+        assert_eq!(
+            standing(LocalFault::Service { node: node(), view }),
+            Standing::Blocked(NodeState::Service)
+        );
+    }
     let check = LocalFault::PeerCheck("uid 0".to_owned());
     let words = check.to_string();
     assert_eq!(
@@ -402,19 +406,17 @@ fn only_a_dial_that_says_no_node_is_there_starts_one() {
 /// check's words, and the engine's way to "this computer" is refused in
 /// the same words with no dial: a client is not built, and the target core
 /// dials itself is not handed out, on the unstake path (`core_target`) or
-/// the stake's (`EngineNode::core_target`). A node address a person typed is
-/// theirs and is not behind the latch, loopback included: each path hands it
-/// back as typed. Red edits: in `engine_transport`, drop the read of the
+/// the stake's (`EngineNode::core_target`). A node on another computer the
+/// person named is not this computer and is not behind the latch: each
+/// path hands it back as named. Red edits: in `engine_transport`, drop the read of the
 /// latch (the engine dials the address the check failed at); in
 /// `EngineNode::core_target`, drop it (the stake's fill dials it).
 #[tokio::test(flavor = "multi_thread")]
 async fn a_failed_peer_check_is_one_latch_for_the_wallet_and_its_engine() {
     use crate::engine_daemon::{core_target, make_daemon, EngineNode};
     use shekyl_rpc_transport::DaemonTarget;
-    let dm = DaemonManager::new(
-        Ok(std::env::temp_dir().join("shekyl-gui-none")),
-        LaunchEnv::default(),
-    );
+    let here = TestDir::new("latch");
+    let dm = DaemonManager::new(Ok(here.0.join("settings")), nowhere(&here.0));
     let state = crate::state::AppState::on(
         NetworkType::Testnet,
         crate::gui_config::Store::none(),
@@ -441,68 +443,84 @@ async fn a_failed_peer_check_is_one_latch_for_the_wallet_and_its_engine() {
         "the stake's fill target is behind the same latch"
     );
 
-    let typed = "http://127.0.0.1:1";
-    *state.node_address.write().await = Some(typed.into());
+    let settings = std::env::temp_dir().join(format!(
+        "shekyl-gui-latch-{}-{}",
+        std::process::id(),
+        engine_session_nonce()
+    ));
+    let remote = crate::remote_node::offline_for_test(
+        &crate::account_root::AccountRoot::Ready(settings.clone()),
+        Network::Testnet,
+    );
+    state
+        .point(NetworkType::Testnet, Some(remote.clone()))
+        .await;
     let node = EngineNode::of(&state, &dm).await;
-    let EngineNode::Address { proxy, .. } = &node else {
-        panic!("a typed address is the node");
-    };
-    let proxy = proxy.clone();
+    assert!(
+        matches!(node, EngineNode::Channel { .. }),
+        "a node on another computer is the node"
+    );
+    let named = remote.target(Network::Testnet).unwrap();
     for (path, target) in [
         ("unstake", core_target(&state, &dm).await),
         ("stake", node.core_target(Network::Testnet).await),
     ] {
-        let Ok(DaemonTarget::Address {
-            url,
-            proxy: through,
-        }) = target
-        else {
-            panic!("{path}: a typed address is not behind the latch");
+        let Ok(DaemonTarget::Channel { node: got, .. }) = target else {
+            panic!("{path}: a node on another computer is not behind the latch");
+        };
+        let DaemonTarget::Channel { node: want, .. } = &named else {
+            unreachable!("a remote node is a channel");
         };
         assert_eq!(
-            (url.as_str(), &through),
-            (typed, &proxy),
-            "{path}: as typed"
+            (got.leg.to_string(), &got.bundle_file),
+            (want.leg.to_string(), &want.bundle_file),
+            "{path}: as named"
         );
     }
+    drop(std::fs::remove_dir_all(&settings));
 }
 
-/// An owner socket and an enrolled channel are their own doors, and this
-/// computer keeps the key file it was given. A latched peer check stands
-/// only in front of this computer. The session network rewrites this
-/// computer's network and does not rewrite a channel's. Red edits: fold
-/// `Owner` into `ThisComputer`; drop `key_file` when the target is rebuilt;
-/// give a channel the session's network.
+/// A nonce for a scratch name.
+fn engine_session_nonce() -> u128 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_nanos()
+}
+
+/// An owner socket and a channel are their own doors, and the wallet's
+/// own node is its owner's leg, never a target core would resolve to a
+/// channel outside the held one. A latched peer check stands only in front
+/// of the wallet's own node. The session network names the own node's leg
+/// and does not rewrite a channel's network. Red edits: fold `Owner` into
+/// `ThisComputer`; in `EngineNode::target`, hand back core's
+/// `DaemonTarget::ThisComputer` for the own node; give a channel the
+/// session's network.
 #[tokio::test(flavor = "multi_thread")]
 async fn an_owner_socket_and_a_channel_keep_the_target_they_were_given() {
-    use std::net::SocketAddr;
-    use std::path::{Path, PathBuf};
+    use std::path::Path;
 
     use shekyl_rpc_rendezvous::Instance;
-    use shekyl_rpc_transport::channel::{Leg, RemoteNode};
     use shekyl_rpc_transport::local::LocalTarget;
     use shekyl_rpc_transport::DaemonTarget;
 
-    use crate::engine_daemon::{self, EngineNode};
+    use crate::engine_daemon::EngineNode;
+    use crate::node_link::{Door, NodeLink, Pointed};
 
-    let dm = DaemonManager::new(
-        Ok(std::env::temp_dir().join("shekyl-gui-none")),
-        LaunchEnv::default(),
-    );
-    let key = PathBuf::from("rpc-client.key");
-    let here = EngineNode::from_target(
-        engine_daemon::this_computer(Network::Stagenet, Some(key.clone())),
-        &dm,
-    );
-    let DaemonTarget::ThisComputer { network, key_file } = here
-        .core_target(Network::Testnet)
-        .await
-        .expect("no latch yet")
-    else {
-        panic!("this computer stays this computer");
+    let dir = TestDir::new("doors");
+    let dm = DaemonManager::new(Ok(dir.0.join("settings")), nowhere(&dir.0));
+    let here = EngineNode::ThisComputer {
+        manager: std::sync::Arc::clone(&dm),
     };
-    assert_eq!(network, Network::Testnet, "the session's network");
-    assert_eq!(key_file, Some(key.clone()), "the target's key file");
+    let path_of = |target: &LocalTarget| target.path().map(Path::to_path_buf);
+    let Ok(DaemonTarget::Owner(leg)) = here.core_target(Network::Testnet).await else {
+        panic!("the wallet's own node is its owner's leg");
+    };
+    assert_eq!(
+        path_of(&leg),
+        path_of(&dm.target(Network::Testnet)),
+        "the session's network"
+    );
 
     dm.refuse("something other than your Shekyl node is answering".to_owned())
         .await;
@@ -515,24 +533,26 @@ async fn an_owner_socket_and_a_channel_keep_the_target_they_were_given() {
     let owner =
         LocalTarget::test_override(Network::Testnet, &Instance::Default, Some(socket), None);
     let owner_path = owner.path().map(|path| path.to_path_buf());
-    let owner_node = EngineNode::from_target(DaemonTarget::Owner(owner), &dm);
+    let owner_node = EngineNode::Owner(owner);
     let Ok(DaemonTarget::Owner(back)) = owner_node.core_target(Network::Mainnet).await else {
         panic!("an owner socket is not behind this computer's latch");
     };
     assert_eq!(back.path().map(|path| path.to_path_buf()), owner_path);
 
-    let bundle = PathBuf::from("operator.bundle");
-    let channel = EngineNode::from_target(
-        DaemonTarget::Channel {
-            network: Network::Testnet,
-            node: RemoteNode {
-                leg: Leg::ip(SocketAddr::from(([192, 0, 2, 1], 18081)), None),
-                bundle_file: bundle.clone(),
-            },
-            key_file: Some(key.clone()),
+    let settings = std::env::temp_dir().join(format!(
+        "shekyl-gui-doors-{}-{}",
+        std::process::id(),
+        engine_session_nonce()
+    ));
+    let root = crate::account_root::AccountRoot::Ready(settings.clone());
+    let remote = crate::remote_node::offline_for_test(&root, Network::Testnet);
+    let channel = EngineNode::Channel {
+        pointed: Pointed {
+            door: Door::Remote(remote.clone(), Network::Testnet),
+            generation: 0,
         },
-        &dm,
-    );
+        link: std::sync::Arc::new(NodeLink::default()),
+    };
     let DaemonTarget::Channel {
         network,
         node,
@@ -545,8 +565,12 @@ async fn an_owner_socket_and_a_channel_keep_the_target_they_were_given() {
         panic!("a channel stays a channel");
     };
     assert_eq!(network, Network::Testnet, "the channel's own network");
-    assert_eq!(node.bundle_file, bundle);
-    assert_eq!(key_file, Some(key));
+    assert_eq!(
+        node.bundle_file,
+        crate::remote_node::bundle_path(&root.settings_dir().unwrap(), Network::Testnet)
+    );
+    assert_eq!(key_file.as_deref(), remote.key_file());
+    drop(std::fs::remove_dir_all(&settings));
 }
 
 /// **Start mining pays the open wallet, and with none open it says so.**
@@ -561,7 +585,7 @@ async fn start_mining_needs_an_open_wallet() {
         LaunchEnv::default(),
     );
     let refused = dm
-        .start_mining(Threads::Auto(AutoWord::Auto))
+        .start_mining(NetworkType::Mainnet, Threads::Auto(AutoWord::Auto))
         .await
         .expect_err("no wallet is open");
     assert_eq!(refused, payout::NO_WALLET_TO_PAY);
@@ -570,6 +594,47 @@ async fn start_mining_needs_an_open_wallet() {
         !dm.runs_the_saved_settings().await,
         "no node runs, so no setting is applied"
     );
+}
+
+/// **Start mining on a network the node does not run yet is refused as
+/// the node starting, and the node of the network before is left alone**
+/// (Bugbot on #110). The wallet was switched to testnet, and a wallet
+/// opened there, before the relaunch moved the node off mainnet. The start
+/// is refused in the node-starting words, and mainnet's node is neither
+/// stopped nor started: nothing is launched, the manager still runs
+/// mainnet, and no miner address is set. Red edit: in `start_mining`, drop
+/// the check of the network.
+#[tokio::test(flavor = "multi_thread")]
+async fn start_mining_waits_for_the_node_of_its_network() {
+    use shekyl_rpc_client::wire::node::{AutoWord, Threads};
+    let dir = TestDir::new("mine-network");
+    let env = LaunchEnv {
+        // A program that is never run: the test fails if anything launches.
+        program: Some(dir.0.join("no-node-here")),
+        ..nowhere(&dir.0)
+    };
+    let dm = DaemonManager::new(Ok(dir.0.join("settings")), env);
+    {
+        let mut inner = dm.inner.write().await;
+        inner.network = NetworkType::Mainnet;
+        inner.state = NodeState::Running;
+        inner.open_wallet = Some("a testnet wallet's address".to_owned());
+    }
+    assert_eq!(
+        dm.start_mining(NetworkType::Testnet, Threads::Auto(AutoWord::Auto))
+            .await
+            .expect_err("the testnet node has not started"),
+        NODE_STARTING
+    );
+    assert!(dm.launched().is_empty(), "nothing is started");
+    let inner = dm.inner.read().await;
+    assert_eq!(inner.network, NetworkType::Mainnet);
+    assert_eq!(
+        inner.state,
+        NodeState::Running,
+        "mainnet's node is not stopped"
+    );
+    assert_eq!(inner.mine_address, None, "no miner address is set");
 }
 
 /// **Two settings changed at once both stick** (finding on #73). A Tor fix
@@ -679,4 +744,120 @@ async fn with_no_settings_dir_no_node_starts_and_no_setting_is_kept() {
         );
         assert!(!not_made.exists(), "nothing made the root");
     }
+}
+
+/// **"This computer" is read where core resolves it on the network the
+/// read names, never from the node's state** (finding on #110). A switch
+/// of network starts the node after the switch returns, so until then the
+/// state is the network before's. Here the state is a node running on
+/// mainnet and the wallet reads testnet: with no record at testnet's
+/// rendezvous the read is the own node's; with testnet's service record
+/// there, it is the service's channel, and the engine reads through the
+/// held link; with the state saying "service" and no record, it is the own
+/// node's again. The page's connection says the same at each step: the
+/// wallet reads its own node, then the service, then its own node again.
+/// Red edits: in `node_door`, decide by the state
+/// (`node.status().await.state != "service"` for the rendezvous's answer);
+/// in `in_effect`, decide `reads` by a named node alone (Copilot on #110).
+#[tokio::test(flavor = "multi_thread")]
+async fn this_computer_is_read_where_its_rendezvous_is_now_never_from_the_state() {
+    use crate::daemon_connection::{in_effect, NodeReads};
+    use crate::daemon_rpc::{node_door, NodeDoor};
+    use crate::engine_daemon::EngineNode;
+    use crate::node_link::Door;
+    use shekyl_rpc_rendezvous::{service_record_path, Instance, ServiceRecord};
+
+    let dir = TestDir::new("door-now");
+    let services = dir.0.join("services");
+    std::fs::create_dir_all(&services).unwrap();
+    let dm = DaemonManager::new(Ok(dir.0.join("settings")), nowhere(&dir.0));
+    let state = crate::state::AppState::on(
+        NetworkType::Testnet,
+        crate::gui_config::Store::none(),
+        crate::account_root::AccountRoot::NoHome,
+    );
+    {
+        let mut inner = dm.inner.write().await;
+        inner.network = NetworkType::Mainnet;
+        inner.state = NodeState::Running;
+    }
+    assert_eq!(
+        node_door(&state, &dm).await,
+        NodeDoor::Own(NetworkType::Testnet)
+    );
+    assert_eq!(in_effect(&state, &dm).await.reads, NodeReads::Own);
+
+    let record = service_record_path(
+        &services,
+        &Network::Testnet.network_id(),
+        &Instance::Default,
+    );
+    std::fs::write(
+        &record,
+        ServiceRecord {
+            channel: None,
+            view: None,
+        }
+        .bytes(),
+    )
+    .unwrap();
+    let NodeDoor::Channel(pointed) = node_door(&state, &dm).await else {
+        panic!("testnet's service is read over its channel, whatever the state says");
+    };
+    assert_eq!(pointed.door, Door::Service(Network::Testnet, None));
+    assert_eq!(
+        in_effect(&state, &dm).await.reads,
+        NodeReads::Service,
+        "the page is told the wallet reads the service, which names no node address"
+    );
+    assert!(
+        matches!(
+            EngineNode::of(&state, &dm).await,
+            EngineNode::Channel { .. }
+        ),
+        "the engine reads the service through the held link"
+    );
+
+    std::fs::remove_file(&record).unwrap();
+    dm.inner.write().await.state = NodeState::Service;
+    assert_eq!(
+        node_door(&state, &dm).await,
+        NodeDoor::Own(NetworkType::Testnet),
+        "no service at the rendezvous, whatever the state says"
+    );
+    assert_eq!(in_effect(&state, &dm).await.reads, NodeReads::Own);
+}
+
+/// **A read of one network is never answered by another network's
+/// node.** The wallet's node runs on mainnet, and the wallet was just
+/// pointed at testnet, whose node starts once the old one is gone. A read
+/// of testnet is told the node is starting, and dials nothing; a read of
+/// mainnet dials mainnet's leg. Red edit: in `own_target_on`, drop the
+/// check of the network.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_read_of_a_network_is_never_answered_by_another_network_s_node() {
+    use shekyl_rpc_client::wire::DaemonStatus;
+    use shekyl_rpc_types::kinds::NoParams;
+
+    let dir = TestDir::new("own-network");
+    let dm = DaemonManager::new(Ok(dir.0.join("settings")), nowhere(&dir.0));
+    {
+        let mut inner = dm.inner.write().await;
+        inner.network = NetworkType::Mainnet;
+        inner.state = NodeState::Running;
+    }
+    let read = |network| {
+        let dm = Arc::clone(&dm);
+        async move {
+            dm.own_call_on::<DaemonStatus>(network, NoParams, "the node's status")
+                .await
+                .expect_err("nothing answers in the test's directory")
+        }
+    };
+    assert_eq!(read(NetworkType::Testnet).await, NODE_STARTING);
+    assert_ne!(
+        read(NetworkType::Mainnet).await,
+        NODE_STARTING,
+        "mainnet's leg is dialled, and nothing answers there"
+    );
 }

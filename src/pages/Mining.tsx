@@ -1,4 +1,4 @@
-import { useEffect, useState, useCallback } from "react";
+import { useEffect, useRef, useState, useCallback } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import {
   Pickaxe,
@@ -13,7 +13,8 @@ import { useDaemon } from "../context/useDaemon";
 import { coinbaseLockText, formatSkl, formatHashRate } from "../lib/format";
 import { useChainConstants } from "../hooks/useChainConstants";
 import EmissionGauge from "../components/EmissionGauge";
-import type { MiningStatus } from "../types/daemon";
+import OperatorCommand from "../components/OperatorCommand";
+import type { MiningRead, MiningStatus, MissingGrant } from "../types/daemon";
 
 /** Whose address the miner pays, under the address itself. */
 const PAYOUT_WORDS: Record<MiningStatus["payout"], string> = {
@@ -27,7 +28,7 @@ const PAYOUT_WORDS: Record<MiningStatus["payout"], string> = {
 };
 
 export default function Mining() {
-  const { health } = useDaemon();
+  const { health, refresh } = useDaemon();
   const constants = useChainConstants();
   const lockWindow = coinbaseLockText(constants);
   const [status, setStatus] = useState<MiningStatus | null>(null);
@@ -37,33 +38,120 @@ export default function Mining() {
   // Why the node's miner could not be read: the node's own sentence, such
   // as a node that does not let this wallet see or change mining.
   const [statusError, setStatusError] = useState<string | null>(null);
+  // The grant the node did not give this wallet. While it is missing the
+  // page asks the node nothing: it would only refuse again. The person
+  // connects again once the node's operator has run the command.
+  const [missing, setMissing] = useState<MissingGrant | null>(null);
+  const [reconnecting, setReconnecting] = useState(false);
 
   const maxThreads =
     typeof navigator !== "undefined" && navigator.hardwareConcurrency
       ? navigator.hardwareConcurrency
       : 8;
 
-  // A chain, not awaits: state is set only after the read answers. The
-  // actions await it so their own state follows the fresh status.
-  const fetchStatus = useCallback(
-    (): Promise<void> =>
-      invoke<MiningStatus>("get_mining_status")
-        .then((ms) => {
-          setStatus(ms);
-          setStatusError(null);
-        })
-        .catch((e: unknown) => {
-          setStatus(null);
-          setStatusError(String(e));
-        }),
-    [],
-  );
+  // Each read takes the next number, and only the newest read's answer is
+  // applied. A read overtaken by a newer one changes nothing: clearing the
+  // poll does not cancel a read already sent, and its late answer would
+  // otherwise undo a newer one, such as a grant found missing. "Connect
+  // again" is offered only once the newest read has found the grant
+  // missing, so no read is out when it is pressed; leaving the page ends
+  // the poll through the poll's own flag, and an answer after that sets
+  // nothing.
+  const lastRead = useRef(0);
+  // The latest read sent, the poll's or an action's. It resolves, once
+  // that read has answered or failed, to whether the poll goes on: the
+  // poll decides from the answer itself, never from state read at a
+  // render, which lags the answer.
+  const lastAnswer = useRef<Promise<boolean>>(Promise.resolve(true));
 
+  // A chain, not awaits: state is set only after the read answers. The
+  // actions await it so their own state follows the fresh status. The
+  // poll goes on after a status and after a failure, and stops once the
+  // grant is found missing. A read overtaken by a newer one defers to it.
+  const fetchStatus = useCallback((): Promise<boolean> => {
+    const read = ++lastRead.current;
+    const newest = () => read === lastRead.current;
+    // Only a newer read overtakes one, and it is the latest answer by then.
+    const overtaken = (): Promise<boolean> => lastAnswer.current;
+    const answered: Promise<boolean> = invoke<MiningRead>("get_mining_status")
+      .then((answer) => {
+        if (!newest()) return overtaken();
+        setStatusError(null);
+        if (answer.kind === "grant-missing") {
+          setStatus(null);
+          setMissing({ grant: answer.grant, command: answer.command });
+          return false;
+        }
+        setStatus(answer);
+        setMissing(null);
+        return true;
+      })
+      .catch((e: unknown) => {
+        if (!newest()) return overtaken();
+        // A read that failed says nothing about the grant: the failure
+        // replaces a grant shown before, and the page polls as it does
+        // for any failed read, so it finds the grant again if it is
+        // still missing.
+        setStatus(null);
+        setMissing(null);
+        setStatusError(String(e));
+        return true;
+      });
+    lastAnswer.current = answered;
+    return answered;
+  }, []);
+
+  // The first read, sent before the poll starts so the poll waits for it.
   useEffect(() => {
     void fetchStatus();
-    const id = setInterval(fetchStatus, 5_000);
-    return () => clearInterval(id);
   }, [fetchStatus]);
+
+  // Polled while the node answers; started again once "Connect again"
+  // finds the grant. Each read is sent 5 s after the latest read has
+  // answered, the poll's or an action's, and only if that answer says the
+  // poll goes on; never on a fixed beat: a node slower than the beat would
+  // have every read overtaken by the next one, and no answer would ever be
+  // shown.
+  //
+  // `ended` only ever stops a loop: this effect was cleaned up (the page
+  // left, or the effect run again), and an answer it was waiting for must
+  // not start a second loop beside the new one.
+  useEffect(() => {
+    if (missing) return;
+    let ended = false;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const after = (goesOn: boolean) => {
+      if (goesOn && !ended) timer = setTimeout(tick, 5_000);
+    };
+    const tick = () => {
+      void lastAnswer.current.then((goesOn) =>
+        goesOn && !ended ? fetchStatus().then(after) : undefined,
+      );
+    };
+    void lastAnswer.current.then(after);
+    return () => {
+      ended = true;
+      clearTimeout(timer);
+    };
+  }, [fetchStatus, missing]);
+
+  // The held connection is dropped, so the node's grants are read anew,
+  // and the miner is read once: polling resumes unless the grant is still
+  // missing. The wallet's status is read again too, so a refusal the
+  // reconnect answered does not stay on the banner until the next poll.
+  async function handleReconnect() {
+    setReconnecting(true);
+    setError(null);
+    try {
+      await invoke("reconnect_node");
+      refresh();
+      await fetchStatus();
+    } catch (e) {
+      setError(String(e));
+    } finally {
+      setReconnecting(false);
+    }
+  }
 
   async function handleStart() {
     setLoading(true);
@@ -280,7 +368,27 @@ export default function Mining() {
           </p>
         )}
 
-        {status?.active ? (
+        {missing ? (
+          <div role="alert" className="space-y-2 rounded-lg border border-amber-500/40 bg-amber-500/10 p-3 text-xs text-amber-100">
+            <p>
+              This node has not given this wallet the{" "}
+              <span className="font-mono font-semibold">{missing.grant}</span>{" "}
+              grant, which mining needs. On the node’s computer, its operator
+              runs:
+            </p>
+            <OperatorCommand command={missing.command} />
+            <p className="text-amber-200/80">
+              The wallet does not ask the node again until you connect again.
+            </p>
+            <button
+              onClick={() => void handleReconnect()}
+              disabled={reconnecting}
+              className="btn btn-secondary w-full text-xs"
+            >
+              {reconnecting ? "Connecting..." : "Connect again"}
+            </button>
+          </div>
+        ) : status?.active ? (
           <button
             onClick={() => void handleStop()}
             disabled={loading}

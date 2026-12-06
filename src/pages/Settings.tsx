@@ -44,8 +44,8 @@ export default function Settings() {
   // Closing the wallet is how the node or the network it uses is changed:
   // an open wallet keeps both.
   const { lockWallet } = useWallet();
-  // The connection in effect, as the backend keeps it: the node address a
-  // person typed (none for this computer's node) and the network the
+  // The connection in effect, as the backend keeps it: the node on another
+  // computer a person named (none for this computer's node) and the network the
   // wallet is on. The backend is the one source for both; the node's
   // health is not, since it is unread while the node is away and follows
   // a switch only once the node has restarted.
@@ -69,14 +69,14 @@ export default function Settings() {
   const loadDaemonInfo = useCallback(async () => {
     const generation = ++readGeneration.current;
     try {
-      // A wallet that starts pointed at somebody else's daemon says so on
-      // sight, not only in the session where the URL was typed.
+      // A wallet that starts pointed at somebody else's node says so on
+      // sight, not only in the session where the node was named.
       const current = await invoke<DaemonConnection>(
         "daemon_connection_disclosures",
       );
-      // The URL as well as its warnings: the field is what "Save &
+      // The node as well as its warnings: the fields are what "Save &
       // Reconnect" writes back, so showing the default beside a warning
-      // about the configured daemon would quietly revert the operator's
+      // about the configured node would quietly revert the person's
       // choice the next time they pressed it.
       if (generation !== readGeneration.current) return;
       setConnection(current);
@@ -142,7 +142,7 @@ export default function Settings() {
     }
   }
 
-  // The backend applied a change of network or of node address.
+  // The backend applied a change of network, of node, or of its bundle.
   function applied(now: DaemonConnection) {
     setConnection(now);
     refresh();
@@ -153,7 +153,7 @@ export default function Settings() {
     setSaving(true);
     setNetworkError(null);
     try {
-      // No URL: the backend points at this computer's node, and relaunches
+      // No node: the backend points at this computer's node, and relaunches
       // the wallet's own node on the network.
       applied(
         await invoke<DaemonConnection>("set_daemon_connection", { network: net }),
@@ -242,9 +242,10 @@ export default function Settings() {
 
         {/* The fix in force is the wallet's own node's, and its way back
             restarts that node: shown only while the wallet reads that
-            node, never beside the read of a node address a person typed. */}
+            node, never beside the read of a node on another computer or
+            of this computer's node run as a service. */}
         <TorSettings
-          inForce={connection?.url ? null : (daemonSettings?.tor_fix ?? null)}
+          inForce={connection?.reads === "own" ? (daemonSettings?.tor_fix ?? null) : null}
           onChanged={() => void loadDaemonInfo()}
         />
 
