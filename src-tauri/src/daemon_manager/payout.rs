@@ -17,7 +17,8 @@ use shekyl_rpc_client::wire::node::{MineStart, Threads};
 use shekyl_rpc_client::wire::{MineStatus, MineStop};
 use shekyl_rpc_types::kinds::{Count, NoParams};
 
-use super::{DaemonManager, NodeState};
+use super::{DaemonManager, NodeState, NODE_STARTING};
+use crate::state::NetworkType;
 
 /// What starting the miner says with no wallet open: the reward needs an
 /// address to be paid to, and the wallet never mines to one it cannot show.
@@ -32,15 +33,35 @@ impl DaemonManager {
     /// A wallet opened meanwhile is reconciled before this or after it,
     /// never in between ([`Self::reconcile_payout`]), so the miner never
     /// starts on an address chosen before a later wallet opened.
-    pub async fn start_mining(self: &Arc<Self>, threads: Threads) -> Result<(), String> {
+    ///
+    /// `network` is the network the person mines on, read with the door.
+    /// Until a switch has started the node on it, the node is the network
+    /// before's: the start is refused as the node starting, before anything
+    /// is stopped or started, so that node is never restarted to pay a
+    /// wallet of another network ([`Self::own_call_on`]'s rule).
+    pub async fn start_mining(
+        self: &Arc<Self>,
+        network: NetworkType,
+        threads: Threads,
+    ) -> Result<(), String> {
         let _lifecycle = self.lifecycle.lock().await;
-        let open = self.inner.read().await.open_wallet.clone();
+        let (runs, open) = {
+            let inner = self.inner.read().await;
+            (inner.network, inner.open_wallet.clone())
+        };
+        if runs != network {
+            return Err(NODE_STARTING.to_owned());
+        }
         let open = open.ok_or_else(|| NO_WALLET_TO_PAY.to_owned())?;
         self.mine_to_locked(&open).await?;
         self.inner.write().await.payout_fault = None;
-        self.own_call::<shekyl_rpc_client::wire::MineStart>(MineStart { threads }, "mining")
-            .await
-            .map(drop)
+        self.own_call_on::<shekyl_rpc_client::wire::MineStart>(
+            network,
+            MineStart { threads },
+            "mining",
+        )
+        .await
+        .map(drop)
     }
 
     /// The restart half of [`Self::start_mining`] alone, for a test that

@@ -55,30 +55,38 @@ export default function Mining() {
   // read already sent, and its late answer would otherwise undo a newer
   // one, such as a grant found missing.
   const lastRead = useRef(0);
-  // Settles when the latest read sent, the poll's or an action's, has
-  // answered or failed: the poll waits for it, so it never sends a read
-  // while another is still out.
-  const lastAnswer = useRef<Promise<void>>(Promise.resolve());
+  // The latest read sent, the poll's or an action's. It resolves, once
+  // that read has answered or failed, to whether the poll goes on: the
+  // poll decides from the answer itself, never from state read at a
+  // render, which lags the answer.
+  const lastAnswer = useRef<Promise<boolean>>(Promise.resolve(true));
 
   // A chain, not awaits: state is set only after the read answers. The
-  // actions await it so their own state follows the fresh status.
-  const fetchStatus = useCallback((): Promise<void> => {
+  // actions await it so their own state follows the fresh status. The
+  // poll goes on after a status and after a failure, and stops once the
+  // grant is found missing. A read overtaken by a newer one defers to it;
+  // overtaken by leaving the page, or by "Connect again" before its own
+  // read is sent, it ends the poll.
+  const fetchStatus = useCallback((): Promise<boolean> => {
     const read = ++lastRead.current;
     const newest = () => read === lastRead.current;
-    const answered = invoke<MiningRead>("get_mining_status")
+    const overtaken = (): Promise<boolean> | boolean =>
+      lastAnswer.current === answered ? false : lastAnswer.current;
+    const answered: Promise<boolean> = invoke<MiningRead>("get_mining_status")
       .then((answer) => {
-        if (!newest()) return;
+        if (!newest()) return overtaken();
+        setStatusError(null);
         if (answer.kind === "grant-missing") {
           setStatus(null);
           setMissing({ grant: answer.grant, command: answer.command });
-        } else {
-          setStatus(answer);
-          setMissing(null);
+          return false;
         }
-        setStatusError(null);
+        setStatus(answer);
+        setMissing(null);
+        return true;
       })
       .catch((e: unknown) => {
-        if (!newest()) return;
+        if (!newest()) return overtaken();
         // A read that failed says nothing about the grant: the failure
         // replaces a grant shown before, and the page polls as it does
         // for any failed read, so it finds the grant again if it is
@@ -86,12 +94,13 @@ export default function Mining() {
         setStatus(null);
         setMissing(null);
         setStatusError(String(e));
+        return true;
       });
     lastAnswer.current = answered;
     return answered;
   }, []);
 
-  // Leaving the page overtakes every read still out.
+  // Leaving the page overtakes every read still out, and so ends the poll.
   useEffect(() => {
     const reads = lastRead;
     return () => {
@@ -104,24 +113,31 @@ export default function Mining() {
     void fetchStatus();
   }, [fetchStatus]);
 
-  // Polled while the node answers; never while a grant is missing. Each
-  // read is sent 5 s after the poll's last read has answered, and only once
-  // any read an action sent since has answered too; never on a fixed beat:
-  // a node slower than the beat would have every read overtaken by the
-  // next one, and no answer would ever be shown.
+  // Polled while the node answers; started again once "Connect again"
+  // finds the grant. Each read is sent 5 s after the latest read has
+  // answered, the poll's or an action's, and only if that answer says the
+  // poll goes on; never on a fixed beat: a node slower than the beat would
+  // have every read overtaken by the next one, and no answer would ever be
+  // shown.
+  //
+  // `ended` only ever stops a loop: this effect was cleaned up (the page
+  // left, or the effect run again), and an answer it was waiting for must
+  // not start a second loop beside the new one.
   useEffect(() => {
     if (missing) return;
-    let live = true;
+    let ended = false;
     let timer: ReturnType<typeof setTimeout> | undefined;
-    const next = () => {
-      if (!live) return;
-      timer = setTimeout(() => {
-        void lastAnswer.current.then(() => (live ? fetchStatus().then(next) : undefined));
-      }, 5_000);
+    const after = (goesOn: boolean) => {
+      if (goesOn && !ended) timer = setTimeout(tick, 5_000);
     };
-    void lastAnswer.current.then(next);
+    const tick = () => {
+      void lastAnswer.current.then((goesOn) =>
+        goesOn && !ended ? fetchStatus().then(after) : undefined,
+      );
+    };
+    void lastAnswer.current.then(after);
     return () => {
-      live = false;
+      ended = true;
       clearTimeout(timer);
     };
   }, [fetchStatus, missing]);

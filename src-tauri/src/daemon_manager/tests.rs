@@ -585,7 +585,7 @@ async fn start_mining_needs_an_open_wallet() {
         LaunchEnv::default(),
     );
     let refused = dm
-        .start_mining(Threads::Auto(AutoWord::Auto))
+        .start_mining(NetworkType::Mainnet, Threads::Auto(AutoWord::Auto))
         .await
         .expect_err("no wallet is open");
     assert_eq!(refused, payout::NO_WALLET_TO_PAY);
@@ -594,6 +594,47 @@ async fn start_mining_needs_an_open_wallet() {
         !dm.runs_the_saved_settings().await,
         "no node runs, so no setting is applied"
     );
+}
+
+/// **Start mining on a network the node does not run yet is refused as
+/// the node starting, and the node of the network before is left alone**
+/// (Bugbot on #110). The wallet was switched to testnet, and a wallet
+/// opened there, before the relaunch moved the node off mainnet. The start
+/// is refused in the node-starting words, and mainnet's node is neither
+/// stopped nor started: nothing is launched, the manager still runs
+/// mainnet, and no miner address is set. Red edit: in `start_mining`, drop
+/// the check of the network.
+#[tokio::test(flavor = "multi_thread")]
+async fn start_mining_waits_for_the_node_of_its_network() {
+    use shekyl_rpc_client::wire::node::{AutoWord, Threads};
+    let dir = TestDir::new("mine-network");
+    let env = LaunchEnv {
+        // A program that is never run: the test fails if anything launches.
+        program: Some(dir.0.join("no-node-here")),
+        ..nowhere(&dir.0)
+    };
+    let dm = DaemonManager::new(Ok(dir.0.join("settings")), env);
+    {
+        let mut inner = dm.inner.write().await;
+        inner.network = NetworkType::Mainnet;
+        inner.state = NodeState::Running;
+        inner.open_wallet = Some("a testnet wallet's address".to_owned());
+    }
+    assert_eq!(
+        dm.start_mining(NetworkType::Testnet, Threads::Auto(AutoWord::Auto))
+            .await
+            .expect_err("the testnet node has not started"),
+        NODE_STARTING
+    );
+    assert!(dm.launched().is_empty(), "nothing is started");
+    let inner = dm.inner.read().await;
+    assert_eq!(inner.network, NetworkType::Mainnet);
+    assert_eq!(
+        inner.state,
+        NodeState::Running,
+        "mainnet's node is not stopped"
+    );
+    assert_eq!(inner.mine_address, None, "no miner address is set");
 }
 
 /// **Two settings changed at once both stick** (finding on #73). A Tor fix

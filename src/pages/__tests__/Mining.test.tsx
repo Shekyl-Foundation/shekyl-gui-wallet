@@ -288,6 +288,56 @@ describe("Mining", () => {
   });
 
   /**
+   * The poll goes on only if the latest answer says so (Bugbot on #110).
+   * The poll's timer fires while Start's read is out, and that read finds
+   * the grant missing: the poll sends nothing more, and the grant and its
+   * command stay shown until "Connect again". Red edit: in the poll's
+   * tick, decide from the effect's own flag alone, as the render-time
+   * `live` did, which flips only at the render after the answer.
+   */
+  it("sends no read after an action's read finds the grant missing", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: false });
+    try {
+      const command = `shekyl-cli rpc client set ${"12".repeat(32)} --ceiling wallet mining-control`;
+      let reads = 0;
+      vi.mocked(invoke).mockImplementation(answering((cmd: string) => {
+        if (cmd === "start_mining_cmd") return true;
+        if (cmd !== "get_mining_status") return null;
+        reads += 1;
+        if (reads === 1) return miningStatus(false);
+        return new Promise((resolve) =>
+          setTimeout(
+            () => resolve({ kind: "grant-missing", grant: "mining-control", command }),
+            3_000,
+          ),
+        );
+      }));
+      renderMining();
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(4_000);
+      });
+      expect(reads).toBe(1);
+      await act(async () => {
+        fireEvent.click(screen.getByRole("button", { name: /Start Mining/ }));
+        await vi.advanceTimersByTimeAsync(0);
+      });
+      expect(reads).toBe(2);
+      // The poll's timer fires at 5 s, while Start's read is out.
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(3_000);
+      });
+      expect(screen.getByText(command)).toBeInTheDocument();
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(30_000);
+      });
+      expect(reads).toBe(2);
+      expect(screen.getByText(command)).toBeInTheDocument();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  /**
    * A node slower than the poll's beat is still read: the next read is
    * sent only after the one before has answered, so every answer is the
    * newest and is shown, the status and a missing grant alike. Red edit:

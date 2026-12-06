@@ -196,7 +196,7 @@ pub async fn start_mining_cmd(
 ) -> Result<bool, String> {
     let threads = threads.map_or(Threads::Auto(AutoWord::Auto), |n| Threads::Count(Count(n)));
     match daemon_rpc::node_door(&state, &node).await {
-        daemon_rpc::NodeDoor::Own(_) => node.start_mining(threads).await?,
+        daemon_rpc::NodeDoor::Own(network) => node.start_mining(network, threads).await?,
         daemon_rpc::NodeDoor::Channel(pointed) => {
             crate::node_link::call::<shekyl_rpc_client::wire::MineStart>(
                 &state.link,

@@ -210,7 +210,7 @@ async fn start_mining_pays_the_wallet_open_when_it_runs() {
     let second = wallet_address(&dm, &dir, "second").await;
 
     dm.wallet_is_reconciled(&first).await;
-    dm.start_mining(Threads::Count(Count(1)))
+    dm.start_mining(NetworkType::Testnet, Threads::Count(Count(1)))
         .await
         .expect("mining starts for the first wallet");
     let mining = miner(&dm).await;
@@ -227,7 +227,7 @@ async fn start_mining_pays_the_wallet_open_when_it_runs() {
 
     // The second wallet opens, and its reconciling is only spawned.
     dm.wallet_is(Some(second.clone())).await;
-    dm.start_mining(Threads::Count(Count(1)))
+    dm.start_mining(NetworkType::Testnet, Threads::Count(Count(1)))
         .await
         .expect("mining starts for the wallet open now");
     let settled = Instant::now() + SETTLES;
