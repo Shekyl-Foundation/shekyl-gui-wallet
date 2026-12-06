@@ -95,7 +95,10 @@ fn ended(mut child: Child) -> (String, ExitStatus, String) {
     let mut pipe = child.stderr.take().expect("piped stderr");
     // Read on a thread, and wait for it with a bound: the read ends at EOF,
     // which a process the child started can hold off after the child ends.
-    // The deadline's failure path does not wait for it at all.
+    // The thread is never joined. The failure paths do not wait for it,
+    // and a thread still blocked here when the test binary exits ends with
+    // the process, so it cannot hang the run; joining it would bring back
+    // the unbounded wait.
     let (sent, read) = std::sync::mpsc::channel();
     std::thread::spawn(move || {
         let mut text = String::new();
