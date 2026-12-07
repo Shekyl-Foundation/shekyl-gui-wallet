@@ -2,6 +2,19 @@
 
 ## [Unreleased]
 
+- **serde_json is 1.0.157 (RUSTSEC-2026-0649, -0650).** Older versions
+  skip validation when a `RawValue` is built from a map, and parsing an
+  untrusted `Value` can overflow the stack. The lock moves to core's
+  version.
+
+- **Core can call the drift check as a report.** `core-drift.yml` takes an
+  `advisory` input: a failing core checkout, `cargo check` or command
+  surface then warns, names itself in the summary, and the job succeeds.
+  shekyl-core sets it until beta (Rick, 2026-12-07), because the two
+  repositories keep landing out of step while the daemon settles and a red
+  there held core's merges. The wallet's own pull requests, its schedule
+  and dispatch leave it unset and still fail on a break.
+
 - **Every build of the wallet has overflow checks on, as shekyl-core's
   builds do.** A build profile applies only in the manifest being built,
   so until now the wallet compiled core's crates with overflow checks off:

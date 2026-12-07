@@ -49,6 +49,17 @@ on:
         description: "ref of this wallet to build (defaults to dev)"
         type: string
         default: dev
+      # A caller that sets this gets a report, not a gate: a failing check
+      # step warns and the job still succeeds. shekyl-core's gui-drift.yml
+      # sets it until beta (Rick, 2026-12-07): the daemon is not settled,
+      # the two repositories keep landing out of step, and a red here held
+      # core's merges without adding anything. Every other entry point
+      # (this repository's pull requests, the schedule, dispatch) leaves it
+      # unset, so the wallet's own CI still fails on a break.
+      advisory:
+        description: "report a failure as a warning; the job succeeds"
+        type: boolean
+        default: false
 
 concurrency:
   # The wallet side of the key keeps a core pull request on a feature
@@ -99,6 +110,8 @@ jobs:
           path: gui
 
       - name: Checkout shekyl-core
+        id: core-checkout
+        continue-on-error: ${{ inputs.advisory == true }}
         env:
           CORE_REPOSITORY: ${{ inputs.core_repository || 'Shekyl-Foundation/shekyl-core' }}
           CORE_REF: ${{ inputs.core_ref || 'dev' }}
@@ -290,6 +303,8 @@ jobs:
       # the break that started this job was in it (a `StakingReadView`
       # initialiser).
       - name: cargo check against core
+        id: cargo-check
+        continue-on-error: ${{ inputs.advisory == true }}
         working-directory: ./gui/src-tauri
         run: cargo check --all-targets
 
@@ -300,6 +315,8 @@ jobs:
       # `workflow_call` — not on the next GUI PR. Grep-cheap: no npm, no
       # cargo. Policy: .cursor/rules/228-command-surface.mdc
       - name: Command surface against the core contract
+        id: command-surface
+        continue-on-error: ${{ inputs.advisory == true }}
         working-directory: gui
         run: scripts/ci/check_command_surface.sh
 
@@ -311,14 +328,33 @@ jobs:
           CORE_REPOSITORY: ${{ inputs.core_repository || 'Shekyl-Foundation/shekyl-core' }}
           WALLET_REF: ${{ inputs.wallet_ref || (github.event_name == 'schedule' && 'dev') || github.head_ref || github.ref_name }}
           JOB_STATUS: ${{ job.status }}
+          ADVISORY: ${{ inputs.advisory == true }}
+          # `outcome` is the step's own result before continue-on-error;
+          # `conclusion` would read success for an advisory failure.
+          CORE_CHECKOUT: ${{ steps.core-checkout.outcome }}
+          CARGO_CHECK: ${{ steps.cargo-check.outcome }}
+          COMMAND_SURFACE: ${{ steps.command-surface.outcome }}
         run: |
+          failed=""
+          [ "$CORE_CHECKOUT" = "failure" ] && failed="$failed checkout-of-shekyl-core"
+          [ "$CARGO_CHECK" = "failure" ] && failed="$failed cargo-check"
+          [ "$COMMAND_SURFACE" = "failure" ] && failed="$failed command-surface"
+          result="$JOB_STATUS"
+          if [ "$ADVISORY" = "true" ] && [ -n "$failed" ]; then
+            result="advisory failure:$failed"
+            echo "::warning title=GUI wallet drift (advisory until beta)::the wallet does not build against this core ref:$failed"
+          fi
           {
             echo "### Core drift"
             echo
             echo "- core: \`${CORE_REPOSITORY}@${CORE_REF_RESOLVED:-unknown}\` (\`${CORE_SHA:-unknown}\`)"
             echo "- wallet: \`${WALLET_REF}\`"
-            echo "- result: **${JOB_STATUS}**"
+            echo "- result: **${result}**"
             echo
             echo "A failure here means a shekyl-core change and this wallet disagree."
-            echo "Fix it in the pull request that caused it, not later."
+            if [ "$ADVISORY" = "true" ]; then
+              echo "This run is advisory (the caller set \`advisory\`, until beta): it does not fail the job."
+            else
+              echo "Fix it in the pull request that caused it, not later."
+            fi
           } >> "$GITHUB_STEP_SUMMARY"
