@@ -26,6 +26,7 @@
 // STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF
 // THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
+use std::io::Write;
 use std::sync::Arc;
 
 use tauri::Manager;
@@ -86,8 +87,28 @@ mod wallet_status;
 #[cfg(test)]
 mod wire_vectors;
 
+/// The wallet's name as a program: the panic hook's line and the refusal
+/// to start begin with it.
+const PROGRAM: &str = "shekyl-wallet";
+
+/// The status the wallet exits with when it cannot harden its process,
+/// core's `EXIT_FAILED` for the same refusal.
+const EXIT_NOT_HARDENED: i32 = 1;
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    // The first statement, before the root is made, a window opened or a
+    // wallet unlocked: no core, no same-account tracer, and the panic hook
+    // (shekyl-core `shekyl_process::start`, DC-Q21, DC-F46). This process
+    // holds keys, so one that cannot apply the hardening does not start. A
+    // closed standard error must not turn the refusal into a panic.
+    if let Err(e) = shekyl_process::start(PROGRAM) {
+        drop(writeln!(
+            std::io::stderr(),
+            "{PROGRAM}: process hardening {e}; not starting"
+        ));
+        std::process::exit(EXIT_NOT_HARDENED);
+    }
     // The per-account root first, as the node makes it: the settings and
     // the wallets are made inside it, and only when it was made with its
     // protections.

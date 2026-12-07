@@ -5347,6 +5347,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "shekyl-process"
+version = "3.1.0"
+dependencies = [
+ "libc",
+ "shekyl-daemon-config",
+ "shekyl-os-account",
+ "shekyl-rpc-rendezvous",
+ "shekyl-win-sec",
+ "tokio",
+ "tracing",
+ "windows-sys 0.61.2",
+]
+
+[[package]]
 name = "shekyl-proofs"
 version = "3.1.0"
 dependencies = [
@@ -5709,6 +5723,7 @@ dependencies = [
  "shekyl-engine-state",
  "shekyl-options",
  "shekyl-os-account",
+ "shekyl-process",
  "shekyl-rpc-channel",
  "shekyl-rpc-client",
  "shekyl-rpc-grants",

@@ -502,6 +502,17 @@ def appimage_add_tor(args):
 # ── The installed daemon pins the installed Tor ────────────────────────────
 
 
+def daemon_scratch_parent(os_name=os.name):
+    """Where the daemon's scratch data directory is made: a directory no
+    other account can write. `shekyld` refuses a data directory below one
+    another account can write, with no exception for a sticky directory
+    (core's `config.data-dir.ancestor-writable`), and on Linux the system
+    temporary directory is one (`/tmp`, mode 1777). On POSIX it is the
+    account's home, as core's own daemon tests use; on Windows the account's
+    own temporary directory already is one."""
+    return None if os_name == "nt" else Path.home()
+
+
 def check_installed(args):
     """`--config-verify` reads the managed Tor's pin without starting it; a
     file it cannot pin is a `warning: managed Tor:` line (TB-2)."""
@@ -510,7 +521,7 @@ def check_installed(args):
         raise Refused(f"the bundle has no Tor at {tor}")
     if os.name != "nt" and not os.stat(tor).st_mode & stat.S_IXUSR:
         raise Refused(f"{tor} is not executable")
-    with tempfile.TemporaryDirectory() as d:
+    with tempfile.TemporaryDirectory(prefix="core-archive-", dir=daemon_scratch_parent()) as d:
         argv = [
             str(args.shekyld), "--config-verify",
             "--tor", "managed", "--tor-file", str(tor),
