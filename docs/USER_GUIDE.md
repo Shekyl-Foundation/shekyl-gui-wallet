@@ -152,7 +152,10 @@ The Dashboard is your home screen. Here's what you'll find:
   confirming), what is staked, and the staking rewards you have received and
   not yet spent. If the wallet cannot read its staking state, those two
   figures say **Unavailable** rather than showing a zero that would be wrong.
-  If the balance itself cannot be read, the card says so and offers
+  Right after you open a wallet, some of your money may show under Spendable
+  as **still syncing**: it is in your balance, but the wallet is still
+  catching up on what it needs to spend it, so a send leaves it out until
+  then. If the balance itself cannot be read, the card says so and offers
   **Try again**.
 
 - **Quick Actions** -- Four buttons that take you to the most common tasks:

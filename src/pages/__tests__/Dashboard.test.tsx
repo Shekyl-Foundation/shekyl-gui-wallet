@@ -39,6 +39,7 @@ describe("Dashboard", () => {
         return {
           balance: "0",
           spendable: "0",
+          syncing: "0",
           incoming: "0",
           outgoing: "0",
           unspendable: "0",
