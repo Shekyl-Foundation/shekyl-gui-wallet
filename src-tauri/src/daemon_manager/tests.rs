@@ -626,12 +626,16 @@ async fn this_computer_is_read_where_its_rendezvous_is_now_never_from_the_state(
     use crate::daemon_rpc::{node_door, NodeDoor};
     use crate::engine_daemon::EngineNode;
     use crate::node_link::Door;
-    use shekyl_rpc_rendezvous::{service_record_path, Instance, ServiceRecord};
+    use shekyl_rpc_rendezvous::{service_record_path, ServiceRecord};
 
     let dir = TestDir::new("door-now");
     let services = dir.0.join("services");
     std::fs::create_dir_all(&services).unwrap();
-    let dm = DaemonManager::new(Ok(dir.0.join("settings")), nowhere(&dir.0));
+    // The service's record is where this manager looks: under its
+    // instance, which on Windows is named.
+    let launch = nowhere(&dir.0);
+    let instance = test_instance_of(launch.instance.as_deref());
+    let dm = DaemonManager::new(Ok(dir.0.join("settings")), launch);
     let state = crate::state::AppState::on(
         NetworkType::Testnet,
         crate::gui_config::Store::none(),
@@ -648,11 +652,7 @@ async fn this_computer_is_read_where_its_rendezvous_is_now_never_from_the_state(
     );
     assert_eq!(in_effect(&state, &dm).await.reads, NodeReads::Own);
 
-    let record = service_record_path(
-        &services,
-        &Network::Testnet.network_id(),
-        &Instance::Default,
-    );
+    let record = service_record_path(&services, &Network::Testnet.network_id(), &instance);
     std::fs::write(
         &record,
         ServiceRecord {
