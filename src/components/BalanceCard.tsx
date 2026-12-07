@@ -9,6 +9,13 @@ import type { Balance } from "../types/daemon";
 const STAKING_UNAVAILABLE =
   "The wallet's staking state could not be read, so this figure is unavailable — it is not zero. Your spendable balance is unaffected.";
 
+/**
+ * How often to re-read the balance. Every figure moves as blocks arrive and
+ * as the wallet catches up: syncing and incoming money becomes spendable,
+ * a send leaves outgoing. The transaction history reads on the same beat.
+ */
+const REFRESH_MS = 15_000;
+
 type BalanceRead = { kind: "loading" } | { kind: "ready"; balance: Balance } | { kind: "fault"; message: string };
 
 /**
@@ -28,8 +35,10 @@ function figure(atomic: string | undefined, read: BalanceRead, precision: 6 | 9 
  * (spendable + syncing + incoming); the grid shows each leg once, money still
  * syncing under Spendable when there is any, with the
  * staking figures beside them, and outgoing sends below. The incoming wait
- * is shown as a time, its blocks times core's block spacing (rule 81). A
- * failed read is shown with a retry, not swallowed into zeros.
+ * is shown as a time, its blocks times core's block spacing (rule 81). The
+ * card re-reads on a beat and when the window regains focus, so money still
+ * syncing moves to Spendable without leaving the page. A failed read is
+ * shown with a retry, not swallowed into zeros.
  */
 export default function BalanceCard() {
   const [read, setRead] = useState<BalanceRead>({ kind: "loading" });
@@ -57,8 +66,12 @@ export default function BalanceCard() {
 
   useEffect(() => {
     fetchBalance();
+    const id = window.setInterval(fetchBalance, REFRESH_MS);
+    window.addEventListener("focus", fetchBalance);
     return () => {
       gen.current += 1;
+      window.clearInterval(id);
+      window.removeEventListener("focus", fetchBalance);
     };
   }, [fetchBalance]);
 

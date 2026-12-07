@@ -1,5 +1,5 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
-import { describe, it, expect, vi, beforeEach } from "vitest";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { invoke } from "@tauri-apps/api/core";
 import BalanceCard from "../BalanceCard";
 import type { Balance } from "../../types/daemon";
@@ -33,6 +33,10 @@ function mockBalance(...reads: Array<Balance | Error | "hang">) {
 
 beforeEach(() => {
   vi.mocked(invoke).mockReset();
+});
+
+afterEach(() => {
+  vi.useRealTimers();
 });
 
 describe("BalanceCard", () => {
@@ -114,6 +118,37 @@ describe("BalanceCard", () => {
     fireEvent.click(screen.getByRole("button", { name: "Try again" }));
     expect(await screen.findByText("5.200000 SKL")).toBeInTheDocument();
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    expect(vi.mocked(invoke).mock.calls.filter(([cmd]) => cmd === "get_balance")).toHaveLength(2);
+  });
+
+  it("re-reads on its beat, so money still syncing becomes spendable without leaving the page", async () => {
+    vi.useFakeTimers();
+    mockBalance(
+      { ...FULL, balance: "5500000000", spendable: "4700000000", syncing: "600000000" },
+      { ...FULL, balance: "5500000000", spendable: "5300000000" },
+    );
+    render(<BalanceCard />);
+    // Flush the first read under fake timers (waitFor would advance real time).
+    await act(async () => {
+      await Promise.resolve();
+    });
+    expect(screen.getByTestId("syncing")).toHaveTextContent("+ 0.600000 SKL still syncing");
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(15_000);
+    });
+    expect(screen.getByText("5.300000 SKL")).toBeInTheDocument(); // spendable now holds it
+    expect(screen.queryByTestId("syncing")).not.toBeInTheDocument();
+  });
+
+  it("re-reads when the window regains focus", async () => {
+    mockBalance({ ...FULL, syncing: "600000000" }, FULL);
+    render(<BalanceCard />);
+    expect(await screen.findByTestId("syncing")).toBeInTheDocument();
+    fireEvent.focus(window);
+    await waitFor(() => {
+      expect(screen.queryByTestId("syncing")).not.toBeInTheDocument();
+    });
     expect(vi.mocked(invoke).mock.calls.filter(([cmd]) => cmd === "get_balance")).toHaveLength(2);
   });
 });

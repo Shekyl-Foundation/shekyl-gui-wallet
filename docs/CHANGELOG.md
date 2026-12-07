@@ -45,7 +45,9 @@
   `syncing` (`balance` = spendable + syncing + incoming), and the Balance
   Card shows it under Spendable, "+ <amount> still syncing", only when there
   is some. Spendable money never drops out of the balance without showing
-  where it went.
+  where it went. The card re-reads the balance every 15 seconds and when the
+  window regains focus, as the transaction history does, so money still
+  syncing moves to Spendable without leaving the page.
 - **Estate rule 44, decoding untrusted bytes, is copied from shekyl-core.**
   Every decoder of bytes from outside the process bounds a count before it
   sizes an allocation, allows the cast lints only per site with a reason,
