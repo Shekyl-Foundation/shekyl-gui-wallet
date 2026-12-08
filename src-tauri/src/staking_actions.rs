@@ -118,6 +118,17 @@ pub async fn drain(
 #[tauri::command]
 pub async fn unstake(state: State<'_, AppState>) -> Result<UnstakeReceipt, ContractError> {
     let shared = open_engine(&state).await?;
+    // Core signs the unstake from the client the wallet opened with: a peer
+    // check latched since is read first.
+    let node = state
+        .engine
+        .lock()
+        .await
+        .opened_node()
+        .ok_or_else(ContractError::closed)?;
+    node.admits().await.map_err(|words| {
+        ContractError::from_rpc(shekyl_wallet_contract::error::WalletRpcError::InternalError(words))
+    })?;
     let outcome = StakeFacade::unstake(shared)
         .await
         .map_err(ContractError::from_engine)?;

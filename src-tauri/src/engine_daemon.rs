@@ -96,6 +96,26 @@ impl EngineNode {
             },
         }
     }
+
+    /// Whether this node takes a call core makes on the client the wallet
+    /// opened with: the staker scan's arming, the stake's body-store fill,
+    /// and unstake. That client was built before a later status or mining
+    /// call could latch a failed peer check at this computer, so the latch
+    /// is read again here, and while it stands the call is refused in its
+    /// words (Rick, 2026-11-18: latched as a refusal, never retried). An
+    /// owner socket and a channel are not that rendezvous, so the latch
+    /// does not stand in front of them.
+    pub(crate) async fn admits(&self) -> Result<(), String> {
+        match self {
+            Self::ThisComputer { manager } => match manager.refusal().await {
+                Some(words) => Err(words),
+                None => Ok(()),
+            },
+            Self::Channel { .. } => Ok(()),
+            #[cfg(test)]
+            Self::Owner(_) => Ok(()),
+        }
+    }
 }
 
 /// Build the engine's verified client for `node`. A failed peer check at
