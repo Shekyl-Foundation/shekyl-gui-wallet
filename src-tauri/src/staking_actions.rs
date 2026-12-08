@@ -116,19 +116,20 @@ pub async fn drain(
 }
 
 #[tauri::command]
-pub async fn unstake(
-    state: State<'_, AppState>,
-    node: State<'_, std::sync::Arc<crate::daemon_manager::DaemonManager>>,
-) -> Result<UnstakeReceipt, ContractError> {
+pub async fn unstake(state: State<'_, AppState>) -> Result<UnstakeReceipt, ContractError> {
     let shared = open_engine(&state).await?;
-    let daemon = crate::engine_daemon::core_target(&state, &node)
+    // Core signs the unstake from the client the wallet opened with: a peer
+    // check latched since is read first.
+    let node = state
+        .engine
+        .lock()
         .await
-        .map_err(|words| {
-            ContractError::from_rpc(
-                shekyl_wallet_contract::error::WalletRpcError::InternalError(words),
-            )
-        })?;
-    let outcome = StakeFacade::unstake(shared, &daemon)
+        .opened_node()
+        .ok_or_else(ContractError::closed)?;
+    node.admits().await.map_err(|words| {
+        ContractError::from_rpc(shekyl_wallet_contract::error::WalletRpcError::InternalError(words))
+    })?;
+    let outcome = StakeFacade::unstake(shared)
         .await
         .map_err(ContractError::from_engine)?;
     Ok(seal_unstake(outcome))

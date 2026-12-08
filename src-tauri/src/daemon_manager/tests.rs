@@ -404,17 +404,14 @@ fn only_a_dial_that_says_no_node_is_there_starts_one() {
 /// **A failed peer check is one latch, for the wallet's calls and its
 /// engine's.** Latched in the manager, the notice says `refused` in the
 /// check's words, and the engine's way to "this computer" is refused in
-/// the same words with no dial: a client is not built, and the target core
-/// dials itself is not handed out, on the unstake path (`core_target`) or
-/// the stake's (`EngineNode::core_target`). A node on another computer the
-/// person named is not this computer and is not behind the latch: each
-/// path hands it back as named. Red edits: in `engine_transport`, drop the read of the
-/// latch (the engine dials the address the check failed at); in
-/// `EngineNode::core_target`, drop it (the stake's fill dials it).
+/// the same words with no dial: no client is built. A check latched after
+/// the open is
+/// [`a_peer_check_latched_after_the_wallet_opened_stops_the_engine_s_own_calls`].
+/// Red edit: in `engine_transport`, drop the read of the latch (the engine
+/// dials the address the check failed at).
 #[tokio::test(flavor = "multi_thread")]
 async fn a_failed_peer_check_is_one_latch_for_the_wallet_and_its_engine() {
-    use crate::engine_daemon::{core_target, make_daemon, EngineNode};
-    use shekyl_rpc_transport::DaemonTarget;
+    use crate::engine_daemon::{make_daemon, EngineNode};
     let here = TestDir::new("latch");
     let dm = DaemonManager::new(Ok(here.0.join("settings")), nowhere(&here.0));
     let state = crate::state::AppState::on(
@@ -436,141 +433,74 @@ async fn a_failed_peer_check_is_one_latch_for_the_wallet_and_its_engine() {
         panic!("a client was built behind the latch");
     };
     assert_eq!(refused, words);
-    assert_eq!(core_target(&state, &dm).await.unwrap_err(), words);
-    assert_eq!(
-        node.core_target(Network::Testnet).await.unwrap_err(),
-        words,
-        "the stake's fill target is behind the same latch"
-    );
-
-    let settings = std::env::temp_dir().join(format!(
-        "shekyl-gui-latch-{}-{}",
-        std::process::id(),
-        engine_session_nonce()
-    ));
-    let remote = crate::remote_node::offline_for_test(
-        &crate::account_root::AccountRoot::Ready(settings.clone()),
-        Network::Testnet,
-    );
-    state
-        .point(NetworkType::Testnet, Some(remote.clone()))
-        .await;
-    let node = EngineNode::of(&state, &dm).await;
-    assert!(
-        matches!(node, EngineNode::Channel { .. }),
-        "a node on another computer is the node"
-    );
-    let named = remote.target(Network::Testnet).unwrap();
-    for (path, target) in [
-        ("unstake", core_target(&state, &dm).await),
-        ("stake", node.core_target(Network::Testnet).await),
-    ] {
-        let Ok(DaemonTarget::Channel { node: got, .. }) = target else {
-            panic!("{path}: a node on another computer is not behind the latch");
-        };
-        let DaemonTarget::Channel { node: want, .. } = &named else {
-            unreachable!("a remote node is a channel");
-        };
-        assert_eq!(
-            (got.leg.to_string(), &got.bundle_file),
-            (want.leg.to_string(), &want.bundle_file),
-            "{path}: as named"
-        );
-    }
-    drop(std::fs::remove_dir_all(&settings));
 }
 
-/// A nonce for a scratch name.
-fn engine_session_nonce() -> u128 {
-    std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .unwrap()
-        .as_nanos()
-}
-
-/// An owner socket and a channel are their own doors, and the wallet's
-/// own node is its owner's leg, never a target core would resolve to a
-/// channel outside the held one. A latched peer check stands only in front
-/// of the wallet's own node. The session network names the own node's leg
-/// and does not rewrite a channel's network. Red edits: fold `Owner` into
-/// `ThisComputer`; in `EngineNode::target`, hand back core's
-/// `DaemonTarget::ThisComputer` for the own node; give a channel the
-/// session's network.
+/// **A peer check latched after the wallet opened stops core's calls on
+/// the client it opened with.** The open wallet holds its node from the
+/// open, before any refusal. The stake's fill, the staker scan and unstake
+/// read [`EngineNode::admits`] on that node, and once a status or mining
+/// call latches a failed check it refuses in the check's words. An owner
+/// socket and a node on another computer are not this computer's
+/// rendezvous: the latch does not stand in front of them. Red edit: in
+/// `admits`, answer this computer without reading the latch.
 #[tokio::test(flavor = "multi_thread")]
-async fn an_owner_socket_and_a_channel_keep_the_target_they_were_given() {
+async fn a_peer_check_latched_after_the_wallet_opened_stops_the_engine_s_own_calls() {
     use std::path::Path;
 
     use shekyl_rpc_rendezvous::Instance;
     use shekyl_rpc_transport::local::LocalTarget;
-    use shekyl_rpc_transport::DaemonTarget;
 
     use crate::engine_daemon::EngineNode;
     use crate::node_link::{Door, NodeLink, Pointed};
 
-    let dir = TestDir::new("doors");
+    let dir = TestDir::new("latched-after-open");
     let dm = DaemonManager::new(Ok(dir.0.join("settings")), nowhere(&dir.0));
-    let here = EngineNode::ThisComputer {
+    // The node an open wallet holds, taken at the open.
+    let opened = EngineNode::ThisComputer {
         manager: std::sync::Arc::clone(&dm),
     };
-    let path_of = |target: &LocalTarget| target.path().map(Path::to_path_buf);
-    let Ok(DaemonTarget::Owner(leg)) = here.core_target(Network::Testnet).await else {
-        panic!("the wallet's own node is its owner's leg");
-    };
-    assert_eq!(
-        path_of(&leg),
-        path_of(&dm.target(Network::Testnet)),
-        "the session's network"
-    );
-
-    dm.refuse("something other than your Shekyl node is answering".to_owned())
-        .await;
-    assert!(
-        here.core_target(Network::Testnet).await.is_err(),
-        "this computer is behind the latch"
-    );
-
-    let socket = Path::new("shekyl-gui-owner-door");
-    let owner =
-        LocalTarget::test_override(Network::Testnet, &Instance::Default, Some(socket), None);
-    let owner_path = owner.path().map(|path| path.to_path_buf());
-    let owner_node = EngineNode::Owner(owner);
-    let Ok(DaemonTarget::Owner(back)) = owner_node.core_target(Network::Mainnet).await else {
-        panic!("an owner socket is not behind this computer's latch");
-    };
-    assert_eq!(back.path().map(|path| path.to_path_buf()), owner_path);
-
-    let settings = std::env::temp_dir().join(format!(
-        "shekyl-gui-doors-{}-{}",
-        std::process::id(),
-        engine_session_nonce()
+    let owner = EngineNode::Owner(LocalTarget::test_override(
+        Network::Testnet,
+        &Instance::Default,
+        Some(Path::new("shekyl-gui-owner-door")),
+        None,
     ));
-    let root = crate::account_root::AccountRoot::Ready(settings.clone());
-    let remote = crate::remote_node::offline_for_test(&root, Network::Testnet);
+    let remote = crate::remote_node::offline_for_test(
+        &crate::account_root::AccountRoot::Ready(dir.0.join("remote")),
+        Network::Testnet,
+    );
     let channel = EngineNode::Channel {
         pointed: Pointed {
-            door: Door::Remote(remote.clone(), Network::Testnet),
+            door: Door::Remote(remote, Network::Testnet),
             generation: 0,
         },
         link: std::sync::Arc::new(NodeLink::default()),
     };
-    let DaemonTarget::Channel {
-        network,
-        node,
-        key_file,
-    } = channel
-        .core_target(Network::Mainnet)
-        .await
-        .expect("a channel is not behind the latch")
-    else {
-        panic!("a channel stays a channel");
-    };
-    assert_eq!(network, Network::Testnet, "the channel's own network");
+    for (door, node) in [
+        ("this computer", &opened),
+        ("an owner socket", &owner),
+        ("another computer", &channel),
+    ] {
+        assert_eq!(node.admits().await, Ok(()), "{door}: nothing is latched");
+    }
+
+    let words = "something other than your Shekyl node is answering".to_owned();
+    dm.refuse(words.clone()).await;
     assert_eq!(
-        node.bundle_file,
-        crate::remote_node::bundle_path(&root.settings_dir().unwrap(), Network::Testnet)
+        opened.admits().await,
+        Err(words),
+        "the node held since the open is behind the latch"
     );
-    assert_eq!(key_file.as_deref(), remote.key_file());
-    drop(std::fs::remove_dir_all(&settings));
+    assert_eq!(
+        owner.admits().await,
+        Ok(()),
+        "an owner socket is not this computer's rendezvous"
+    );
+    assert_eq!(
+        channel.admits().await,
+        Ok(()),
+        "a node on another computer is not behind the latch"
+    );
 }
 
 /// **Start mining pays the open wallet, and with none open it says so.**

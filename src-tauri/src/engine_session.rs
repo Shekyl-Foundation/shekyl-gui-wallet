@@ -84,6 +84,12 @@ impl EngineSession {
         self.engine.clone()
     }
 
+    /// The node the open wallet's engine reads, fixed when it opened;
+    /// `None` with no wallet open.
+    pub(crate) fn opened_node(&self) -> Option<EngineNode> {
+        self.engine.as_ref().and(self.daemon_node.clone())
+    }
+
     /// The open wallet's network, `None` with no wallet open.
     pub fn open_network(&self) -> Option<Network> {
         self.network
@@ -258,7 +264,7 @@ impl EngineSession {
         drop(seed);
         drop(password);
         let capability = engine.capability();
-        let (shared, pscan) = wrap_and_start_pscan(engine, &daemon_node, network).await?;
+        let (shared, pscan) = wrap_and_start_pscan(engine, &daemon_node).await?;
         self.remember_open(&name, base, network, &daemon_node, shared, pscan);
         self.catch_up_after_open().await?;
         Ok(capability)
@@ -308,7 +314,7 @@ impl EngineSession {
         };
         let facts = WalletFacts::opened(engine.capability(), ledger);
 
-        let (shared, pscan) = wrap_and_start_pscan(engine, daemon_node, engine_net).await?;
+        let (shared, pscan) = wrap_and_start_pscan(engine, daemon_node).await?;
         self.remember_open(name, base, engine_net, daemon_node, shared, pscan);
 
         self.catch_up_after_open().await?;
@@ -420,12 +426,11 @@ impl EngineSession {
         // unbounded-storage obligation that engine-core documents as never
         // a default and never reachable without a caller naming it — there
         // is no acknowledgment path here for a caller to name it through.
-        // Core fills the persona body store from this node before it posts
-        // (WSS-Q4), so `first_stake` takes the node it dials. Market
-        // refuses before any fill today, but the target is the session's
-        // own either way.
-        let node = daemon_base.core_target(network).await?;
-        let outcome = StakeFacade::first_stake(shared, &node, slot, StakePosture::Market)
+        // Core fills the persona body store from the engine's own daemon
+        // before it posts (WSS-Q4, RT-W12), through the client the wallet
+        // opened with: a peer check latched since is read first.
+        daemon_base.admits().await?;
+        let outcome = StakeFacade::first_stake(shared, slot, StakePosture::Market)
             .await
             .map_err(map_first_stake_err)?;
 
@@ -483,7 +488,7 @@ impl EngineSession {
         if let Err(e) = tokio::task::block_in_place(|| engine.persist_for_close()) {
             // Restore open without intent.
             let shared = Arc::new(RwLock::new(engine));
-            let pscan = restart_pscan(&shared, daemon_node, network).await;
+            let pscan = restart_pscan(&shared, daemon_node).await;
             self.remember_open(
                 name,
                 base.to_path_buf(),
@@ -536,7 +541,7 @@ impl EngineSession {
                 return match restore {
                     Ok(w) => {
                         let shared: SharedEngine = Arc::new(RwLock::new(w));
-                        match arm_staker_scan(&shared, daemon_node, network).await {
+                        match arm_staker_scan(&shared, daemon_node).await {
                             Ok(pscan) => {
                                 self.remember_open(
                                     name,
@@ -578,7 +583,7 @@ impl EngineSession {
         // the next activation finds no scan and reopens. A target that cannot
         // be built is that same dark scan — the node is an input to it.
         let shared: SharedEngine = Arc::new(RwLock::new(engine));
-        match arm_intent_scan(&shared, daemon_node, network).await {
+        match arm_intent_scan(&shared, daemon_node).await {
             Ok(handle) => {
                 self.remember_open(
                     name,
@@ -881,17 +886,15 @@ pub struct CreatedSession {
 
 /// Wrap the engine and start its staking scan, or abort the open.
 ///
-/// The scan dials the session's own node: a stake is signed when it comes
-/// due, and signing fills the shards the bond owes from that node. A node
-/// that cannot be named fails the same way a scan that cannot start does.
-/// The stores are released, so the aborted open can be retried.
+/// The scan reads through the engine's own daemon: a stake is signed when
+/// it comes due, and signing fills the shards the bond owes from it
+/// (RT-W12). The stores are released, so the aborted open can be retried.
 async fn wrap_and_start_pscan(
     engine: Engine<SoloSigner>,
     daemon_node: &EngineNode,
-    network: Network,
 ) -> Result<(SharedEngine, Option<PScanHandle>), String> {
     let shared: SharedEngine = Arc::new(RwLock::new(engine));
-    match arm_staker_scan(&shared, daemon_node, network).await {
+    match arm_staker_scan(&shared, daemon_node).await {
         Ok(handle) => Ok((shared, handle)),
         Err(e) => {
             warn!(
@@ -906,14 +909,10 @@ async fn wrap_and_start_pscan(
     }
 }
 
-/// Re-arm the scan after a close that did not finish. A node that cannot be
-/// named, or a scan that cannot start, leaves the wallet open with no scan.
-async fn restart_pscan(
-    shared: &SharedEngine,
-    daemon_node: &EngineNode,
-    network: Network,
-) -> Option<PScanHandle> {
-    match arm_staker_scan(shared, daemon_node, network).await {
+/// Re-arm the scan after a close that did not finish. A scan that cannot
+/// start leaves the wallet open with no scan.
+async fn restart_pscan(shared: &SharedEngine, daemon_node: &EngineNode) -> Option<PScanHandle> {
+    match arm_staker_scan(shared, daemon_node).await {
         Ok(handle) => handle,
         Err(e) => {
             warn!(error = %e, "failed to re-arm P-scan while restoring open wallet");
@@ -922,32 +921,33 @@ async fn restart_pscan(
     }
 }
 
-/// The session's node, then the staker scan.
+/// The session's node, then the staker scan. It signs a stake at its due
+/// block from the engine's own daemon (RT-W12).
 ///
 /// `Ok(None)` is a wallet that is not staking. `Err` is the node's refusal
-/// or the scan's start error. The caller decides whether the wallet stays open.
+/// ([`EngineNode::admits`]) or the scan's start error. The caller decides
+/// whether the wallet stays open.
 async fn arm_staker_scan(
     shared: &SharedEngine,
     daemon_node: &EngineNode,
-    network: Network,
 ) -> Result<Option<PScanHandle>, String> {
-    let node = daemon_node.core_target(network).await?;
-    StakeFacade::start_pscan_if_staker(shared.clone(), &node)
+    daemon_node.admits().await?;
+    StakeFacade::start_pscan_if_staker(shared.clone())
         .await
         .map_err(|e| e.to_string())
 }
 
 /// The session's node, then the on-demand scan under first-stake intent.
 ///
-/// `Err` is the node's refusal or the scan's start error. Either way the
-/// caller keeps the wallet open and the next activation retries the scan.
+/// `Err` is the node's refusal ([`EngineNode::admits`]) or the scan's start
+/// error. Either way the caller keeps the wallet open and the next
+/// activation retries the scan.
 async fn arm_intent_scan(
     shared: &SharedEngine,
     daemon_node: &EngineNode,
-    network: Network,
 ) -> Result<PScanHandle, String> {
-    let node = daemon_node.core_target(network).await?;
-    Engine::start_pscan(shared.clone(), &node)
+    daemon_node.admits().await?;
+    Engine::start_pscan(shared.clone())
         .await
         .map_err(|e| e.to_string())
 }

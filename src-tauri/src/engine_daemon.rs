@@ -19,7 +19,9 @@ use shekyl_engine_core::{DaemonClient, DaemonExpectation, Network};
 use shekyl_rpc_client::{DaemonFault, Rpc};
 #[cfg(test)]
 use shekyl_rpc_transport::local::LocalTarget;
-use shekyl_rpc_transport::{DaemonTarget, DaemonTransport};
+#[cfg(test)]
+use shekyl_rpc_transport::DaemonTarget;
+use shekyl_rpc_transport::DaemonTransport;
 use shekyl_wallet_contract::error::from_daemon_rpc_error;
 
 use crate::daemon_manager::DaemonManager;
@@ -95,58 +97,25 @@ impl EngineNode {
         }
     }
 
-    /// The target core dials, with no latch applied.
-    ///
-    /// For [`Self::ThisComputer`], the owner's leg on `session_network`,
-    /// the session's network, as the manager names it: never a target core
-    /// would resolve to a channel of its own. The other doors return the
-    /// target they hold: a channel keeps its own network, and the session
-    /// argument does not rewrite it.
-    ///
-    /// # Errors
-    ///
-    /// The person's words for a node on another computer that cannot be
-    /// read as kept ([`crate::node_link::Door::target`]).
-    fn target(&self, session_network: Network) -> Result<DaemonTarget, String> {
+    /// Whether this node takes a call core makes on the client the wallet
+    /// opened with: the staker scan's arming, the stake's body-store fill,
+    /// and unstake. That client was built before a later status or mining
+    /// call could latch a failed peer check at this computer, so the latch
+    /// is read again here, and while it stands the call is refused in its
+    /// words (Rick, 2026-11-18: latched as a refusal, never retried). An
+    /// owner socket and a channel are not that rendezvous, so the latch
+    /// does not stand in front of them.
+    pub(crate) async fn admits(&self) -> Result<(), String> {
         match self {
-            Self::ThisComputer { manager } => {
-                Ok(DaemonTarget::Owner(manager.target(session_network)))
-            }
+            Self::ThisComputer { manager } => match manager.refusal().await {
+                Some(words) => Err(words),
+                None => Ok(()),
+            },
+            Self::Channel { .. } => Ok(()),
             #[cfg(test)]
-            Self::Owner(owner) => Ok(DaemonTarget::Owner(owner.clone())),
-            Self::Channel { pointed, .. } => pointed.door.target(),
+            Self::Owner(_) => Ok(()),
         }
     }
-
-    /// Core's target for this node, for a call core dials itself (the
-    /// stake's body-store fill). Refused while a failed peer check at this
-    /// computer is latched. An owner socket and a channel are not that
-    /// rendezvous, so the latch does not stand in front of them.
-    pub(crate) async fn core_target(
-        &self,
-        session_network: Network,
-    ) -> Result<DaemonTarget, String> {
-        if let Self::ThisComputer { manager, .. } = self {
-            if let Some(words) = manager.refusal().await {
-                return Err(words);
-            }
-        }
-        self.target(session_network)
-    }
-}
-
-/// Core's target for a call core dials itself (`unstake`). The same door
-/// as [`EngineNode::core_target`]: this computer is refused while a failed
-/// peer check is latched, and every other door is handed back as named.
-pub(crate) async fn core_target(
-    state: &AppState,
-    manager: &Arc<DaemonManager>,
-) -> Result<DaemonTarget, String> {
-    let session_network = state.network().await.network();
-    EngineNode::of(state, manager)
-        .await
-        .core_target(session_network)
-        .await
 }
 
 /// Build the engine's verified client for `node`. A failed peer check at
@@ -167,8 +136,7 @@ pub(crate) async fn make_daemon(
             .await
             .map_err(|unheld| unheld.said("the node"))?,
         #[cfg(test)]
-        owner @ EngineNode::Owner(_) => owner
-            .target(network)?
+        EngineNode::Owner(owner) => DaemonTarget::Owner(owner.clone())
             .connect(&tokio::runtime::Handle::current(), None)
             .map_err(|e| format!("daemon unreachable: {e}"))?,
     };
