@@ -161,12 +161,35 @@ describe("Mining", () => {
   it("shows why no job is posted", async () => {
     vi.mocked(invoke).mockImplementation(answering((cmd: string) => {
       if (cmd === "get_mining_status") {
-        return { ...miningStatus(false), cause: "the node is still syncing" };
+        return {
+          ...miningStatus(false),
+          address: "SKL1test...",
+          payout: "open-wallet",
+          cause: "the node is still syncing",
+        };
       }
       return null;
     }));
     renderMining();
     expect(await screen.findByText("the node is still syncing")).toBeInTheDocument();
+  });
+
+  it("offers to point the node at the open wallet when none is set", async () => {
+    vi.mocked(invoke).mockImplementation(answering((cmd: string) => {
+      if (cmd === "get_mining_status") {
+        return {
+          ...miningStatus(false),
+          cause: "no template: no mine-address is set",
+        };
+      }
+      return null;
+    }));
+    renderMining();
+    fireEvent.click(await screen.findByRole("button", { name: "Use this wallet's address" }));
+    expect(screen.queryByText("no template: no mine-address is set")).toBeNull();
+    await waitFor(() => {
+      expect(vi.mocked(invoke)).toHaveBeenCalledWith("set_mining_address");
+    });
   });
 
   it("takes the lock window and spacing from core, and names no ring", async () => {

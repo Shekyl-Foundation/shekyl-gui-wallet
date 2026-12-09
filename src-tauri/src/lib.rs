@@ -168,6 +168,7 @@ pub fn run() {
             // Mining
             chain_constants::get_chain_constants,
             mining::get_mining_status,
+            mining::set_mining_address,
             mining::start_mining_cmd,
             mining::stop_mining_cmd,
             // Wallet startup
