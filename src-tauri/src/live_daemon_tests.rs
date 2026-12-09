@@ -476,9 +476,9 @@ async fn a_wallet_on_a_genesis_only_chain_has_scanned_nothing() {
         .await
         .expect("a wallet created against the bundled node");
     let shared = session.shared_engine().expect("the wallet is open");
-    // The create's own catch-up keeps going past a failed refresh (it logs
-    // and leaves the wallet open); this one must succeed, so a failure is
-    // the test's, in its own words.
+    // Create returns while its catch-up holds the refresh slot. Join that
+    // one, then start the refresh this test checks.
+    session.finish_catch_up().await;
     let summary = shekyl_engine_core::Engine::start_refresh(
         shared.clone(),
         shekyl_engine_core::RefreshOptions::default(),

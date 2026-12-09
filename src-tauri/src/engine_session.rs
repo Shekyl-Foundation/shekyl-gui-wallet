@@ -195,7 +195,8 @@ impl EngineSession {
             })
             .await?;
         // The backup goes out once, in the create response. The session
-        // keeps no copy. A catch-up refusal drops it with this `Err`.
+        // keeps no copy. The daemon was asked before the seed was drawn.
+        // The scan continues after this returns.
         Ok(CreatedSession {
             backup,
             facts: WalletFacts::created(capability),
@@ -272,7 +273,9 @@ impl EngineSession {
         let capability = engine.capability();
         let (shared, pscan) = wrap_and_start_pscan(engine, &daemon_node).await?;
         self.remember_open(&name, base, network, &daemon_node, shared, pscan);
-        self.catch_up_after_open().await?;
+        // Same as open: the page returns now. Waiting here is the freeze
+        // on a long chain, and the window thread cannot close through it.
+        self.begin_catch_up().await;
         Ok(capability)
     }
 
@@ -638,9 +641,10 @@ impl EngineSession {
         }
     }
 
-    /// Start the catch-up and return. The scan runs on the handle kept in
-    /// [`Self::catch_up`]. A failure to start is logged: the wallet is
-    /// already open, and the next refresh retries.
+    /// Start the catch-up and return. Create, restore, and open all use
+    /// this. The scan runs on the handle kept in [`Self::catch_up`]. A
+    /// failure to start is logged: the wallet is already open, and the
+    /// next refresh retries.
     async fn begin_catch_up(&mut self) {
         self.finish_catch_up().await;
         let Some(shared) = self.engine.clone() else {
@@ -652,9 +656,9 @@ impl EngineSession {
         }
     }
 
-    /// Cancel the open's catch-up, if one is running, and wait until its
-    /// task has released the engine.
-    async fn finish_catch_up(&mut self) {
+    /// Cancel the catch-up, if one is running, and wait until its task
+    /// has released the engine.
+    pub(crate) async fn finish_catch_up(&mut self) {
         if let Some(handle) = self.catch_up.take() {
             handle.cancel();
             match handle.join().await {
@@ -665,29 +669,6 @@ impl EngineSession {
                 Err(RefreshError::Cancelled) => {}
                 Err(e) => warn!(error = %map_refresh_err(e), "catch-up after open failed"),
             }
-        }
-    }
-
-    /// Catch the newly opened wallet up before returning. Create and
-    /// restore still wait: a refusal there drops the new wallet's backup
-    /// before it is shown. A daemon that refuses on identity closes the
-    /// wallet again — it must not be read from — while any other failure
-    /// leaves it open for the next refresh to retry.
-    async fn catch_up_after_open(&mut self) -> Result<(), String> {
-        let Some(shared) = self.engine.clone() else {
-            warn!("engine refresh after open skipped: no wallet is open");
-            return Ok(());
-        };
-        match run_refresh(shared).await {
-            Err(e) if is_identity_refusal(&e) => {
-                let _ = self.close().await;
-                Err(map_refresh_err(e))
-            }
-            Err(e) => {
-                warn!(error = %e, "engine refresh after open failed");
-                Ok(())
-            }
-            Ok(()) => Ok(()),
         }
     }
 
@@ -1024,16 +1005,6 @@ async fn release_uninstalled(shared: SharedEngine) {
             drop(still_shared);
         }
     }
-}
-
-/// One refresh to completion, keeping the engine's typed error so a caller
-/// can branch on what failed before it is rendered.
-async fn run_refresh(shared: SharedEngine) -> Result<(), RefreshError> {
-    Engine::start_refresh(shared, RefreshOptions::default())
-        .await?
-        .join()
-        .await
-        .map(drop)
 }
 
 #[cfg(test)]
