@@ -24,6 +24,7 @@ use crate::engine_errors::{
     OpenRefusal,
 };
 use shekyl_crypto_pq::wallet_envelope::KdfParams;
+use shekyl_engine_core::engine::refresh::RefreshHandle;
 use shekyl_engine_core::{
     BalanceView, Capability, CapabilityInput, Credentials, DaemonClient, DrainBalanceReadError,
     Engine, EngineCreateParams, FirstStakeOutcome, Network, OpenedEngine, PScanHandle,
@@ -53,6 +54,10 @@ pub struct EngineSession {
     base_path: Option<PathBuf>,
     network: Option<Network>,
     daemon_node: Option<EngineNode>,
+    /// The catch-up started at open. Kept so closing the window cancels it
+    /// instead of waiting for it: dropping the handle cancels the scan, and
+    /// [`Self::close`] joins it before it releases the engine.
+    catch_up: Option<RefreshHandle>,
 }
 
 /// A password for a test's throwaway wallet, drawn fresh for each one and
@@ -74,6 +79,7 @@ impl EngineSession {
             base_path: None,
             network: None,
             daemon_node: None,
+            catch_up: None,
         }
     }
 
@@ -316,8 +322,12 @@ impl EngineSession {
 
         let (shared, pscan) = wrap_and_start_pscan(engine, daemon_node).await?;
         self.remember_open(name, base, engine_net, daemon_node, shared, pscan);
-
-        self.catch_up_after_open().await?;
+        // The page opens now. The scan keeps going, and the header says
+        // syncing while the node, or this wallet, is still catching up.
+        // Waiting here held the session lock for the whole scan, and the
+        // window's close runs on the UI thread and waits for that lock, so
+        // the desktop reported the wallet as not responding.
+        self.begin_catch_up().await;
         Ok(facts)
     }
 
@@ -325,6 +335,11 @@ impl EngineSession {
     /// stores have closed their files, so the wallet can be reopened at
     /// once (shekyl-core `CURVE_TREE_CLIENT.md` §11).
     pub async fn close(&mut self) -> Result<(), String> {
+        // Cancel a catch-up still running and wait until it has released
+        // the engine. The wait is the current batch, not the rest of the
+        // chain. The window thread does not run this: it hides and returns,
+        // and the runtime does the rest (`release_window`).
+        self.finish_catch_up().await;
         let Some(shared) = self.engine.take() else {
             self.clear_open();
             return Ok(());
@@ -473,6 +488,10 @@ impl EngineSession {
 
         let daemon = make_daemon(daemon_node, network).await?;
 
+        // The catch-up started at open holds the engine. It has to release
+        // that hold before the reopen can take the engine for itself.
+        self.finish_catch_up().await;
+
         // Close current session (persist + scan shutdown).
         let shared = self
             .engine
@@ -608,9 +627,41 @@ impl EngineSession {
         }
     }
 
-    /// Catch the newly opened wallet up. A daemon that refuses on identity
-    /// closes the wallet again — it must not be read from — while any other
-    /// failure leaves it open for the next refresh to retry.
+    /// Start the catch-up and return. The scan runs on the handle kept in
+    /// [`Self::catch_up`]. A failure to start is logged: the wallet is
+    /// already open, and the next refresh retries.
+    async fn begin_catch_up(&mut self) {
+        self.finish_catch_up().await;
+        let Some(shared) = self.engine.clone() else {
+            return;
+        };
+        match Engine::start_refresh(shared, RefreshOptions::default()).await {
+            Ok(handle) => self.catch_up = Some(handle),
+            Err(e) => warn!(error = %map_refresh_err(e), "catch-up after open did not start"),
+        }
+    }
+
+    /// Cancel the open's catch-up, if one is running, and wait until its
+    /// task has released the engine.
+    async fn finish_catch_up(&mut self) {
+        if let Some(handle) = self.catch_up.take() {
+            handle.cancel();
+            match handle.join().await {
+                Ok(_) => {}
+                Err(e) if is_identity_refusal(&e) => {
+                    warn!(error = %map_refresh_err(e), "catch-up refused the node");
+                }
+                Err(RefreshError::Cancelled) => {}
+                Err(e) => warn!(error = %map_refresh_err(e), "catch-up after open failed"),
+            }
+        }
+    }
+
+    /// Catch the newly opened wallet up before returning. Create and
+    /// restore still wait: a refusal there drops the new wallet's backup
+    /// before it is shown. A daemon that refuses on identity closes the
+    /// wallet again — it must not be read from — while any other failure
+    /// leaves it open for the next refresh to retry.
     async fn catch_up_after_open(&mut self) -> Result<(), String> {
         let Some(shared) = self.engine.clone() else {
             warn!("engine refresh after open skipped: no wallet is open");
