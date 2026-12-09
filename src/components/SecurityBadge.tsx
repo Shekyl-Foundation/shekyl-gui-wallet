@@ -1,6 +1,7 @@
 import { useNavigate } from "react-router";
 import { ShieldCheck, ShieldAlert } from "lucide-react";
 import { useDaemon } from "../context/useDaemon";
+import ThreeLayerNote from "./ThreeLayerNote";
 
 function compactOutputs(n: number): string {
   if (n >= 1_000_000) return `${(n / 1_000_000).toFixed(1)}M`;
@@ -19,7 +20,7 @@ export default function SecurityBadge() {
   const anonymity = security?.anonymity_set_size ?? null;
   const hasTree = anonymity !== null && anonymity > 0;
 
-  return (
+  const badge = (
     <button
       onClick={() => void navigate("/settings")}
       className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-[10px] font-semibold transition-colors hover:brightness-125 ${
@@ -29,9 +30,9 @@ export default function SecurityBadge() {
       }`}
       title={
         hasTree
-          ? `3-layer protection active — ${anonymity.toLocaleString()} outputs in anonymity set`
+          ? undefined
           : pqc
-            ? "PQC active — waiting for curve tree data"
+            ? "Post-quantum signatures are on. The chain's output set is not in yet."
             : "Connecting to daemon..."
       }
     >
@@ -47,4 +48,7 @@ export default function SecurityBadge() {
           : "Connecting..."}
     </button>
   );
+
+  // The count is the badge. The three layers are the note under the pointer.
+  return hasTree ? <ThreeLayerNote className="inline-flex">{badge}</ThreeLayerNote> : badge;
 }
