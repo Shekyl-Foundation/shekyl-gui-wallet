@@ -174,6 +174,22 @@ describe("Mining", () => {
     expect(await screen.findByText("the node is still syncing")).toBeInTheDocument();
   });
 
+  it("shows a cause other than the missing payout address", async () => {
+    vi.mocked(invoke).mockImplementation(answering((cmd: string) => {
+      if (cmd === "get_mining_status") {
+        return {
+          ...miningStatus(false),
+          cause: "no template: not synced (no view of the network yet)",
+        };
+      }
+      return null;
+    }));
+    renderMining();
+    expect(
+      await screen.findByText("no template: not synced (no view of the network yet)"),
+    ).toBeInTheDocument();
+  });
+
   it("offers to point the node at the open wallet when none is set", async () => {
     vi.mocked(invoke).mockImplementation(answering((cmd: string) => {
       if (cmd === "get_mining_status") {

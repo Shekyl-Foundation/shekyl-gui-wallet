@@ -258,7 +258,7 @@ export default function Mining() {
             {statusError}
           </p>
         )}
-        {status?.cause && status.payout !== "nothing" && (
+        {status?.cause && status.cause !== "no template: no mine-address is set" && (
           <p className="mb-4 rounded-lg bg-purple-700/30 p-2 text-xs text-purple-200">
             {status.cause}
           </p>
