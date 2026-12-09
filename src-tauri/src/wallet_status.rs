@@ -27,6 +27,9 @@ pub struct WalletStatus {
     pub network: String,
     /// The node's own flag that it has caught up (`daemon_status`).
     pub synced: bool,
+    /// This wallet's own scan is still running. The header says syncing
+    /// while this is true, even when [`Self::synced`] is.
+    pub catching_up: bool,
     /// Why the node refuses this wallet at every read, and what ends it
     /// ([`crate::node_link::Refused::remedy`]); `None` when the node
     /// answered, or is only away and is asked again at the next read.
@@ -50,6 +53,14 @@ pub async fn get_wallet_status(
 ) -> Result<WalletStatus, String> {
     // One door for the read and its labels: a change of node in between
     // never names one node's status with another's network or address.
+    // A scan that finished by refusing the node closes the wallet here,
+    // the same close a lock uses. The open call returned while the scan
+    // was still running, so this read is what sees the refusal.
+    let refused = state.engine.lock().await.catch_up_refused_identity().await;
+    if refused {
+        let _ = crate::lifecycle::close_wallet_in(&state, &node).await;
+    }
+    let catching_up = state.engine.lock().await.is_catching_up();
     let door = daemon_rpc::node_door(&state, &node).await;
     let wallet_open = *state.wallet_open.read().await;
     let wallet_name = state.wallet_name.read().await.clone();
@@ -62,7 +73,9 @@ pub async fn get_wallet_status(
     )
     .await
     .map(|status| status.synchronized);
-    Ok(wallet_status(&door, read, wallet_open, wallet_name))
+    let mut status = wallet_status(&door, read, wallet_open, wallet_name);
+    status.catching_up = catching_up;
+    Ok(status)
 }
 
 /// The wallet's status from one read of the node through `door`: whether
@@ -91,6 +104,7 @@ fn wallet_status(
         remote_endpoint: door.remote_endpoint(),
         network: door.network_name().into(),
         synced,
+        catching_up: false,
         refusal,
     }
 }

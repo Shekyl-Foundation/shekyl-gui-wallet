@@ -30,6 +30,9 @@ export function DaemonProvider({ children }: { children: ReactNode }) {
   // directly during render is flagged).
   const [startedAt] = useState(() => Date.now());
   const hasEverConnectedRef = useRef(false);
+  // While the wallet's own scan is running the poll stays fast, so a scan
+  // that refuses the node is seen within a couple of seconds.
+  const catchingUpRef = useRef(false);
   // Each read is numbered; an answer older than the latest read begun is
   // dropped, so a poll begun before "Connect again" never paints its
   // refusal over the read that follows the reconnect (Bugbot on #110). The
@@ -59,6 +62,7 @@ export function DaemonProvider({ children }: { children: ReactNode }) {
     if (mine !== generation.current) return;
     setStatus(nextStatus);
     setConnected(nextStatus?.connected ?? false);
+    catchingUpRef.current = nextStatus?.catching_up === true;
 
     if (!nextStatus?.connected) {
       // Don't spam the daemon with the heavier RPCs while it's offline.
@@ -97,7 +101,8 @@ export function DaemonProvider({ children }: { children: ReactNode }) {
       if (cancelled) return;
       await fetchData();
       if (cancelled) return;
-      const delay = hasEverConnectedRef.current ? SLOW_POLL_MS : FAST_POLL_MS;
+      const delay =
+        !hasEverConnectedRef.current || catchingUpRef.current ? FAST_POLL_MS : SLOW_POLL_MS;
       timer = setTimeout(tick, delay);
     };
 
