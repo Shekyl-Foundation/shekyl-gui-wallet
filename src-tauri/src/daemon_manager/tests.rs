@@ -135,7 +135,10 @@ fn a_missing_or_empty_bundled_file_is_not_named() {
     std::fs::write(&empty, b"").unwrap();
     std::fs::write(&present, b"tor").unwrap();
     assert!(bundled_file(empty.clone()).is_none());
-    assert_eq!(bundled_file(present.clone()).as_deref(), Some(present.as_path()));
+    assert_eq!(
+        bundled_file(present.clone()).as_deref(),
+        Some(present.as_path())
+    );
     std::fs::remove_file(&empty).ok();
     std::fs::remove_file(&present).ok();
 }
