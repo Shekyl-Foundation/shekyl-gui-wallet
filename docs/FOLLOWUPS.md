@@ -8,6 +8,29 @@ copied verbatim from shekyl-core).
 
 ---
 
+## Directories the wallet creates take the process umask — target: pre-genesis
+
+The node refuses a data directory other accounts can enter, and it never
+changes a mode it did not set (`config.data-dir.exposed`). The wallet
+still creates directories with `create_dir_all`, which keeps the process
+umask: the settings directory is group-readable. A directory made that
+way, or left by an earlier program, is one the node will not start in.
+The same store with no `shekyld.network` marker is refused as
+`config.marker.missing`, and the sentence tells the operator to pass
+`--data-dir`, which this wallet does not offer.
+
+**Target:** pre-genesis
+
+**Owner:** [`GUI_SYNC_LANE.md`](design/GUI_SYNC_LANE.md)
+
+**Blocker:** none. The per-account root already goes through
+`shekyl_os_account::create_account_dir_all` (mode `0700`, umask may only
+narrow it). Falsify by: every directory the wallet creates under that
+root is owner-only on Unix, and a store with no network marker gets a
+wallet action that starts the node in a fresh directory.
+
+---
+
 ## A retired wallet format is its own contract error — target: pre-genesis
 
 `open_wallet` tells an earlier release's file from a file this build
