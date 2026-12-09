@@ -15,9 +15,10 @@ export default function AddressText({
   className?: string;
 }) {
   const [open, setOpen] = useState(false);
-  const { state, copy } = useCopyFeedback();
-  // A failed copy leaves the whole address on screen so it can be selected.
-  const expanded = open || state === "failed";
+  const { state, held, copy } = useCopyFeedback();
+  // A failed copy leaves the whole address on screen so it can be selected,
+  // including after the button's "failed" state has cleared.
+  const expanded = open || held;
   const shown = expanded ? address : abbreviatedAddress(address);
 
   return (
@@ -45,7 +46,7 @@ export default function AddressText({
           Copied
         </span>
       )}
-      {state === "failed" && (
+      {held && (
         <span className="mt-1 block text-[10px] text-red-300" role="alert">
           Copy failed. Select the address and copy it by hand.
         </span>

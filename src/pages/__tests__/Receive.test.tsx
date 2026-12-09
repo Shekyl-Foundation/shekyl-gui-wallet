@@ -1,4 +1,4 @@
-import { render, screen, waitFor, fireEvent, within } from "@testing-library/react";
+import { act, render, screen, waitFor, fireEvent, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { invoke } from "@tauri-apps/api/core";
@@ -86,6 +86,11 @@ describe("Receive page", () => {
     fireEvent.contextMenu(await screen.findByTestId("address-text"));
     expect(await screen.findByRole("alert")).toHaveTextContent(/copy failed/i);
     expect(screen.getByText(MOCK_ADDRESS)).toBeInTheDocument();
+    // The button's "failed" state clears. The address stays, so it can be selected.
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 2100));
+    });
+    expect(screen.getByText(MOCK_ADDRESS)).toBeInTheDocument();
   });
 
   it("shows 'No wallet open' when address is empty, and no request panels", () => {
@@ -160,6 +165,30 @@ describe("Payment requests", () => {
     expect(link).toHaveTextContent(PENDING_URI);
     expect(calls("make_uri")).toHaveLength(0);
     expect(screen.queryByRole("button", { name: /show payment link for request 43/i })).not.toBeInTheDocument();
+  });
+
+  it("keeps the whole payment link selectable after a failed copy resets", async () => {
+    const u = userEvent.setup();
+    const writeText = vi.fn().mockRejectedValue(new Error("denied"));
+    Object.defineProperty(navigator, "clipboard", {
+      value: { writeText },
+      writable: true,
+      configurable: true,
+    });
+    route({
+      ...BASE,
+      list_payment_requests: () => ({ payment_requests: [PENDING] }),
+    });
+    render(<Receive />);
+    await u.click(await screen.findByRole("button", { name: /show payment link for invoice 1042/i }));
+    const link = await screen.findByTestId("payment-link");
+    await u.click(within(link).getByRole("button", { name: "Copy payment link" }));
+    expect(await within(link).findByRole("alert")).toHaveTextContent(/copy failed/i);
+    expect(link).toHaveTextContent(PENDING_URI);
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 2100));
+    });
+    expect(link).toHaveTextContent(PENDING_URI);
   });
 
   it("a failed list is a fault, not a loading line that never ends", async () => {
