@@ -154,7 +154,10 @@ describe("Payment requests", () => {
     expect(within(paidRow).getByText("9007199.254740993 SKL")).toBeInTheDocument();
 
     await u.click(screen.getByRole("button", { name: /show payment link for invoice 1042/i }));
-    expect(await screen.findByTestId("payment-link")).toHaveTextContent(PENDING_URI);
+    const link = await screen.findByTestId("payment-link");
+    expect(link).not.toHaveTextContent(PENDING_URI);
+    fireEvent.mouseEnter(within(link).getByTestId("address-text"));
+    expect(link).toHaveTextContent(PENDING_URI);
     expect(calls("make_uri")).toHaveLength(0);
     expect(screen.queryByRole("button", { name: /show payment link for request 43/i })).not.toBeInTheDocument();
   });
