@@ -77,6 +77,24 @@ beforeEach(() => {
   });
 });
 
+describe("a wallet already open in this window", () => {
+  it("returns to that wallet instead of the unlock form", async () => {
+    const listed = vi.mocked(invoke).getMockImplementation();
+    vi.mocked(invoke).mockImplementation(async (cmd: string, args?: unknown) => {
+      if (cmd === "get_wallet_status") {
+        return { wallet_open: true, wallet_name: "main_one" };
+      }
+      return listed?.(cmd, args);
+    });
+    render(
+      <WalletProvider>
+        <Probe />
+      </WalletProvider>,
+    );
+    await waitFor(() => expect(screen.getByTestId("phase")).toHaveTextContent("ready"));
+  });
+});
+
 describe("a change of network before a wallet is open", () => {
   /**
    * Each network keeps its wallets in its own folder (Rick, 2026-11-20), so

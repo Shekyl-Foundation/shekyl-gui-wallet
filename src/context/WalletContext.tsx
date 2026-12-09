@@ -1,12 +1,15 @@
 import { useEffect, useRef, useState, useCallback, type ReactNode } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import {
+  asOpenRefusal,
   createdWalletFromWire,
   type WalletPhase,
   type WalletFileInfo,
   type OpenedWallet,
   type CreatedWalletWire,
+  type WalletNetwork,
 } from "../types/wallet";
+import type { WalletStatus } from "../types/daemon";
 import { WalletContext, type WalletDirResponse } from "./walletState";
 
 /** The resting phase a folder's wallets call for. */
@@ -14,6 +17,32 @@ function phaseFor(files: WalletFileInfo[]): WalletPhase {
   if (files.length === 0) return "no_wallet";
   if (files.length === 1) return "unlock";
   return "select_wallet";
+}
+
+/** The wallet this process already has open, if the status read says so. */
+async function openWalletNow(): Promise<OpenedWallet["wallet"] | null> {
+  try {
+    const status = await invoke<WalletStatus>("get_wallet_status");
+    if (!status?.wallet_open || !status.wallet_name) return null;
+    return {
+      name: status.wallet_name,
+      capability: "FULL",
+      network: walletNetwork(status.network),
+    };
+  } catch {
+    return null;
+  }
+}
+
+function walletNetwork(name: string): WalletNetwork {
+  switch (name.toUpperCase()) {
+    case "TESTNET":
+      return "TESTNET";
+    case "STAGENET":
+      return "STAGENET";
+    default:
+      return "MAINNET";
+  }
 }
 
 export function WalletProvider({ children }: { children: ReactNode }) {
@@ -57,13 +86,32 @@ export function WalletProvider({ children }: { children: ReactNode }) {
       return { resp, files };
     };
     return readFolder()
-      .then(({ resp, files }) => {
+      .then(async ({ resp, files }) => {
+        if (!newest()) return;
+        // A reload of the page forgets that a wallet is open. The process
+        // has not: it still holds that wallet, and a second open is refused.
+        // Come back to it instead of showing the unlock form.
+        let openName: string | null = null;
+        try {
+          const status = await invoke<WalletStatus>("get_wallet_status");
+          if (newest() && status?.wallet_open && status.wallet_name) {
+            openName = status.wallet_name;
+          }
+        } catch {
+          // The folder is known. A status read that fails leaves the list
+          // to choose the screen.
+        }
         if (!newest()) return;
         setWalletDir(resp.dir);
         setWalletDirFallbackFrom(resp.fallback_from ?? null);
         setWalletFiles(files);
         setError(null);
-        setPhase((prev) => (prev === "ready" ? prev : phaseFor(files)));
+        if (openName) setWalletName(openName);
+        setPhase((prev) => {
+          if (prev === "ready") return prev;
+          if (prev === "loading" && openName) return "ready";
+          return phaseFor(files);
+        });
       })
       .catch((e: unknown) => {
         if (!newest()) return;
@@ -118,13 +166,27 @@ export function WalletProvider({ children }: { children: ReactNode }) {
   const openWallet = useCallback(
     async (filename: string, password: string) => {
       setError(null);
-      const opened = await invoke<OpenedWallet>("open_wallet", {
-        filename,
-        password,
-      });
-      setWalletName(opened.wallet.name);
-      setPhase("ready");
-      return opened;
+      try {
+        const opened = await invoke<OpenedWallet>("open_wallet", {
+          filename,
+          password,
+        });
+        setWalletName(opened.wallet.name);
+        setPhase("ready");
+        return opened;
+      } catch (e) {
+        // The wallet is already open in this process: the page was reloaded,
+        // or Unlock was used again. Go to that wallet instead of refusing.
+        if (asOpenRefusal(e).message === "A wallet is already open") {
+          const resumed = await openWalletNow();
+          if (resumed) {
+            setWalletName(resumed.name);
+            setPhase("ready");
+            return { wallet: resumed };
+          }
+        }
+        throw e;
+      }
     },
     [],
   );

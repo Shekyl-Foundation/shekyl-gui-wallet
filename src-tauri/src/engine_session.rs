@@ -287,6 +287,17 @@ impl EngineSession {
         network: NetworkType,
         daemon_node: &EngineNode,
     ) -> Result<WalletFacts, OpenRefusal> {
+        // The page was reloaded, or Unlock was clicked again, while this
+        // wallet is already open. Opening it again is that wallet.
+        if self.name.as_deref() == Some(name) {
+            if let Some(shared) = &self.engine {
+                let engine = shared.read().await;
+                return Ok(WalletFacts::opened(
+                    engine.capability(),
+                    OpenedLedger::Loaded,
+                ));
+            }
+        }
         self.reject_if_open()?;
 
         let base = engine_wallet_base(wallet_dir, name);
