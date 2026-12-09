@@ -38,6 +38,16 @@ fn bundled_tor(resource_dir: &Path) -> PathBuf {
     resource_dir.join("tor").join(TOR_FILE)
 }
 
+/// A bundled file the launch may name. A path that is not a non-empty
+/// file is not named. The daemon treats a Tor it was told to run and
+/// cannot read as a failed check, and then holds its own transactions.
+fn bundled_file(path: PathBuf) -> Option<PathBuf> {
+    std::fs::metadata(&path)
+        .ok()
+        .filter(|meta| meta.is_file() && meta.len() > 0)
+        .map(|_| path)
+}
+
 /// The node's data directory on `network`, when the GUI names one: the
 /// configured root with the network's subdirectory from core's row, the
 /// layout the daemon's own default keeps. An explicit directory is taken as
@@ -325,10 +335,13 @@ impl LaunchEnv {
             .ok()
             .and_then(|exe| exe.parent().map(|dir| dir.join(NODE_FILE)))
             // A build with no node has none, or CI's empty placeholder.
-            .filter(|node| std::fs::metadata(node).is_ok_and(|m| m.is_file() && m.len() > 0));
+            .and_then(bundled_file);
         Self {
             program,
-            tor_file: resource_dir.map(bundled_tor),
+            // A debug build's resource directory names the installed app's
+            // Tor, which is not there. Naming it makes the node hold its
+            // own transactions. A file that is not there is not named.
+            tor_file: resource_dir.map(bundled_tor).and_then(bundled_file),
             #[cfg(test)]
             service_rendezvous: None,
             #[cfg(test)]

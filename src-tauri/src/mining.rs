@@ -213,6 +213,27 @@ pub async fn start_mining_cmd(
     Ok(true)
 }
 
+/// Point the wallet's own node at the open wallet, and do not start the
+/// miner. The daemon reads the address only at its start, so the node
+/// restarts. A node this wallet did not start keeps the address its
+/// operator set.
+#[tauri::command]
+pub async fn set_mining_address(
+    state: State<'_, AppState>,
+    node: State<'_, std::sync::Arc<crate::daemon_manager::DaemonManager>>,
+) -> Result<(), String> {
+    match daemon_rpc::node_door(&state, &node).await {
+        daemon_rpc::NodeDoor::Own(network) => node.pay_open_wallet(network).await?,
+        daemon_rpc::NodeDoor::Channel(_) => {
+            return Err(
+                "This node pays the address its operator set. The wallet does not change it."
+                    .to_owned(),
+            );
+        }
+    }
+    Ok(())
+}
+
 #[tauri::command]
 pub async fn stop_mining_cmd(
     state: State<'_, AppState>,

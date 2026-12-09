@@ -137,12 +137,11 @@ export default function Help() {
           <div>
             <h4 className="font-semibold text-white">How to Mine</h4>
             <p>
-              Go to the <strong>Mining</strong> page, enter your SKL address,
-              choose how many CPU threads to use, and click{" "}
-              <strong>Start Mining</strong>. More threads means more hash rate
-              but higher CPU usage. The <strong>Background Mining</strong>{" "}
-              option reduces CPU priority so mining won't interfere with normal
-              use.
+              Go to the <strong>Mining</strong> page and click{" "}
+              <strong>Use this wallet&apos;s address</strong>. The node
+              restarts so its reward is paid to the open wallet. Then choose
+              how many CPU threads to use and click <strong>Start Mining</strong>.
+              More threads means more hash rate but higher CPU usage.
             </p>
           </div>
           <div>

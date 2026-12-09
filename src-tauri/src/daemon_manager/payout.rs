@@ -64,6 +64,25 @@ impl DaemonManager {
         .map(drop)
     }
 
+    /// Point the wallet's own node at the open wallet, without starting the
+    /// miner. The daemon reads `mine-address` only at its start, so a node
+    /// with none, or with another address, is stopped and started again.
+    /// The miner stays as it was: off, until [`Self::start_mining`].
+    pub async fn pay_open_wallet(self: &Arc<Self>, network: NetworkType) -> Result<(), String> {
+        let _lifecycle = self.lifecycle.lock().await;
+        let (runs, open) = {
+            let inner = self.inner.read().await;
+            (inner.network, inner.open_wallet.clone())
+        };
+        if runs != network {
+            return Err(NODE_STARTING.to_owned());
+        }
+        let open = open.ok_or_else(|| NO_WALLET_TO_PAY.to_owned())?;
+        self.mine_to_locked(&open).await?;
+        self.inner.write().await.payout_fault = None;
+        Ok(())
+    }
+
     /// The restart half of [`Self::start_mining`] alone, for a test that
     /// reads what the node's miner would pay without starting it.
     #[cfg(test)]

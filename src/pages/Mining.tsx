@@ -10,6 +10,7 @@ import {
   Info,
 } from "lucide-react";
 import { useDaemon } from "../context/useDaemon";
+import AddressText from "../components/AddressText";
 import { coinbaseLockText, formatSkl, formatHashRate } from "../lib/format";
 import { useChainConstants } from "../hooks/useChainConstants";
 import EmissionGauge from "../components/EmissionGauge";
@@ -22,7 +23,7 @@ const PAYOUT_WORDS: Record<MiningStatus["payout"], string> = {
   "another-wallet":
     "Not the open wallet’s address: starting mining moves the node to the open wallet.",
   "set-by-the-node": "The address this node’s operator set. The wallet does not change it.",
-  nothing: "The node mines to the address it was started with.",
+  nothing: "No address is set. Use this wallet’s, and the node restarts so it can prepare a block.",
   "none-on-the-node":
     "This node’s operator sets its mining address. The wallet does not set one on it.",
 };
@@ -153,6 +154,19 @@ export default function Mining() {
     }
   }
 
+  async function handleSetAddress() {
+    setLoading(true);
+    setError(null);
+    try {
+      await invoke("set_mining_address");
+      await fetchStatus();
+    } catch (e) {
+      setError(String(e));
+    } finally {
+      setLoading(false);
+    }
+  }
+
   async function handleStart() {
     setLoading(true);
     setError(null);
@@ -244,7 +258,7 @@ export default function Mining() {
             {statusError}
           </p>
         )}
-        {status?.cause && (
+        {status?.cause && status.cause !== "no template: no mine-address is set" && (
           <p className="mb-4 rounded-lg bg-purple-700/30 p-2 text-xs text-purple-200">
             {status.cause}
           </p>
@@ -334,10 +348,14 @@ export default function Mining() {
 
         <div className="space-y-1">
           <p className="text-xs text-purple-300">Pays to</p>
-          <p className="break-all font-mono text-sm text-white">
-            {status === null
-              ? "—"
-              : (status.address ?? "No mining address is set on this node.")}
+          <p className="font-mono text-sm text-white">
+            {status === null ? (
+              "—"
+            ) : status.address ? (
+              <AddressText address={status.address} className="text-sm text-white" />
+            ) : (
+              "No mining address is set on this node."
+            )}
           </p>
           {status && (
             <p className="text-[10px] text-purple-400">{PAYOUT_WORDS[status.payout]}</p>
@@ -386,6 +404,32 @@ export default function Mining() {
               className="btn btn-secondary w-full text-xs"
             >
               {reconnecting ? "Connecting..." : "Connect again"}
+            </button>
+          </div>
+        ) : status &&
+          !status.active &&
+          status.start_pays_the_open_wallet &&
+          (status.payout === "nothing" || status.payout === "another-wallet") ? (
+          <div className="space-y-2">
+            <button
+              type="button"
+              onClick={() => void handleSetAddress()}
+              disabled={loading}
+              className="btn btn-secondary flex w-full items-center justify-center gap-2"
+            >
+              {loading ? "Setting the address..." : "Use this wallet's address"}
+            </button>
+            <p className="text-xs text-purple-400">
+              The node restarts with this wallet as the one it pays. Mining
+              stays off until you start it.
+            </p>
+            <button
+              onClick={() => void handleStart()}
+              disabled={loading}
+              className="btn btn-primary flex w-full items-center justify-center gap-2"
+            >
+              <Play className="h-4 w-4" />
+              {loading ? "Starting..." : "Start Mining"}
             </button>
           </div>
         ) : status?.active ? (

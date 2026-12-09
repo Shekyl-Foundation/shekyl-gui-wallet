@@ -52,6 +52,9 @@ export interface WalletStatus {
   remote_endpoint: string | null;
   network: string;
   synced: boolean;
+  /** This wallet's own scan is still running. The header says syncing
+   * while this is true, even when the node has caught up. */
+  catching_up: boolean;
   /** Why the node refuses this wallet at every read, and what ends it;
    * `null` when it answered, or is only away and is asked again at the
    * next read. The wallet does not ask again on its own. */

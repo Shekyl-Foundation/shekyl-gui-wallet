@@ -15,6 +15,7 @@ function status(words: string | null): WalletStatus {
     remote_endpoint: "192.0.2.7:11029",
     network: "testnet",
     synced: false,
+    catching_up: false,
     refusal,
   };
 }

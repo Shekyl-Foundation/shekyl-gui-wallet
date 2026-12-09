@@ -19,15 +19,12 @@ use std::sync::Arc;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use crate::engine_daemon::{make_daemon, EngineNode};
-use crate::engine_errors::{
-    is_identity_refusal, map_first_stake_err, map_open_err, map_refresh_err, open_refusal,
-    OpenRefusal,
-};
+use crate::engine_errors::{map_first_stake_err, map_open_err, open_refusal, OpenRefusal};
 use shekyl_crypto_pq::wallet_envelope::KdfParams;
 use shekyl_engine_core::{
     BalanceView, Capability, CapabilityInput, Credentials, DaemonClient, DrainBalanceReadError,
-    Engine, EngineCreateParams, FirstStakeOutcome, Network, OpenedEngine, PScanHandle,
-    RefreshError, RefreshOptions, SoloSigner, StakeFacade, StakePosture,
+    Engine, EngineCreateParams, FirstStakeOutcome, Network, OpenedEngine, PScanHandle, SoloSigner,
+    StakeFacade, StakePosture,
 };
 use shekyl_engine_file::paths::keys_path_from;
 use shekyl_engine_file::SafetyOverrides;
@@ -41,6 +38,9 @@ use crate::staking_view::StakingView;
 use crate::state::NetworkType;
 use crate::transfer_history::{self, IncomingFact, TransferRow};
 
+mod catch_up;
+mod stake_reopen;
+
 /// Shared Engine handle (same shape as wallet-rpc `SharedEngine`).
 pub type SharedEngine = Arc<RwLock<Engine<SoloSigner>>>;
 
@@ -53,6 +53,8 @@ pub struct EngineSession {
     base_path: Option<PathBuf>,
     network: Option<Network>,
     daemon_node: Option<EngineNode>,
+    /// Chain scan started when the wallet opened.
+    catch_up: catch_up::CatchUp,
 }
 
 /// A password for a test's throwaway wallet, drawn fresh for each one and
@@ -74,6 +76,7 @@ impl EngineSession {
             base_path: None,
             network: None,
             daemon_node: None,
+            catch_up: catch_up::CatchUp::new(),
         }
     }
 
@@ -189,7 +192,8 @@ impl EngineSession {
             })
             .await?;
         // The backup goes out once, in the create response. The session
-        // keeps no copy. A catch-up refusal drops it with this `Err`.
+        // keeps no copy. The daemon was asked before the seed was drawn.
+        // The scan continues after this returns.
         Ok(CreatedSession {
             backup,
             facts: WalletFacts::created(capability),
@@ -266,7 +270,9 @@ impl EngineSession {
         let capability = engine.capability();
         let (shared, pscan) = wrap_and_start_pscan(engine, &daemon_node).await?;
         self.remember_open(&name, base, network, &daemon_node, shared, pscan);
-        self.catch_up_after_open().await?;
+        // Same as open: the page returns now. Waiting here is the freeze
+        // on a long chain, and the window thread cannot close through it.
+        self.begin_catch_up().await;
         Ok(capability)
     }
 
@@ -281,6 +287,17 @@ impl EngineSession {
         network: NetworkType,
         daemon_node: &EngineNode,
     ) -> Result<WalletFacts, OpenRefusal> {
+        // The page was reloaded, or Unlock was clicked again, while this
+        // wallet is already open. Opening it again is that wallet.
+        if self.name.as_deref() == Some(name) {
+            if let Some(shared) = &self.engine {
+                let engine = shared.read().await;
+                return Ok(WalletFacts::opened(
+                    engine.capability(),
+                    OpenedLedger::Loaded,
+                ));
+            }
+        }
         self.reject_if_open()?;
 
         let base = engine_wallet_base(wallet_dir, name);
@@ -316,8 +333,12 @@ impl EngineSession {
 
         let (shared, pscan) = wrap_and_start_pscan(engine, daemon_node).await?;
         self.remember_open(name, base, engine_net, daemon_node, shared, pscan);
-
-        self.catch_up_after_open().await?;
+        // The page opens now. The scan keeps going, and the header says
+        // syncing while the node, or this wallet, is still catching up.
+        // Waiting here held the session lock for the whole scan, and the
+        // window's close runs on the UI thread and waits for that lock, so
+        // the desktop reported the wallet as not responding.
+        self.begin_catch_up().await;
         Ok(facts)
     }
 
@@ -325,6 +346,11 @@ impl EngineSession {
     /// stores have closed their files, so the wallet can be reopened at
     /// once (shekyl-core `CURVE_TREE_CLIENT.md` §11).
     pub async fn close(&mut self) -> Result<(), String> {
+        // Cancel a catch-up still running and wait until it has released
+        // the engine. The wait is the current batch, not the rest of the
+        // chain. The window thread does not run this: it hides and returns,
+        // and the runtime does the rest (`release_window`).
+        self.finish_catch_up().await;
         let Some(shared) = self.engine.take() else {
             self.clear_open();
             return Ok(());
@@ -437,196 +463,26 @@ impl EngineSession {
         Ok(StakeOutcome::from(outcome))
     }
 
-    /// SA-R1-a: verify password, close, reopen with first-stake intent, start P-scan.
-    async fn reopen_with_first_stake_intent(
-        &mut self,
-        base: &Path,
-        network: Network,
-        daemon_node: &EngineNode,
-        name: &str,
-        password: Zeroizing<Vec<u8>>,
-        slot: u32,
-    ) -> Result<SharedEngine, String> {
-        // Verify-then-close: a wrong password refuses with the wallet still
-        // open, so a typo can never log the operator out. The check reads a
-        // snapshot of the sealed bytes from the handle that is already open
-        // — no second file read, no lock to take — and the read guard is
-        // released before the verify, because verifying runs the full
-        // Argon2id KDF and `Arc::try_unwrap` below needs sole ownership.
-        // Same shape as `shekyl-wallet-rpc`'s first-stake choreography.
-        let envelope = {
-            let shared = self
-                .engine
-                .as_ref()
-                .ok_or_else(|| "No wallet is open".to_string())?;
-            let engine = shared.read().await;
-            engine.file().sealed_keys_envelope()
-        };
-        tokio::task::block_in_place(|| envelope.verify_password(password.as_slice())).map_err(
-            |e| match e {
-                shekyl_engine_file::WalletFileError::Envelope(_) => {
-                    "incorrect password".to_string()
-                }
-                other => format!("password verification failed: {other}"),
-            },
-        )?;
-
-        let daemon = make_daemon(daemon_node, network).await?;
-
-        // Close current session (persist + scan shutdown).
-        let shared = self
-            .engine
-            .take()
-            .ok_or_else(|| "No wallet is open".to_string())?;
-        if let Some(handle) = self.pscan.take() {
-            handle.shutdown().await;
-        }
-        let lock = Arc::try_unwrap(shared).map_err(|_| {
-            "cannot re-open for staking: wallet engine still in use by another task".to_string()
-        })?;
-        let engine = lock.into_inner();
-        if let Err(e) = tokio::task::block_in_place(|| engine.persist_for_close()) {
-            // Restore open without intent.
-            let shared = Arc::new(RwLock::new(engine));
-            let pscan = restart_pscan(&shared, daemon_node).await;
-            self.remember_open(
-                name,
-                base.to_path_buf(),
-                network,
-                daemon_node,
-                shared,
-                pscan,
-            );
-            return Err(format!("could not close for stake activation: {e}"));
-        }
-        // Awaited, not dropped: the reopen below opens the same stores, and
-        // a store still held is refused, not waited on.
-        engine.release().await;
-
-        let reopened = tokio::task::block_in_place(|| {
-            let creds = Credentials::password_only(password.as_slice());
-            Engine::<SoloSigner>::open_full_with_first_stake_intent(
-                base,
-                &creds,
-                network,
-                daemon,
-                SafetyOverrides::none(),
-                slot,
-            )
-        });
-
-        let engine = match reopened {
-            Ok(OpenedEngine::Loaded(w)) | Ok(OpenedEngine::Restored { wallet: w, .. }) => w,
-            Err(e) => {
-                // Best-effort plain reopen so the user is not logged out.
-                let restore = async {
-                    let pw = Zeroizing::new(password.as_slice().to_vec());
-                    let daemon = make_daemon(daemon_node, network).await?;
-                    let creds = Credentials::password_only(pw.as_slice());
-                    let opened = tokio::task::block_in_place(|| {
-                        Engine::<SoloSigner>::open_full(
-                            base,
-                            &creds,
-                            network,
-                            daemon,
-                            SafetyOverrides::none(),
-                        )
-                    })
-                    .map_err(map_open_err)?;
-                    Ok::<_, String>(match opened {
-                        OpenedEngine::Loaded(w) | OpenedEngine::Restored { wallet: w, .. } => w,
-                    })
-                }
-                .await;
-                return match restore {
-                    Ok(w) => {
-                        let shared: SharedEngine = Arc::new(RwLock::new(w));
-                        match arm_staker_scan(&shared, daemon_node).await {
-                            Ok(pscan) => {
-                                self.remember_open(
-                                    name,
-                                    base.to_path_buf(),
-                                    network,
-                                    daemon_node,
-                                    shared,
-                                    pscan,
-                                );
-                                Err(format!(
-                                    "stake activation reopen failed ({e}); wallet remains open — retry"
-                                ))
-                            }
-                            // The scan could not be armed, so this open does not
-                            // stand. Release the stores first: a dropped engine
-                            // leaves them locked and the next open is refused.
-                            Err(scan_err) => {
-                                release_uninstalled(shared).await;
-                                self.clear_open();
-                                Err(format!(
-                                    "stake activation reopen failed ({e}) and restore failed ({scan_err}); \
-                                     open the wallet again"
-                                ))
-                            }
-                        }
-                    }
-                    Err(restore_err) => {
-                        self.clear_open();
-                        Err(format!(
-                            "stake activation reopen failed ({e}) and restore failed ({restore_err}); \
-                             open the wallet again"
-                        ))
-                    }
-                };
-            }
-        };
-
-        // On-demand scan under intent. A dark scan leaves the wallet open:
-        // the next activation finds no scan and reopens. A target that cannot
-        // be built is that same dark scan — the node is an input to it.
-        let shared: SharedEngine = Arc::new(RwLock::new(engine));
-        match arm_intent_scan(&shared, daemon_node).await {
-            Ok(handle) => {
-                self.remember_open(
-                    name,
-                    base.to_path_buf(),
-                    network,
-                    daemon_node,
-                    shared.clone(),
-                    Some(handle),
-                );
-                Ok(shared)
-            }
-            Err(e) => {
-                warn!(
-                    error = %e,
-                    "first-stake intent reopen: P-scan failed; wallet open without scan"
-                );
-                self.remember_open(name, base.to_path_buf(), network, daemon_node, shared, None);
-                Err(format!(
-                    "persona scan failed to start ({e}); wallet remains open — retry activation"
-                ))
-            }
-        }
+    /// Start the catch-up and return. The scan runs on [`Self::catch_up`].
+    async fn begin_catch_up(&mut self) {
+        self.catch_up.begin(self.engine.clone()).await;
     }
 
-    /// Catch the newly opened wallet up. A daemon that refuses on identity
-    /// closes the wallet again — it must not be read from — while any other
-    /// failure leaves it open for the next refresh to retry.
-    async fn catch_up_after_open(&mut self) -> Result<(), String> {
-        let Some(shared) = self.engine.clone() else {
-            warn!("engine refresh after open skipped: no wallet is open");
-            return Ok(());
-        };
-        match run_refresh(shared).await {
-            Err(e) if is_identity_refusal(&e) => {
-                let _ = self.close().await;
-                Err(map_refresh_err(e))
-            }
-            Err(e) => {
-                warn!(error = %e, "engine refresh after open failed");
-                Ok(())
-            }
-            Ok(()) => Ok(()),
-        }
+    /// Cancel the catch-up, if one is running, and wait until its task
+    /// has released the engine.
+    pub(crate) async fn finish_catch_up(&mut self) {
+        self.catch_up.finish().await;
+    }
+
+    /// The wallet's own scan is still running.
+    pub(crate) fn is_catching_up(&self) -> bool {
+        self.catch_up.is_running()
+    }
+
+    /// The scan finished by refusing the node. The status read then closes
+    /// the wallet the same way a lock does.
+    pub(crate) async fn catch_up_refused_identity(&mut self) -> bool {
+        self.catch_up.refused_identity().await
     }
 
     pub async fn primary_address(&self) -> Result<String, String> {
@@ -962,16 +818,6 @@ async fn release_uninstalled(shared: SharedEngine) {
             drop(still_shared);
         }
     }
-}
-
-/// One refresh to completion, keeping the engine's typed error so a caller
-/// can branch on what failed before it is rendered.
-async fn run_refresh(shared: SharedEngine) -> Result<(), RefreshError> {
-    Engine::start_refresh(shared, RefreshOptions::default())
-        .await?
-        .join()
-        .await
-        .map(drop)
 }
 
 #[cfg(test)]

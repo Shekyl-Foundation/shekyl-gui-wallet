@@ -1,9 +1,10 @@
-import type { ReactElement } from "react";
+import { useEffect, useRef, type ReactElement } from "react";
 import { Routes, Route } from "react-router";
 import { WalletProvider } from "./context/WalletContext";
 import { DaemonProvider } from "./context/DaemonContext";
 import { TorProvider } from "./context/TorContext";
 import { ShardPickerProvider } from "./context/ShardPickerContext";
+import { useDaemon } from "./context/useDaemon";
 import { useWallet } from "./context/useWallet";
 import Layout from "./components/Layout";
 import Dashboard from "./pages/Dashboard";
@@ -76,6 +77,7 @@ export function WalletGate() {
     case "ready":
       return (
         <DaemonProvider>
+          <LeaveWhenWalletCloses />
           <TorProvider>
             <ShardPickerProvider>
               <Routes>
@@ -103,6 +105,25 @@ export function WalletGate() {
         </DaemonProvider>
       );
   }
+}
+
+/**
+ * The open call returns while catch-up is still running. When that scan
+ * refuses the node, the status read closes the wallet. This leaves the
+ * open pages once that read says the wallet is closed.
+ */
+function LeaveWhenWalletCloses() {
+  const { status } = useDaemon();
+  const { lockWallet } = useWallet();
+  const leaving = useRef(false);
+
+  useEffect(() => {
+    if (!status || status.wallet_open || leaving.current) return;
+    leaving.current = true;
+    void lockWallet();
+  }, [status, lockWallet]);
+
+  return null;
 }
 
 export default App;

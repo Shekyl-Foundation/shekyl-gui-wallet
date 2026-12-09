@@ -1,7 +1,8 @@
-import { render, screen, waitFor, fireEvent, within } from "@testing-library/react";
+import { act, render, screen, waitFor, fireEvent, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { invoke } from "@tauri-apps/api/core";
+import { abbreviatedAddress } from "../../lib/addressDisplay";
 import Receive from "../Receive";
 import type { PaymentRequest } from "../../types/receiving";
 import { rejected } from "../../test/tauri";
@@ -59,21 +60,20 @@ describe("Receive page", () => {
     expect(await screen.findByText("No payment requests yet.")).toBeInTheDocument();
   });
 
-  it("displays the receiving address from the backend", async () => {
+  it("shows a short reading of the address until the pointer is over it", async () => {
     render(<Receive />);
-    await waitFor(() => {
-      expect(screen.getByText(MOCK_ADDRESS)).toBeInTheDocument();
-    });
+    const short = abbreviatedAddress(MOCK_ADDRESS);
+    expect(await screen.findByText(short)).toBeInTheDocument();
+    expect(screen.queryByText(MOCK_ADDRESS)).not.toBeInTheDocument();
+    fireEvent.mouseEnter(screen.getByTestId("address-text"));
+    expect(screen.getByText(MOCK_ADDRESS)).toBeInTheDocument();
   });
 
-  it("copies the address to the clipboard on button click", async () => {
+  it("copies the whole address from the right-click menu", async () => {
     const writeText = vi.fn().mockResolvedValue(undefined);
     Object.defineProperty(navigator, "clipboard", { value: { writeText }, writable: true, configurable: true });
     render(<Receive />);
-    await waitFor(() => {
-      expect(screen.getByText(MOCK_ADDRESS)).toBeInTheDocument();
-    });
-    fireEvent.click(screen.getByTitle("Copy full address"));
+    fireEvent.contextMenu(await screen.findByTestId("address-text"));
     await waitFor(() => {
       expect(writeText).toHaveBeenCalledWith(MOCK_ADDRESS);
     });
@@ -83,11 +83,14 @@ describe("Receive page", () => {
     const writeText = vi.fn().mockRejectedValue(new Error("denied"));
     Object.defineProperty(navigator, "clipboard", { value: { writeText }, writable: true, configurable: true });
     render(<Receive />);
-    await waitFor(() => {
-      expect(screen.getByText(MOCK_ADDRESS)).toBeInTheDocument();
-    });
-    fireEvent.click(screen.getByTitle("Copy full address"));
+    fireEvent.contextMenu(await screen.findByTestId("address-text"));
     expect(await screen.findByRole("alert")).toHaveTextContent(/copy failed/i);
+    expect(screen.getByText(MOCK_ADDRESS)).toBeInTheDocument();
+    // The button's "failed" state clears. The address stays, so it can be selected.
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 2100));
+    });
+    expect(screen.getByText(MOCK_ADDRESS)).toBeInTheDocument();
   });
 
   it("shows 'No wallet open' when address is empty, and no request panels", () => {
@@ -156,9 +159,36 @@ describe("Payment requests", () => {
     expect(within(paidRow).getByText("9007199.254740993 SKL")).toBeInTheDocument();
 
     await u.click(screen.getByRole("button", { name: /show payment link for invoice 1042/i }));
-    expect(await screen.findByTestId("payment-link")).toHaveTextContent(PENDING_URI);
+    const link = await screen.findByTestId("payment-link");
+    expect(link).not.toHaveTextContent(PENDING_URI);
+    fireEvent.mouseEnter(within(link).getByTestId("address-text"));
+    expect(link).toHaveTextContent(PENDING_URI);
     expect(calls("make_uri")).toHaveLength(0);
     expect(screen.queryByRole("button", { name: /show payment link for request 43/i })).not.toBeInTheDocument();
+  });
+
+  it("keeps the whole payment link selectable after a failed copy resets", async () => {
+    const u = userEvent.setup();
+    const writeText = vi.fn().mockRejectedValue(new Error("denied"));
+    Object.defineProperty(navigator, "clipboard", {
+      value: { writeText },
+      writable: true,
+      configurable: true,
+    });
+    route({
+      ...BASE,
+      list_payment_requests: () => ({ payment_requests: [PENDING] }),
+    });
+    render(<Receive />);
+    await u.click(await screen.findByRole("button", { name: /show payment link for invoice 1042/i }));
+    const link = await screen.findByTestId("payment-link");
+    await u.click(within(link).getByRole("button", { name: "Copy payment link" }));
+    expect(await within(link).findByRole("alert")).toHaveTextContent(/copy failed/i);
+    expect(link).toHaveTextContent(PENDING_URI);
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 2100));
+    });
+    expect(link).toHaveTextContent(PENDING_URI);
   });
 
   it("a failed list is a fault, not a loading line that never ends", async () => {

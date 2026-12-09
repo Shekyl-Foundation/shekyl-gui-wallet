@@ -1,5 +1,6 @@
 import { QRCodeSVG } from "qrcode.react";
 import { Copy, Check, X, AlertCircle } from "lucide-react";
+import AddressText from "../AddressText";
 import { useCopyFeedback } from "../../lib/useCopyFeedback";
 
 interface PaymentLinkCardProps {
@@ -11,7 +12,7 @@ interface PaymentLinkCardProps {
 
 /** A `shekyl:` payment link as QR and text, with copy. */
 export default function PaymentLinkCard({ uri, title, onDismiss }: PaymentLinkCardProps) {
-  const { state: copyState, copy } = useCopyFeedback();
+  const { state: copyState, held, copy } = useCopyFeedback();
 
   return (
     <div className="card space-y-3 text-center" data-testid="payment-link">
@@ -29,8 +30,12 @@ export default function PaymentLinkCard({ uri, title, onDismiss }: PaymentLinkCa
       <div className="mx-auto flex w-fit items-center justify-center rounded-xl bg-white p-3">
         <QRCodeSVG value={uri} size={192} level="M" marginSize={0} bgColor="#ffffff" fgColor="#1a1025" />
       </div>
-      <div className="flex items-start gap-2 rounded-lg bg-purple-800 p-3">
-        <code className="flex-1 break-all text-left text-[11px] text-gold-400">{uri}</code>
+      <div className="flex items-start gap-2 rounded-lg bg-purple-800 p-3 text-left">
+        {held ? (
+          <code className="flex-1 break-all text-[11px] text-gold-400">{uri}</code>
+        ) : (
+          <AddressText address={uri} className="text-[11px] text-gold-400" />
+        )}
         <button
           type="button"
           onClick={() => copy(uri)}
@@ -47,7 +52,7 @@ export default function PaymentLinkCard({ uri, title, onDismiss }: PaymentLinkCa
           )}
         </button>
       </div>
-      {copyState === "failed" && (
+      {held && (
         <p className="text-[10px] text-red-300" role="alert">
           Copy failed. Select the link above and copy it by hand.
         </p>

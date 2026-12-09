@@ -124,6 +124,25 @@ fn without_a_resource_directory_no_tor_file_is_named() {
     assert!(!args.iter().any(|a| a == "--tor-file"));
 }
 
+/// A path that is not a non-empty file is not named. Naming a missing Tor
+/// makes the node hold its own transactions.
+#[test]
+fn a_missing_or_empty_bundled_file_is_not_named() {
+    assert!(bundled_file(PathBuf::from("/no/such/shekyl-bundled-tor")).is_none());
+    let dir = std::env::temp_dir();
+    let empty = dir.join(format!("shekyl-bundled-empty-{}", std::process::id()));
+    let present = dir.join(format!("shekyl-bundled-present-{}", std::process::id()));
+    std::fs::write(&empty, b"").unwrap();
+    std::fs::write(&present, b"tor").unwrap();
+    assert!(bundled_file(empty.clone()).is_none());
+    assert_eq!(
+        bundled_file(present.clone()).as_deref(),
+        Some(present.as_path())
+    );
+    std::fs::remove_file(&empty).ok();
+    std::fs::remove_file(&present).ok();
+}
+
 /// The miner's address rides the launch line: the daemon reads it only
 /// at its start. And the wallet's launch never opens an admin listener:
 /// its own calls go over the owner's leg.

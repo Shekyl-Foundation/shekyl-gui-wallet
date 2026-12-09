@@ -4,11 +4,13 @@ import SecurityBadge from "./SecurityBadge";
 import { BLOCK_NUMBER_TIP } from "../lib/format";
 
 export default function Header() {
-  const { health, loading } = useDaemon();
+  const { health, loading, status } = useDaemon();
 
   const network = health?.network ?? "mainnet";
   const connected = !!health;
-  const synced = health?.synchronized ?? false;
+  // The node can be caught up while this wallet is still scanning. Both
+  // have to be done before the header says so.
+  const synced = (health?.synchronized ?? false) && status?.catching_up !== true;
 
   return (
     <header className="flex items-center justify-between border-b border-purple-700/50 bg-purple-900/60 px-6 py-3">

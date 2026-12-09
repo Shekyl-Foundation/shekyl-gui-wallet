@@ -27,6 +27,7 @@
 // THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 use std::io::Write;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 
 use tauri::Manager;
@@ -94,6 +95,19 @@ const PROGRAM: &str = "shekyl-wallet";
 /// The status the wallet exits with when it cannot harden its process,
 /// core's `EXIT_FAILED` for the same refusal.
 const EXIT_NOT_HARDENED: i32 = 1;
+
+/// Persist the open wallet and ask the node to stop. Runs off the window
+/// thread: that thread waiting on the catch-up is what the desktop reports
+/// as the wallet having stopped responding.
+async fn release_window<R: tauri::Runtime>(window: &tauri::Window<R>) {
+    let app_state: tauri::State<'_, state::AppState> = window.state();
+    {
+        let mut eng = app_state.engine.lock().await;
+        let _ = eng.close().await;
+    }
+    let dm: tauri::State<'_, Arc<daemon_manager::DaemonManager>> = window.state();
+    dm.inner().clone().shutdown().await;
+}
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
@@ -168,6 +182,7 @@ pub fn run() {
             // Mining
             chain_constants::get_chain_constants,
             mining::get_mining_status,
+            mining::set_mining_address,
             mining::start_mining_cmd,
             mining::stop_mining_cmd,
             // Wallet startup
@@ -251,23 +266,42 @@ pub fn run() {
             node_commands::set_tor_fix,
             tor_status::get_tor_status,
         ])
-        .on_window_event(|window, event| {
-            if let tauri::WindowEvent::Destroyed = event {
-                // Before engine teardown. The page's timer dies with the webview.
-                clipboard::clear_on_window_destroy(window.app_handle());
-
-                let app_state: tauri::State<'_, state::AppState> = window.state();
-                tauri::async_runtime::block_on(async {
-                    let mut eng = app_state.engine.lock().await;
-                    let _ = eng.close().await;
-                });
-
-                // The node is asked to stop and not waited for: it stops
-                // cleanly on its own, and this process's exit closes its
-                // owning connection in any case. Nothing here kills it.
-                let dm: tauri::State<'_, Arc<daemon_manager::DaemonManager>> = window.state();
-                let dm = dm.inner().clone();
-                tauri::async_runtime::block_on(async { dm.shutdown().await });
+        .on_window_event({
+            // One close. A second click, and the destroy that follows the
+            // exit, must not start another.
+            let closing = Arc::new(AtomicBool::new(false));
+            move |window, event| match event {
+                // The window thread returns at once. Waiting here for the
+                // catch-up is the freeze: the desktop then says the wallet
+                // has stopped responding, and the only way out is a force
+                // quit. The window is hidden so it is already gone, and the
+                // scan is cancelled on the runtime before the wallet is
+                // written and the node is asked to stop.
+                tauri::WindowEvent::CloseRequested { api, .. } => {
+                    api.prevent_close();
+                    if closing.swap(true, Ordering::AcqRel) {
+                        return;
+                    }
+                    clipboard::clear_on_window_destroy(window.app_handle());
+                    let _ = window.hide();
+                    let window = window.clone();
+                    tauri::async_runtime::spawn(async move {
+                        release_window(&window).await;
+                        window.app_handle().exit(0);
+                    });
+                }
+                // A destroy that did not come through the close request
+                // (the process is already leaving). Persist on this thread
+                // so the write finishes before exit. The scan is cancelled
+                // first, so this is one batch, not the rest of the chain.
+                tauri::WindowEvent::Destroyed => {
+                    if closing.swap(true, Ordering::AcqRel) {
+                        return;
+                    }
+                    clipboard::clear_on_window_destroy(window.app_handle());
+                    tauri::async_runtime::block_on(release_window(window));
+                }
+                _ => {}
             }
         })
         .run(tauri::generate_context!())
