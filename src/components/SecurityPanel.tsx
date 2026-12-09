@@ -1,5 +1,5 @@
 import { useDaemon } from "../context/useDaemon";
-import { PROTECTION_LAYERS } from "./ThreeLayerNote";
+import { PROTECTION_LAYERS } from "../lib/protectionLayers";
 
 export default function SecurityPanel() {
   const { security } = useDaemon();
