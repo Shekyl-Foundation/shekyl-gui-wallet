@@ -2,6 +2,7 @@ import { render, screen, waitFor, fireEvent, within } from "@testing-library/rea
 import userEvent from "@testing-library/user-event";
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { invoke } from "@tauri-apps/api/core";
+import { abbreviatedAddress } from "../../lib/addressDisplay";
 import Receive from "../Receive";
 import type { PaymentRequest } from "../../types/receiving";
 import { rejected } from "../../test/tauri";
@@ -59,21 +60,20 @@ describe("Receive page", () => {
     expect(await screen.findByText("No payment requests yet.")).toBeInTheDocument();
   });
 
-  it("displays the receiving address from the backend", async () => {
+  it("shows a short reading of the address until the pointer is over it", async () => {
     render(<Receive />);
-    await waitFor(() => {
-      expect(screen.getByText(MOCK_ADDRESS)).toBeInTheDocument();
-    });
+    const short = abbreviatedAddress(MOCK_ADDRESS);
+    expect(await screen.findByText(short)).toBeInTheDocument();
+    expect(screen.queryByText(MOCK_ADDRESS)).not.toBeInTheDocument();
+    fireEvent.mouseEnter(screen.getByTestId("address-text"));
+    expect(screen.getByText(MOCK_ADDRESS)).toBeInTheDocument();
   });
 
-  it("copies the address to the clipboard on button click", async () => {
+  it("copies the whole address from the right-click menu", async () => {
     const writeText = vi.fn().mockResolvedValue(undefined);
     Object.defineProperty(navigator, "clipboard", { value: { writeText }, writable: true, configurable: true });
     render(<Receive />);
-    await waitFor(() => {
-      expect(screen.getByText(MOCK_ADDRESS)).toBeInTheDocument();
-    });
-    fireEvent.click(screen.getByTitle("Copy full address"));
+    fireEvent.contextMenu(await screen.findByTestId("address-text"));
     await waitFor(() => {
       expect(writeText).toHaveBeenCalledWith(MOCK_ADDRESS);
     });
@@ -83,11 +83,9 @@ describe("Receive page", () => {
     const writeText = vi.fn().mockRejectedValue(new Error("denied"));
     Object.defineProperty(navigator, "clipboard", { value: { writeText }, writable: true, configurable: true });
     render(<Receive />);
-    await waitFor(() => {
-      expect(screen.getByText(MOCK_ADDRESS)).toBeInTheDocument();
-    });
-    fireEvent.click(screen.getByTitle("Copy full address"));
+    fireEvent.contextMenu(await screen.findByTestId("address-text"));
     expect(await screen.findByRole("alert")).toHaveTextContent(/copy failed/i);
+    expect(screen.getByText(MOCK_ADDRESS)).toBeInTheDocument();
   });
 
   it("shows 'No wallet open' when address is empty, and no request panels", () => {

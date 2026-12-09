@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
+import AddressText from "../AddressText";
 import type { PrimaryAddress } from "../../types/wallet";
 
 export const ADDRESS_UNREAD =
@@ -50,9 +51,9 @@ export default function CreatedWalletAddress() {
     <div className="space-y-2">
       <p className="text-xs text-purple-300">Address</p>
       {read.kind === "ready" ? (
-        <p className="break-all rounded-lg bg-purple-800/80 px-3 py-2 font-mono text-[10px] text-gold-400">
-          {read.address}
-        </p>
+        <div className="rounded-lg bg-purple-800/80 px-3 py-2">
+          <AddressText address={read.address} className="text-xs text-gold-400" />
+        </div>
       ) : read.kind === "fault" ? (
         <div className="space-y-2 rounded-lg border border-red-500/30 bg-red-500/10 px-3 py-2">
           <p className="text-xs text-red-200">{ADDRESS_UNREAD}</p>
