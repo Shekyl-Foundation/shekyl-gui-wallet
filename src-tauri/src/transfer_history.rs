@@ -684,6 +684,7 @@ mod tests {
     fn sample_record(state: SendState, fee: u64, amounts: &[u64]) -> SendRecord {
         SendRecord {
             dispatched_at_height: BlockHeight::from_raw(10),
+            reference_height: BlockHeight::from_raw(10),
             fee,
             recipients: amounts
                 .iter()
@@ -785,6 +786,7 @@ mod tests {
     fn outgoing_rejects_overflowing_recipient_sum() {
         let bad = SendRecord {
             dispatched_at_height: BlockHeight::from_raw(1),
+            reference_height: BlockHeight::from_raw(1),
             fee: 0,
             recipients: vec![
                 SendRecipient {
@@ -962,6 +964,7 @@ mod tests {
             [0x01; 32],
             SendRecord {
                 dispatched_at_height: BlockHeight::from_raw(1),
+                reference_height: BlockHeight::from_raw(1),
                 fee: 0,
                 recipients: vec![
                     SendRecipient {
