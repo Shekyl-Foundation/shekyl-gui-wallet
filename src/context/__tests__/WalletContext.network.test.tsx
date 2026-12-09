@@ -80,7 +80,7 @@ beforeEach(() => {
 describe("a wallet already open in this window", () => {
   it("returns to that wallet instead of the unlock form", async () => {
     const listed = vi.mocked(invoke).getMockImplementation();
-    vi.mocked(invoke).mockImplementation(async (cmd: string, args?: unknown) => {
+    vi.mocked(invoke).mockImplementation(async (cmd, args) => {
       if (cmd === "get_wallet_status") {
         return { wallet_open: true, wallet_name: "main_one" };
       }
