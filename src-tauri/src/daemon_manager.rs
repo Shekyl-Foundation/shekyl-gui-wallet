@@ -6,13 +6,13 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use serde::Serialize;
-use shekyl_rpc_client::RpcError;
-use shekyl_rpc_transport::local::{LatchKeeper, LocalFault, LocalRpc, LocalTarget, CALL_WITHIN};
+use shekyl_rpc_transport::local::LocalTarget;
 use tokio::sync::{watch, RwLock};
 
 use crate::node_launch::{self, Launch, Life, OwnNode};
 use crate::state::NetworkType;
 pub use config::DaemonConfig;
+use latch::{latched_status, Asker, Standing, ThisComputer, Unanswered};
 
 /// The diagnostic a node refuses its start with while another process
 /// holds its data directory (shekyl-core `shekyl-options`, `DataDirLocked`).
@@ -233,79 +233,6 @@ pub(crate) const SERVICE_WORDS: &str =
      channel; if the node has not enrolled this wallet, Settings shows the command its operator \
      runs.";
 
-/// What stands at "this computer" when no node of this account answers
-/// there: nothing, so the wallet may start its own node; something the
-/// wallet starts no node beside and that its latch holds; or a fault the
-/// wallet cannot read past, with the state that says what.
-#[derive(Debug, PartialEq, Eq)]
-pub(crate) enum Standing {
-    /// No node, and no record of one that still runs.
-    Nothing,
-    /// A failed peer check or a service: held by "this computer"'s latch
-    /// ([`DaemonManager::latched`]), never by the state.
-    Latched,
-    /// A fault the wallet cannot read past.
-    Blocked(NodeState),
-}
-
-/// Read a failed dial of "this computer". Exhaustive, so a fault core adds
-/// does not compile until it is placed: only the faults that say no node
-/// is there let the wallet start one (one target, never a ladder: core
-/// `RPC_CHANNEL.md` RT-15). A failed peer check and a service are the two
-/// core latches ([`RpcError::fault`]'s target refusals).
-pub(crate) fn standing(fault: LocalFault) -> Standing {
-    match fault {
-        LocalFault::NoPlace { .. } | LocalFault::NotRunning { .. } | LocalFault::Stale { .. } => {
-            Standing::Nothing
-        }
-        LocalFault::Service { .. } | LocalFault::PeerCheck(_) => Standing::Latched,
-        fault @ (LocalFault::OtherSession | LocalFault::Unreachable(_)) => {
-            Standing::Blocked(NodeState::Failed(fault.to_string()))
-        }
-    }
-}
-
-/// Who asks for a dial of "this computer" while its latch may stand. Only a
-/// person's Start or "Connect again" re-checks a latched refusal (Rick,
-/// 2026-12-10, Q2); every other flow is refused by the latch without a dial.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Asker {
-    /// A person pressed Start or "Connect again".
-    Person,
-    /// The app's own start, a switch of network, a relaunch for settings or
-    /// the miner, or the wait on a found node's stop.
-    Flow,
-}
-
-/// Why a dial of "this computer" met no node of this account.
-#[derive(Debug)]
-enum Unanswered {
-    /// A refusal stands in the latch, and the asker may not re-check it:
-    /// nothing was dialled.
-    Latched,
-    /// The dial's own fault. A failed peer check or a service is latched
-    /// by then.
-    Fault(LocalFault),
-}
-
-impl Unanswered {
-    fn standing(self) -> Standing {
-        match self {
-            Self::Latched => Standing::Latched,
-            Self::Fault(fault) => standing(fault),
-        }
-    }
-}
-
-/// The page's keyword and words for a latched refusal: a failed peer check
-/// is `refused`, said whole in core's sentence; a service is `service`.
-fn latched_status(refusal: &RpcError) -> (&'static str, String) {
-    match refusal {
-        RpcError::Service(_) => ("service", SERVICE_WORDS.to_owned()),
-        other => ("refused", other.to_string()),
-    }
-}
-
 /// The node's state for the page.
 #[derive(Debug, Serialize, Clone, PartialEq, Eq)]
 pub struct DaemonStatus {
@@ -413,21 +340,13 @@ struct Inner {
     payout_fault: Option<String>,
 }
 
-/// "This computer" on one network: the one connection every call to it
-/// shares, and the keeper of its latch (core `RPC_CHANNEL.md` RT-15, one
-/// latch per target).
-struct ThisComputer {
-    rpc: LocalRpc,
-    keeper: Arc<LatchKeeper>,
-}
-
 pub struct DaemonManager {
     env: LaunchEnv,
     /// "This computer" per network, made on the network's first use. The
     /// wallet's calls, its engine's and the start's dial all go through
     /// it, so a failed peer check met by any of them refuses every other
     /// without a dial, and only a person's Start or "Connect again" clears
-    /// it ([`LatchKeeper::recheck`]). [`Self::target`] is fixed for the
+    /// it ([`shekyl_rpc_transport::local::LatchKeeper::recheck`]). [`Self::target`] is fixed for the
     /// manager's life, so a handle never names a stale address.
     this_computer:
         std::sync::Mutex<std::collections::HashMap<shekyl_engine_core::Network, ThisComputer>>,
@@ -506,34 +425,6 @@ impl DaemonManager {
                 self.env.service_rendezvous.as_deref(),
             )
         })
-    }
-
-    /// "This computer" on `network`: the shared connection and its latch's
-    /// keeper.
-    fn this_computer(&self, network: shekyl_engine_core::Network) -> (LocalRpc, Arc<LatchKeeper>) {
-        let mut held = self
-            .this_computer
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
-        let held = held.entry(network).or_insert_with(|| {
-            let (rpc, keeper) = LocalRpc::kept(self.target(network), CALL_WITHIN);
-            ThisComputer {
-                rpc,
-                keeper: Arc::new(keeper),
-            }
-        });
-        (held.rpc.clone(), Arc::clone(&held.keeper))
-    }
-
-    /// The refusal latched at "this computer" on `network`, if one stands.
-    pub(crate) fn latched(&self, network: NetworkType) -> Option<RpcError> {
-        self.this_computer(network.network()).0.refused()
-    }
-
-    /// The latched refusal on `network` in the page's words.
-    fn latched_words(&self, network: NetworkType) -> Option<String> {
-        self.latched(network)
-            .map(|refusal| latched_status(&refusal).1)
     }
 
     async fn set_state(&self, state: NodeState) {
@@ -617,52 +508,6 @@ impl DaemonManager {
         }
     }
 
-    /// The person's re-check of `network`'s latch, through its keeper:
-    /// a pass clears it. With no node of the wallet's held and no flow of
-    /// its own under way (idle, failed, or a found node), the node that
-    /// answered is one of this account's the wallet found.
-    async fn recheck(&self, network: NetworkType) {
-        let (_, keeper) = self.this_computer(network.network());
-        let passed = keeper.recheck().await.is_ok();
-        let mut inner = self.inner.write().await;
-        if passed
-            && inner.network == network
-            && inner.node.is_none()
-            && matches!(
-                inner.state,
-                NodeState::Idle | NodeState::Failed(_) | NodeState::Found
-            )
-        {
-            inner.state = NodeState::Found;
-            inner.left_waiting = None;
-        }
-    }
-
-    /// The check after a person's Start launched `node` behind a latch:
-    /// once that node is ready, one re-check on it. Its own life, never
-    /// the state's, so a later launch is not taken for it; and outside the
-    /// lifecycle lock, which a start does not hold while its node comes up.
-    fn recheck_once_ready(self: &Arc<Self>, network: NetworkType, node: Arc<OwnNode>) {
-        let manager = Arc::clone(self);
-        tokio::spawn(async move {
-            let mut life = node.life();
-            drop(life.wait_for(|l| !matches!(l, Life::Starting)).await);
-            if matches!(*life.borrow(), Life::Ready) {
-                manager.recheck(network).await;
-            }
-        });
-    }
-
-    /// "Connect again" for "this computer": the person's other re-check
-    /// (Rick, 2026-12-10, Q2). Only a latched refusal on the network the
-    /// node runs is re-checked; nothing is started.
-    pub async fn connect_again(&self) {
-        let network = self.inner.read().await.network;
-        if self.latched(network).is_some() {
-            self.recheck(network).await;
-        }
-    }
-
     /// One target, never a ladder (core `RPC_CHANNEL.md` RT-15): dial "this
     /// computer" first. Nothing there, and the wallet starts its own node.
     /// A node of this account there is found and left alone. Anything else
@@ -731,21 +576,6 @@ impl DaemonManager {
         inner.state = state;
         inner.left_waiting = None;
         words
-    }
-
-    /// Dial "this computer" on `network` through its latch's keeper, and
-    /// close the connection. A failed peer check or a service met here is
-    /// latched for every call, the engine's too. While a refusal is
-    /// latched only a person's dial re-checks it; any other asker is
-    /// refused by the latch, and nothing is dialled.
-    ///
-    /// `Ok`: a node of this account answers.
-    async fn dial(&self, network: NetworkType, asker: Asker) -> Result<(), Unanswered> {
-        let (rpc, keeper) = self.this_computer(network.network());
-        if asker == Asker::Flow && rpc.refused().is_some() {
-            return Err(Unanswered::Latched);
-        }
-        keeper.recheck().await.map_err(Unanswered::Fault)
     }
 
     /// The network and the arguments the next launch uses: the saved
@@ -1069,6 +899,7 @@ impl DaemonManager {
 
 mod config;
 mod engine;
+mod latch;
 mod payout;
 mod replace;
 

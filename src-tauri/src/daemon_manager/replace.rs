@@ -123,7 +123,7 @@ impl DaemonManager {
 
     /// The found node took its stop: wait for it to be gone from "this
     /// computer", then start the wallet's own. Only a dial that says no
-    /// node is there starts one ([`standing`]): a service that came up
+    /// node is there starts one ([`standing`](super::latch::standing)): a service that came up
     /// meanwhile, a failed check, or another fault is the state, in its
     /// words, and nothing is started beside it.
     async fn replace_stopping_locked(self: &Arc<Self>, network: NetworkType) -> Result<(), String> {

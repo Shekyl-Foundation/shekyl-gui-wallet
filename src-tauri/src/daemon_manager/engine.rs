@@ -7,7 +7,8 @@
 //! `RPC_CHANNEL.md` RT-15, one latch per target, Rick 2026-12-08).
 //!
 //! The wallet's own calls, the engine's and the start's dial all go through
-//! the manager's [`LocalRpc`] for the network, so a failed peer check met
+//! the manager's
+//! [`LocalRpc`](shekyl_rpc_transport::local::LocalRpc) for the network, so a failed peer check met
 //! by any of them is one fact: something that is not this account's node
 //! answers at the node's local address. The latch is that connection's
 //! own; every clone of it refuses without a dial while it stands, and no
