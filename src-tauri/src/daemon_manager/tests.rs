@@ -480,9 +480,9 @@ fn dials(node: &CountingNode) -> usize {
 }
 
 /// A manager whose own node is taken as running on testnet, so its calls
-/// go to "this computer".
-async fn running_on_testnet(dir: &TestDir) -> Arc<DaemonManager> {
-    let dm = DaemonManager::new(Ok(dir.0.join("settings")), nowhere(&dir.0));
+/// go to "this computer", launched with `env`.
+async fn running_on_testnet(dir: &TestDir, env: LaunchEnv) -> Arc<DaemonManager> {
+    let dm = DaemonManager::new(Ok(dir.0.join("settings")), env);
     let mut inner = dm.inner.write().await;
     inner.network = NetworkType::Testnet;
     inner.state = NodeState::Running;
@@ -515,7 +515,7 @@ async fn own_status(dm: &DaemonManager) -> Result<(), String> {
 async fn a_refusal_the_engine_meets_stops_the_wallet_s_next_call_without_a_dial() {
     use crate::engine_daemon::{make_daemon, EngineNode};
     let dir = TestDir::new("latch-engine-first");
-    let dm = running_on_testnet(&dir).await;
+    let dm = running_on_testnet(&dir, nowhere(&dir.0)).await;
     let socket = owner_socket(&dm);
     not_a_node(&socket);
 
@@ -547,7 +547,7 @@ async fn a_refusal_the_engine_meets_stops_the_wallet_s_next_call_without_a_dial(
 async fn a_refusal_the_wallet_meets_stops_the_engine_without_a_dial() {
     use crate::engine_daemon::{make_daemon, EngineNode};
     let dir = TestDir::new("latch-wallet-first");
-    let dm = running_on_testnet(&dir).await;
+    let dm = running_on_testnet(&dir, nowhere(&dir.0)).await;
     let socket = owner_socket(&dm);
     not_a_node(&socket);
 
@@ -576,7 +576,7 @@ async fn a_refusal_the_wallet_meets_stops_the_engine_without_a_dial() {
 async fn connect_again_clears_a_latch_whose_re_check_passes_for_both_sides() {
     use crate::engine_daemon::{make_daemon, EngineNode};
     let dir = TestDir::new("latch-connect-again");
-    let dm = running_on_testnet(&dir).await;
+    let dm = running_on_testnet(&dir, nowhere(&dir.0)).await;
     let socket = owner_socket(&dm);
     not_a_node(&socket);
     assert!(own_status(&dm).await.is_err());
@@ -611,7 +611,7 @@ async fn connect_again_clears_a_latch_whose_re_check_passes_for_both_sides() {
 #[tokio::test(flavor = "multi_thread")]
 async fn a_state_change_never_clears_the_latch() {
     let dir = TestDir::new("latch-state");
-    let dm = running_on_testnet(&dir).await;
+    let dm = running_on_testnet(&dir, nowhere(&dir.0)).await;
     let socket = owner_socket(&dm);
     not_a_node(&socket);
     let Err(words) = own_status(&dm).await else {
@@ -634,8 +634,10 @@ async fn a_state_change_never_clears_the_latch() {
 /// counting every connection. The engine's first read, the wallet's status
 /// reads and its miner read all meet one latch: one connection in all. A
 /// person's "Connect again" is one more, which fails the check again and
-/// keeps the latch. Red edit: in `engine_transport`, give the engine a
-/// connection of its own (`LocalRpc::new(self.target(network))`).
+/// keeps the latch. The test names an instance of its own, so no other
+/// test's manager reads or removes its record. Red edit: in
+/// `engine_transport`, give the engine a connection of its own
+/// (`LocalRpc::new(self.target(network))`).
 #[cfg(windows)]
 #[tokio::test(flavor = "multi_thread")]
 async fn on_windows_a_latched_refusal_is_one_connection_for_every_side() {
@@ -644,7 +646,18 @@ async fn on_windows_a_latched_refusal_is_one_connection_for_every_side() {
     use crate::engine_daemon::{make_daemon, EngineNode};
 
     let dir = TestDir::new("latch-windows");
-    let dm = running_on_testnet(&dir).await;
+    // An instance of its own: every other test's manager names the
+    // process's (`nowhere`) and removes its records when it goes, which
+    // would take this test's record away mid-test, and this record would
+    // stand at the others' "this computer".
+    let dm = running_on_testnet(
+        &dir,
+        LaunchEnv {
+            instance: Some(format!("latch-{}", std::process::id() % 100_000)),
+            ..nowhere(&dir.0)
+        },
+    )
+    .await;
     let record = dm
         .target(Network::Testnet)
         .path()
@@ -686,9 +699,18 @@ async fn on_windows_a_latched_refusal_is_one_connection_for_every_side() {
         .bytes(),
     )
     .unwrap();
-    let settled = || async {
-        tokio::time::sleep(std::time::Duration::from_millis(300)).await;
-        count.load(Ordering::SeqCst)
+    // The stand-in counts a connection on its own task: wait for `at_least`
+    // (bounded), then a little longer for any connection beyond it.
+    let settled = |at_least: usize| {
+        let count = Arc::clone(&count);
+        async move {
+            let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+            while count.load(Ordering::SeqCst) < at_least && std::time::Instant::now() < deadline {
+                tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+            count.load(Ordering::SeqCst)
+        }
     };
 
     let engine = EngineNode::ThisComputer {
@@ -716,10 +738,10 @@ async fn on_windows_a_latched_refusal_is_one_connection_for_every_side() {
         .map(drop),
         Err(words.clone())
     );
-    assert_eq!(settled().await, 1, "one connection for the latch");
+    assert_eq!(settled(1).await, 1, "one connection for the latch");
 
     dm.connect_again().await;
-    assert_eq!(settled().await, 2, "and one for the person's re-check");
+    assert_eq!(settled(2).await, 2, "and one for the person's re-check");
     assert_eq!(dm.status().await.state, "refused");
 }
 
