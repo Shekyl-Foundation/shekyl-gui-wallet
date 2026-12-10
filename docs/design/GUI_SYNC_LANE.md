@@ -222,13 +222,20 @@ carry Tor's own bytes as pinned.
   imports the bundle again or names another node. There is no plaintext
   leg: the owner's leg is the account's own socket or pipe, peer-checked
   at every dial, and the wallet's node opens no view listener and has no
-  admin listener. A failed peer check is latched as a
-  refusal and never retried. The latch is one, the node manager's `refused`
-  state (`daemon_manager/engine.rs`): the wallet's own calls and the
-  engine's client both set it, the notice says it, and while it stands the
-  engine builds no client for "this computer" and `unstake` is handed no
-  target. Only the failed check is latched: a node found, a node that
-  failed and a service do not stand in the engine's way.
+  admin listener. A failed peer check, and a service, are latched as a
+  refusal. The latch is one per network, core's (`LocalRpc::kept`, RPC_CHANNEL
+  RT-15): the node manager holds "this computer"'s one connection, and the
+  wallet's own calls, the engine's client (a clone of it) and the start's
+  dial all go through it, so a refusal any of them meets refuses every other
+  without a dial. The notice reads it ahead of every node state, and no
+  state change clears it. Only the latch's keeper clears it, and only when a
+  person asks (Rick, 2026-12-10): Start re-checks once, launches nothing
+  while the check still fails, and with nothing at the address launches the
+  node and lets the check on the ready node decide; "Connect again"
+  re-checks and launches nothing. The app's own start, a network switch and
+  the relaunches never dial a latched address. Behind the latch, `unstake`
+  of a posted stake is refused by its first call (`-29213`), and the
+  withdrawal of a planned stake, which calls nothing, goes ahead.
 - **One session guard.** The engine session's mutex is held by whatever
   opens or closes a wallet and by whatever changes the network, the node
   address or a node's bundle, from the first read of them to the last write, and the node's

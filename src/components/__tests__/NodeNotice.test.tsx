@@ -184,12 +184,14 @@ describe("NodeNotice", () => {
     await waitFor(() => expect(vi.mocked(invoke)).toHaveBeenCalledWith("start_node"));
   });
 
-  it("says a service node in its words and offers no other node", async () => {
+  it("says a service node in its words and offers only a check again", async () => {
     const words = "This computer's node runs as a service.";
     mockNode(node({ state: "service", message: words, can_force_stop: false }));
     render(<NodeNotice />);
     expect(await screen.findByText(words)).toBeInTheDocument();
-    expect(screen.queryByRole("button")).toBeNull();
+    expect(screen.getAllByRole("button")).toHaveLength(1);
+    fireEvent.click(screen.getByText("Check again"));
+    await waitFor(() => expect(vi.mocked(invoke)).toHaveBeenCalledWith("start_node"));
   });
 
   it("says a failed start in the node's own words and offers a start", async () => {
@@ -201,12 +203,14 @@ describe("NodeNotice", () => {
     await waitFor(() => expect(vi.mocked(invoke)).toHaveBeenCalledWith("start_node"));
   });
 
-  it("says a failed peer check as an alert, with no act to take", async () => {
+  it("says a failed peer check as an alert, with a start that checks again", async () => {
     const words =
       "Something other than your Shekyl node is answering at its local address. Not connecting. (owner)";
     mockNode(node({ state: "refused", message: words, can_force_stop: false }));
     render(<NodeNotice />);
     expect(await screen.findByRole("alert")).toHaveTextContent(words);
-    expect(screen.queryByRole("button")).toBeNull();
+    expect(screen.getAllByRole("button")).toHaveLength(1);
+    fireEvent.click(screen.getByText("Start the node"));
+    await waitFor(() => expect(vi.mocked(invoke)).toHaveBeenCalledWith("start_node"));
   });
 });

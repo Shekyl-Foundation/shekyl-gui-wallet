@@ -97,16 +97,16 @@ impl DaemonManager {
     /// not.
     async fn mine_to_locked(self: &Arc<Self>, address: &str) -> Result<(), String> {
         {
+            let network = self.inner.read().await.network;
+            if let Some(words) = self.latched_words(network) {
+                return Err(words);
+            }
             let inner = self.inner.read().await;
             match &inner.state {
                 NodeState::Running if inner.mine_address.as_deref() == Some(address) => {
                     return Ok(())
                 }
-                state @ (NodeState::Found
-                | NodeState::Service
-                | NodeState::Waiting(_)
-                | NodeState::Refused(_)
-                | NodeState::Unavailable(_)) => {
+                state @ (NodeState::Found | NodeState::Waiting(_) | NodeState::Unavailable(_)) => {
                     return Err(state.words(inner.network).unwrap_or_default())
                 }
                 NodeState::Running
@@ -211,27 +211,24 @@ impl DaemonManager {
 
     /// The threads of the wallet's own node's miner while it runs. `None`
     /// when it does not, and when the wallet holds no node that could be
-    /// mining. A node the wallet still holds behind a failed peer check
-    /// may be mining and cannot be asked: that is an error, in the check's
-    /// words, never "not mining".
+    /// mining. A node the wallet still runs behind a latched refusal may be
+    /// mining and cannot be asked: that is an error, in the refusal's
+    /// words, never "not mining" (the call meets the latch).
     async fn running_miner(&self) -> Result<Option<u64>, String> {
         {
             let inner = self.inner.read().await;
             match &inner.state {
                 NodeState::Running => {}
-                NodeState::Refused(words) if inner.node.is_some() => return Err(words.clone()),
                 // No node of the wallet's is ready: one starting or
                 // stopping has no miner the wallet started, and the rest
                 // are not the wallet's or not running.
-                NodeState::Refused(_)
-                | NodeState::Idle
+                NodeState::Idle
                 | NodeState::Starting
                 | NodeState::Stopping
                 | NodeState::Waiting(_)
                 | NodeState::Found
                 | NodeState::Failed(_)
-                | NodeState::Unavailable(_)
-                | NodeState::Service => return Ok(None),
+                | NodeState::Unavailable(_) => return Ok(None),
             }
         }
         let miner = self
@@ -304,13 +301,13 @@ impl DaemonManager {
     pub async fn relaunch_for_settings(self: &Arc<Self>) -> Result<(), String> {
         let _lifecycle = self.lifecycle.lock().await;
         {
+            let network = self.inner.read().await.network;
+            if let Some(words) = self.latched_words(network) {
+                return Err(words);
+            }
             let inner = self.inner.read().await;
             match &inner.state {
-                state @ (NodeState::Found
-                | NodeState::Service
-                | NodeState::Waiting(_)
-                | NodeState::Refused(_)
-                | NodeState::Unavailable(_)) => {
+                state @ (NodeState::Found | NodeState::Waiting(_) | NodeState::Unavailable(_)) => {
                     return Err(state.words(inner.network).unwrap_or_default())
                 }
                 NodeState::Idle

@@ -117,18 +117,11 @@ pub async fn drain(
 
 #[tauri::command]
 pub async fn unstake(state: State<'_, AppState>) -> Result<UnstakeReceipt, ContractError> {
+    // Core signs the unstake from the client the wallet opened with, a
+    // clone of "this computer"'s one connection: a peer check latched since
+    // refuses its first call without a dial (`-29213`), and the withdraw of
+    // a planned stake, which calls nothing, goes ahead (Rick, 2026-12-10).
     let shared = open_engine(&state).await?;
-    // Core signs the unstake from the client the wallet opened with: a peer
-    // check latched since is read first.
-    let node = state
-        .engine
-        .lock()
-        .await
-        .opened_node()
-        .ok_or_else(ContractError::closed)?;
-    node.admits().await.map_err(|words| {
-        ContractError::from_rpc(shekyl_wallet_contract::error::WalletRpcError::InternalError(words))
-    })?;
     let outcome = StakeFacade::unstake(shared)
         .await
         .map_err(ContractError::from_engine)?;

@@ -21,7 +21,9 @@ const STARTING_QUIET_MS = 10000;
  * - `service`: this computer's node on the network runs as a service. The
  *   wallet starts no node beside it and reads the service over its own
  *   channel, with this account's key; Settings shows the command that
- *   enrolls the key.
+ *   enrolls the key. "Check again" is offered: it is a start, which checks
+ *   the address again and starts the wallet's own node only if the service
+ *   is no longer there.
  * - `found`: a node of this account already runs on the network. The wallet
  *   does not use it, and offers to stop it and start its own.
  * - `stopping`: a node is stopping; the wallet's own starts when it is gone.
@@ -33,7 +35,9 @@ const STARTING_QUIET_MS = 10000;
  * - `idle` with words: a person ended such a wait. The words, and Retry.
  * - `failed`: the node did not start, or stopped. Its own words, and a start.
  * - `refused`: something that is not this account's node answers at the
- *   node's local address. A security failure: said whole, with no act.
+ *   node's local address. A security failure, said whole. A start is
+ *   offered: it checks the address once more, and starts nothing while the
+ *   check still fails (Rick, 2026-12-10). Nothing checks again by itself.
  * - `unavailable`: this build carries no node.
  *
  * - `starting`: said only where there is an act to offer. The start that
@@ -146,7 +150,16 @@ export default function NodeNotice() {
             Stop it and start the wallet’s own
           </button>
         )}
-        {state === "failed" && (
+        {state === "service" && (
+          <button
+            className="rounded bg-amber-500/30 px-3 py-1 font-semibold hover:bg-amber-500/40 disabled:opacity-50"
+            disabled={acting}
+            onClick={() => void startNode()}
+          >
+            Check again
+          </button>
+        )}
+        {(state === "failed" || state === "refused") && (
           <button
             className="rounded bg-amber-500/30 px-3 py-1 font-semibold hover:bg-amber-500/40 disabled:opacity-50"
             disabled={acting}

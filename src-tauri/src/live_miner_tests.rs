@@ -256,8 +256,10 @@ async fn start_mining_pays_the_wallet_open_when_it_runs() {
 /// peer check is latched, which leaves the node alive and unreadable.
 /// Another wallet opens: the wallet cannot tell whether that node mines, so
 /// it says the miner may still be paying the wallet open before, and never
-/// clears the warning as if nothing mined. Red edit: in `running_miner`,
-/// read `refused` with a node held as `Ok(None)`.
+/// clears the warning as if nothing mined. The check is failed for real:
+/// something that is not a node stands at the node's rendezvous for one
+/// call, and the node's own is put back after. Red edit: in
+/// `running_miner`, answer `Ok(None)` while a refusal is latched.
 #[tokio::test(flavor = "multi_thread")]
 #[ignore = "needs the bundled shekyld sidecar"]
 async fn a_node_held_behind_a_failed_check_is_never_read_as_not_mining() {
@@ -271,20 +273,90 @@ async fn a_node_held_behind_a_failed_check_is_never_read_as_not_mining() {
     dm.mine_to(&first).await.expect("the node pays the first");
     let pid = dm.node_pid().await.expect("the node's pid");
 
-    dm.refuse("the check failed, for this test".to_owned())
-        .await;
-    assert_eq!(dm.status().await.state, "refused");
-    assert!(dm.status().await.can_force_stop, "the node is still held");
+    let words = fail_the_check_once(&dm).await;
+    let status = dm.status().await;
+    assert_eq!(status.state, "refused", "{status:?}");
+    assert_eq!(status.message.as_deref(), Some(words.as_str()));
+    assert!(status.can_force_stop, "the node is still held");
 
     dm.wallet_is_reconciled(&second).await;
     let fault = dm.payout_fault().await.expect("the page is told");
     assert!(
-        fault.contains("may still be paying the wallet open before")
-            && fault.contains("the check failed, for this test"),
+        fault.contains("may still be paying the wallet open before") && fault.contains(&words),
         "{fault}"
     );
     assert!(process_exists(pid), "the node was not killed");
 
+    dm.shutdown().await;
+    process_goes(pid, &dir).await;
+    drop(std::fs::remove_dir_all(&dir));
+}
+
+/// Fail "this computer"'s peer check once, for real, with the wallet's node
+/// still running: its rendezvous (the socket on Unix, the record on
+/// Windows) is moved aside, something that is not a node takes its place
+/// for one call, which latches the failed check, and the node's own is put
+/// back. Returns the latched refusal's words.
+pub(crate) async fn fail_the_check_once(dm: &DaemonManager) -> String {
+    let path = dm
+        .own_target()
+        .await
+        .expect("the wallet's node is ready")
+        .path()
+        .expect("a test's own rendezvous")
+        .to_path_buf();
+    let aside = path.with_extension("aside");
+    std::fs::rename(&path, &aside).expect("the rendezvous is moved aside");
+    std::fs::write(&path, b"not a node").unwrap();
+    let words = dm
+        .own_call::<MineStatus>(NoParams, "the node's miner")
+        .await
+        .expect_err("a failed peer check");
+    std::fs::remove_file(&path).unwrap();
+    std::fs::rename(&aside, &path).expect("the node's rendezvous is put back");
+    words
+}
+
+/// **A person's Start clears a latched refusal only through the check**
+/// (Rick, 2026-12-10, Q2). With the wallet's node still held, Start is one
+/// re-check, which the node passes, and the latch clears. Latched again,
+/// with the node gone, Start finds nothing at the address and launches the
+/// node; the latch stands until that node is ready and passes its own
+/// check, and only then does the page say `running`. Red edits: in
+/// `start_again`, skip the re-check when a node is held (the latch never
+/// clears); drop `recheck_once_ready` (the launched node is never
+/// checked, and the page stays `refused`).
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "needs the bundled shekyld sidecar"]
+async fn a_person_s_start_clears_a_latched_refusal_only_through_the_check() {
+    let dir = run_dir();
+    let port = free_port();
+    let dm = manager(&dir, port);
+    dm.start(NetworkType::Testnet).await;
+    state_becomes(&dm, &dir, "running").await;
+
+    fail_the_check_once(&dm).await;
+    assert_eq!(dm.status().await.state, "refused");
+    dm.start_again().await;
+    assert_eq!(
+        dm.status().await.state,
+        "running",
+        "the held node passes the person's re-check"
+    );
+
+    fail_the_check_once(&dm).await;
+    let pid = dm.node_pid().await.expect("the node's pid");
+    dm.force_stop().await.expect("the node is stopped");
+    process_goes(pid, &dir).await;
+    assert_eq!(
+        dm.status().await.state,
+        "refused",
+        "nothing clears it by itself"
+    );
+
+    dm.start_again().await;
+    state_becomes(&dm, &dir, "running").await;
+    let pid = dm.node_pid().await.expect("the launched node");
     dm.shutdown().await;
     process_goes(pid, &dir).await;
     drop(std::fs::remove_dir_all(&dir));

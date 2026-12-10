@@ -2,93 +2,86 @@
 // BSD-3-Clause license (see LICENSE)
 
 //! The ways the wallet and its engine read "this computer": which door it
-//! is at a read, the owner's leg of the wallet's own node, and the one latch
-//! for a failed peer check (`docs/design/GUI_SYNC_LANE.md` GS-2; Rick,
-//! 2026-11-18).
+//! is at a read, and the owner's leg of the wallet's own node, through one
+//! connection with one latch (`docs/design/GUI_SYNC_LANE.md` GS-2; core
+//! `RPC_CHANNEL.md` RT-15, one latch per target, Rick 2026-12-08).
 //!
-//! The engine dials "this computer" itself, with a client of its own, and
-//! the wallet's own calls dial it from the manager. A failed peer check on
-//! either is the same fact: something that is not this account's node
-//! answers at the node's local address. It is kept in one place, the
-//! manager's `refused` state, so the notice says it wherever it was met and
-//! neither side dials that address again until a person starts the node
-//! again. Only the failed check is latched here: a node found, a node that
-//! failed, and a service do not stand in the engine's way (no engine gate).
+//! The wallet's own calls, the engine's and the start's dial all go through
+//! the manager's [`LocalRpc`] for the network, so a failed peer check met
+//! by any of them is one fact: something that is not this account's node
+//! answers at the node's local address. The latch is that connection's
+//! own; every clone of it refuses without a dial while it stands, and no
+//! state change clears it. Only a person's Start or "Connect again"
+//! re-checks it, through its keeper (Rick, 2026-12-10, Q2).
 
 use std::path::Path;
 
 use shekyl_engine_core::Network;
-use shekyl_rpc_transport::local::{LocalFault, LocalTarget, CALL_WITHIN};
-use shekyl_rpc_transport::{DaemonTransport, ResolvedDaemon};
+use shekyl_rpc_client::Rpc;
+use shekyl_rpc_transport::DaemonTransport;
 
 use super::{DaemonManager, NodeState, NODE_NOT_STARTED, NODE_STARTING};
+use crate::node_link::Refused;
 use crate::state::NetworkType;
 
+/// A failed call on the owner's leg as the page says it: its words, and
+/// what ends it.
+fn refused(e: &shekyl_rpc_client::RpcError, what: &str) -> Refused {
+    Refused {
+        words: crate::daemon_rpc::said(e, what),
+        missing: None,
+        remedy: crate::node_link::remedy(e),
+    }
+}
+
 impl DaemonManager {
-    /// A failed peer check at the node's local address, met by the
-    /// wallet's own call or by its engine: the state is `refused`, in the
-    /// check's own words. The wallet's node, if it started one, is not
-    /// killed: it is still the wallet's, by its owning connection.
-    pub(crate) async fn refuse(&self, words: String) {
-        tracing::error!("the node's local address failed its check: {words}");
-        self.set_state(NodeState::Refused(words)).await;
-    }
-
-    /// The failed check's words, while one is latched.
-    pub(crate) async fn refusal(&self) -> Option<String> {
-        match &self.inner.read().await.state {
-            NodeState::Refused(words) => Some(words.clone()),
-            _ => None,
-        }
-    }
-
     /// The engine's transport to the wallet's own node on `network`, over
-    /// its owner's leg. Refused, without a dial, while a failed peer check is
-    /// latched. Never a channel, whatever core would resolve "this computer"
-    /// to: a channel is the held one ([`crate::node_link::NodeLink`]), so
-    /// "Connect again" renews every pool the wallet reads through. A service
-    /// found on the owner's leg is said by the first call. A test that named
-    /// its own directories dials them ([`DaemonManager::target`]).
-    pub(crate) async fn engine_transport(
-        &self,
-        network: Network,
-    ) -> Result<DaemonTransport, String> {
-        if let Some(words) = self.refusal().await {
-            return Err(words);
-        }
-        Ok(ResolvedDaemon::Owner(self.target(network))
-            .open(&tokio::runtime::Handle::current(), CALL_WITHIN))
+    /// its owner's leg: a clone of "this computer"'s one connection, so a
+    /// refusal either side meets is the other's without a dial. Never a
+    /// channel, whatever core would resolve "this computer" to: a channel
+    /// is the held one ([`crate::node_link::NodeLink`]), so "Connect again"
+    /// renews every pool the wallet reads through. A test that named its
+    /// own directories dials them ([`DaemonManager::target`]).
+    pub(crate) fn engine_transport(&self, network: Network) -> DaemonTransport {
+        DaemonTransport::ThisComputer(self.this_computer(network).0)
     }
 
-    /// The owner's leg of the wallet's own node, on the network it runs.
+    /// The owner's leg of the wallet's own node, on the network it runs,
+    /// while it is ready ([`Self::not_ready_on`]).
     #[cfg(test)]
-    pub(crate) async fn own_target(&self) -> Result<LocalTarget, String> {
+    pub(crate) async fn own_target(
+        &self,
+    ) -> Result<shekyl_rpc_transport::local::LocalTarget, String> {
         let network = self.inner.read().await.network;
-        self.own_target_on(network).await
+        match self.not_ready_on(network).await {
+            Some(words) => Err(words),
+            None => Ok(self.target(network.network())),
+        }
     }
 
-    /// The owner's leg of the wallet's own node on `network`, for a call:
-    /// only while the node this wallet started is ready on that network.
-    /// Otherwise the state, in words. A switch of network relaunches the
-    /// node after the switch returns, so until then the node is the
-    /// previous network's: a read of `network` is told the node is
-    /// starting, never answered by another network's node.
-    async fn own_target_on(&self, network: NetworkType) -> Result<LocalTarget, String> {
+    /// Why a call to the wallet's own node on `network` is not made: a
+    /// latched refusal, in its words, or the node not ready on that
+    /// network. A switch of network relaunches the node after the switch
+    /// returns, so until then the node is the previous network's: a read of
+    /// `network` is told the node is starting, never answered by another
+    /// network's node.
+    async fn not_ready_on(&self, network: NetworkType) -> Option<String> {
+        if let Some(words) = self.latched_words(network) {
+            return Some(words);
+        }
         let inner = self.inner.read().await;
         if inner.network != network {
-            return Err(NODE_STARTING.to_owned());
+            return Some(NODE_STARTING.to_owned());
         }
         match &inner.state {
-            NodeState::Running => Ok(self.target(network.network())),
-            NodeState::Idle => Err(NODE_NOT_STARTED.to_owned()),
-            NodeState::Starting => Err(NODE_STARTING.to_owned()),
-            NodeState::Stopping => Err("The node is stopping.".to_owned()),
+            NodeState::Running => None,
+            NodeState::Idle => Some(NODE_NOT_STARTED.to_owned()),
+            NodeState::Starting => Some(NODE_STARTING.to_owned()),
+            NodeState::Stopping => Some("The node is stopping.".to_owned()),
             state @ (NodeState::Found
-            | NodeState::Service
             | NodeState::Waiting(_)
-            | NodeState::Refused(_)
             | NodeState::Failed(_)
-            | NodeState::Unavailable(_)) => Err(state.words(inner.network).unwrap_or_default()),
+            | NodeState::Unavailable(_)) => Some(state.words(inner.network).unwrap_or_default()),
         }
     }
 
@@ -115,11 +108,10 @@ impl DaemonManager {
     }
 
     /// Call `M` on the owner's leg of the wallet's own node, while it is
-    /// ready. A failed peer check there is latched: something other than
-    /// this wallet's node answers at its address, so the state becomes
-    /// `refused`, the engine's way closes, and nothing is dialled again
-    /// until the person starts the node again. The wallet's own node is not
-    /// killed: it is still the wallet's, by its owning connection.
+    /// ready, through "this computer"'s one connection. A failed peer check
+    /// met there is latched for every call, the engine's too, and nothing
+    /// is dialled again until a person re-checks it. The wallet's own node
+    /// is not killed: it is still the wallet's, by its owning connection.
     pub(crate) async fn own_call<M: shekyl_rpc_client::RpcMethod>(
         &self,
         request: M::Request,
@@ -134,7 +126,7 @@ impl DaemonManager {
     }
 
     /// [`Self::own_call`] for a read of `network`: refused while the node
-    /// is not ready on that network ([`Self::own_target_on`]).
+    /// is not ready on that network ([`Self::not_ready_on`]).
     pub(crate) async fn own_call_on<M: shekyl_rpc_client::RpcMethod>(
         &self,
         network: NetworkType,
@@ -145,26 +137,33 @@ impl DaemonManager {
         M::Request: Send + 'static,
         M::Reply: Send + 'static,
     {
-        let target = self.own_target_on(network).await?;
-        // The owner's leg is a blocking dial and exchange, under its own
-        // deadline (`shekyl_rpc_transport::local::CALL_WITHIN`).
-        let reply = tokio::task::spawn_blocking(move || {
-            target.call::<M>(&request, shekyl_rpc_transport::local::CALL_WITHIN)
-        })
-        .await
-        .map_err(|e| format!("Could not read {what} from the node: {e}"))?;
-        match reply {
-            Ok(reply) => Ok(reply),
-            Err(e) => {
-                let words = crate::daemon_rpc::said_local(&e, what);
-                if let shekyl_rpc_transport::JsonRpcError::Transport(
-                    fault @ LocalFault::PeerCheck(_),
-                ) = &e
-                {
-                    self.refuse(fault.to_string()).await;
-                }
-                Err(words)
-            }
+        self.own_read_on::<M>(network, request, what)
+            .await
+            .map_err(|refused| refused.words)
+    }
+
+    /// [`Self::own_call_on`], with what ends a refusal: a latched one is
+    /// ended by a person's "Connect again" or Start, which the page offers
+    /// ([`crate::node_link::remedy`]).
+    pub(crate) async fn own_read_on<M: shekyl_rpc_client::RpcMethod>(
+        &self,
+        network: NetworkType,
+        request: M::Request,
+        what: &str,
+    ) -> Result<M::Reply, Refused>
+    where
+        M::Request: Send + 'static,
+        M::Reply: Send + 'static,
+    {
+        let (rpc, _) = self.this_computer(network.network());
+        // The latch first: its refusal is said ahead of every state, and no
+        // state answers in its place.
+        if let Some(refusal) = rpc.refused() {
+            return Err(refused(&refusal, what));
         }
+        if let Some(words) = self.not_ready_on(network).await {
+            return Err(Refused::from(words));
+        }
+        rpc.call::<M>(request).await.map_err(|e| refused(&e, what))
     }
 }

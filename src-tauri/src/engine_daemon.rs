@@ -96,41 +96,22 @@ impl EngineNode {
             },
         }
     }
-
-    /// Whether this node takes a call core makes on the client the wallet
-    /// opened with: the staker scan's arming, the stake's body-store fill,
-    /// and unstake. That client was built before a later status or mining
-    /// call could latch a failed peer check at this computer, so the latch
-    /// is read again here, and while it stands the call is refused in its
-    /// words (Rick, 2026-11-18: latched as a refusal, never retried). An
-    /// owner socket and a channel are not that rendezvous, so the latch
-    /// does not stand in front of them.
-    pub(crate) async fn admits(&self) -> Result<(), String> {
-        match self {
-            Self::ThisComputer { manager } => match manager.refusal().await {
-                Some(words) => Err(words),
-                None => Ok(()),
-            },
-            Self::Channel { .. } => Ok(()),
-            #[cfg(test)]
-            Self::Owner(_) => Ok(()),
-        }
-    }
 }
 
 /// Build the engine's verified client for `node`. A failed peer check at
 /// "this computer", and a refusal of this account's key on a channel,
 /// refuse here, in their own words, and nothing is written for a wallet
-/// against such a node. The failed check is latched in the node's manager
-/// as well as in the client, so the notice says it and no later client
-/// dials that address (Rick, 2026-11-18: latched as a refusal, never
-/// retried). A channel's refusal is the held pool's, which dials no more.
+/// against such a node. The failed check is latched in "this computer"'s
+/// one connection, which the client is a clone of, so the notice says it
+/// and no later call dials that address until a person re-checks it
+/// (Rick, 2026-12-10). A channel's refusal is the held pool's, which dials
+/// no more.
 pub(crate) async fn make_daemon(
     node: &EngineNode,
     network: Network,
 ) -> Result<DaemonClient, String> {
     let rpc: DaemonTransport = match node {
-        EngineNode::ThisComputer { manager } => manager.engine_transport(network).await?,
+        EngineNode::ThisComputer { manager } => manager.engine_transport(network),
         EngineNode::Channel { pointed, link } => link
             .transport(pointed)
             .await
@@ -154,14 +135,9 @@ pub(crate) async fn make_daemon(
             Err(from_daemon_rpc_error(&e).message())
         }
         Err(e) => match e.fault() {
-            DaemonFault::PeerCheck => {
-                let words = crate::daemon_rpc::said(&e, "the node");
-                if let EngineNode::ThisComputer { manager, .. } = node {
-                    manager.refuse(words.clone()).await;
-                }
-                Err(words)
+            DaemonFault::PeerCheck | DaemonFault::Service(_) => {
+                Err(crate::daemon_rpc::said(&e, "the node"))
             }
-            DaemonFault::Service(_) => Err(crate::daemon_rpc::said(&e, "the node")),
             DaemonFault::Channel(fault) if fault.terminal() => {
                 Err(crate::node_link::channel_words(fault))
             }

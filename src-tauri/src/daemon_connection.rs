@@ -15,6 +15,9 @@
 use serde::Serialize;
 use tauri::State;
 
+use std::sync::Arc;
+
+use crate::daemon_manager::DaemonManager;
 use crate::daemon_rpc;
 use crate::remote_node::{NodeAccess, RemoteInput, RemoteNode};
 use crate::state::{AppState, NetworkType};
@@ -253,8 +256,14 @@ pub async fn node_access(
 /// enrollment, or a grant the operator added, is taken up; nothing
 /// reconnects by itself.
 #[tauri::command]
-pub async fn reconnect_node(state: State<'_, AppState>) -> Result<(), String> {
+pub async fn reconnect_node(
+    state: State<'_, AppState>,
+    dm: State<'_, Arc<DaemonManager>>,
+) -> Result<(), String> {
     reconnect(&state).await;
+    // "This computer"'s latch is re-checked too: a person's "Connect
+    // again" is one of the two acts that may (Rick, 2026-12-10, Q2).
+    dm.connect_again().await;
     Ok(())
 }
 

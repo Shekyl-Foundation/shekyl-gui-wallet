@@ -12,10 +12,11 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use shekyl_rpc_client::wire::DaemonStop;
+use shekyl_rpc_client::Rpc;
 use shekyl_rpc_transport::local::LocalFault;
 use shekyl_rpc_types::kinds::NoParams;
 
-use super::{standing, DaemonManager, NodeState, Standing, DATA_DIR_LOCKED};
+use super::{Asker, DaemonManager, NodeState, Standing, Unanswered, DATA_DIR_LOCKED};
 use crate::state::NetworkType;
 
 /// Spacing of the looks at a found node's rendezvous while it stops. This
@@ -101,23 +102,15 @@ impl DaemonManager {
             }
             inner.network
         };
-        let target = self.target(network.network());
-        let stop = tokio::task::spawn_blocking(move || {
-            target.call::<DaemonStop>(&NoParams, shekyl_rpc_transport::local::CALL_WITHIN)
-        })
-        .await
-        .map_err(|e| e.to_string())?;
-        if let Err(e) = stop {
-            let words = format!(
-                "Your node on {} did not take the stop: {e}",
-                network.as_str()
-            );
-            if let shekyl_rpc_transport::JsonRpcError::Transport(fault @ LocalFault::PeerCheck(_)) =
-                &e
-            {
-                self.refuse(fault.to_string()).await;
-            }
-            return Err(words);
+        // Through "this computer"'s one connection: a failed peer check
+        // met by the stop is latched for every call.
+        let (rpc, _) = self.this_computer(network.network());
+        if let Err(e) = rpc.call::<DaemonStop>(NoParams).await {
+            return Err(format!(
+                "Your node on {} did not take the stop: {}",
+                network.as_str(),
+                crate::daemon_rpc::said(&e, "the stop")
+            ));
         }
         self.stop_waiting.send_replace(false);
         self.set_state(NodeState::Stopping).await;
@@ -135,17 +128,19 @@ impl DaemonManager {
     /// words, and nothing is started beside it.
     async fn replace_stopping_locked(self: &Arc<Self>, network: NetworkType) -> Result<(), String> {
         loop {
-            match self.dial(network).await {
+            match self.dial(network, Asker::Flow).await {
                 // Still there, or still closing its endpoint.
-                Ok(()) | Err(LocalFault::Unreachable(_)) => {
+                Ok(()) | Err(Unanswered::Fault(LocalFault::Unreachable(_))) => {
                     if self.asked_to_stop_waiting(FOUND_NODE_POLL).await {
                         self.leave_waiting(still_stopping_words(network)).await;
                         return Ok(());
                     }
                 }
-                Err(fault) => match standing(fault) {
+                // A refusal met here is latched, and this wait ends at it:
+                // it never dials a latched address again.
+                Err(unanswered) => match unanswered.standing() {
                     Standing::Nothing => break,
-                    Standing::Blocked(state) => return Err(self.block(network, state).await),
+                    standing => return Err(self.block(network, standing).await),
                 },
             }
         }
