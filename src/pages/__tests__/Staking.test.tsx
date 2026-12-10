@@ -89,12 +89,12 @@ function renderStaking(wallet: Partial<WalletContextValue> = {}) {
   );
 }
 
-describe("Staking (archival activation)", () => {
+describe("Staking (the stake card)", () => {
   it("renders archival model without claim-era actions", () => {
     renderStaking();
     expect(screen.getByText("Staking")).toBeInTheDocument();
     expect(screen.getByText("Archival staking")).toBeInTheDocument();
-    expect(screen.getByText("Become a staker")).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Stake" })).toBeInTheDocument();
     expect(screen.queryByText(/Select Staking Tier/)).not.toBeInTheDocument();
     expect(screen.queryByPlaceholderText(/Amount to stake/)).not.toBeInTheDocument();
   });
@@ -102,11 +102,11 @@ describe("Staking (archival activation)", () => {
   it("prompts to open a wallet when not ready", () => {
     renderStaking({ phase: "select_wallet" });
     expect(
-      screen.getByText(/Open an Engine wallet to activate staking/),
+      screen.getByText(/Open an Engine wallet to stake/),
     ).toBeInTheDocument();
   });
 
-  it("shows password activation when wallet is ready on Engine", async () => {
+  it("asks for the amount and the password when a wallet is open", async () => {
     vi.mocked(invoke).mockImplementation(answering((cmd: string) => {
       if (cmd === "list_shards") {
         return NO_SHARDS;
@@ -128,13 +128,19 @@ describe("Staking (archival activation)", () => {
     expect(
       await screen.findByPlaceholderText("Wallet password"),
     ).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: /Activate staker/i })).toBeInTheDocument();
+    expect(screen.getByLabelText("Amount to stake (SKL)")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Stake" })).toBeDisabled();
     expect(screen.queryByText(/No archives selected/)).not.toBeInTheDocument();
     expect(screen.queryByText(/Pick archives on the Shards page/)).not.toBeInTheDocument();
     expect(screen.queryByText(/you choose them/)).not.toBeInTheDocument();
   });
 
-  it("sends stake with only the password", async () => {
+  /**
+   * One verb funds and plans the stake (`SINGLE_STAKE_ENTRY.md` SV-Q1): the
+   * amount goes as atomic units beside the password. Red edit: send the
+   * password alone.
+   */
+  it("sends stake with the amount in atomic units and the password", async () => {
     const user = userEvent.setup();
     let captured: unknown;
     vi.mocked(invoke).mockImplementation(answering((cmd: string, args?: unknown) => {
@@ -156,19 +162,20 @@ describe("Staking (archival activation)", () => {
         captured = args;
         return {
           slot: 0,
-          swept_inputs: 1,
-          resumed: false,
-          state: "sealed",
+          funding_tx: "ab".repeat(32),
+          state: "pending_dispatch",
         };
       }
       return null;
     }));
     renderStaking({ phase: "ready", walletName: "alice" });
-    await user.type(await screen.findByPlaceholderText("Wallet password"), "pw");
-    await user.click(screen.getByRole("button", { name: /Activate staker/i }));
+    await user.type(await screen.findByLabelText("Amount to stake (SKL)"), "2.5");
+    await user.type(screen.getByPlaceholderText("Wallet password"), "pw");
+    await user.click(screen.getByRole("button", { name: "Stake" }));
     await waitFor(() => {
-      expect(captured).toEqual({ password: "pw" });
+      expect(captured).toEqual({ amount: "2500000000", password: "pw" });
     });
+    expect(await screen.findByText(/Stake sent \(slot 0/)).toBeInTheDocument();
   });
 });
 

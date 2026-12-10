@@ -201,13 +201,13 @@ export default function Help() {
             <h4 className="font-semibold text-white">Status in this wallet</h4>
             <p>
               The old tier-and-claim flow was retired with the protocol
-              rewrite. Staker <strong>activation</strong> is now available on
-              the Engine backend (Staking page, password re-auth). You can
-              fund a stake, return funds to this wallet, release the bond, and
-              collect the released collateral. The Staking page lists the
-              chain's frozen archives, the same ones as the Shards page, and
-              shows <strong>network-wide</strong> stats when a daemon is
-              connected.
+              rewrite. On the Engine backend the Staking page stakes in one
+              step: an amount and your password fund the stake and plan its
+              bond. You can return funds to this wallet, unstake (the wallet
+              releases the bond when its cooldown ends), and collect the
+              released collateral. The Staking page lists the chain's frozen
+              archives, the same ones as the Shards page, and shows{" "}
+              <strong>network-wide</strong> stats when a daemon is connected.
             </p>
           </div>
           <div>

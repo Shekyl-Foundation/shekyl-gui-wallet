@@ -29,7 +29,7 @@ use super::{
 
 impl EngineSession {
     /// SA-R1-a: verify password, close, reopen with first-stake intent, start P-scan.
-    pub(super) async fn reopen_with_first_stake_intent(
+    pub(super) async fn reopen_with_stake_intent(
         &mut self,
         base: &std::path::Path,
         network: Network,
@@ -102,7 +102,7 @@ impl EngineSession {
 
         let reopened = tokio::task::block_in_place(|| {
             let creds = Credentials::password_only(password.as_slice());
-            Engine::<SoloSigner>::open_full_with_first_stake_intent(
+            Engine::<SoloSigner>::open_full_with_stake_intent(
                 base,
                 &creds,
                 network,

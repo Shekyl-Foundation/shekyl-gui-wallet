@@ -31,6 +31,16 @@
 - **The Staking page lists the chain's frozen archives.** It uses the same
   coverage list and pictures as the Shards page. The sample shard set and
   its preview commands are gone.
+- **Staking is one step: an amount and a password.** The Staking page's
+  Stake card funds the stake and plans its bond in one call (`stake` with
+  an `amount`), replacing the separate activation and the Fund button; the
+  `stake_in` command is gone, as it is from the wallet contract
+  (shekyl-core `SINGLE_STAKE_ENTRY.md` SV-Q1). Unstake now answers what
+  happened without sending anything: a stake not yet sent was withdrawn,
+  or a serving stake stopped and the wallet releases it when its cooldown
+  ends (SV-Q5). A refused stake shows the wallet contract's own sentence,
+  the same one the wallet RPC answers with. A stake whose funding never
+  landed is shown as `unfunded`, with nothing held.
 
 - **serde_json is 1.0.157 (RUSTSEC-2026-0649, -0650).** Older versions
   skip validation when a `RawValue` is built from a map, and parsing an

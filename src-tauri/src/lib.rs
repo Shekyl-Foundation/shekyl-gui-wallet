@@ -200,7 +200,6 @@ pub fn run() {
             lifecycle::restore_wallet,
             commands::get_staker_status,
             commands::stake,
-            staking_actions::stake_in,
             staking_actions::drain,
             staking_actions::unstake,
             staking_actions::collect_unstaked,

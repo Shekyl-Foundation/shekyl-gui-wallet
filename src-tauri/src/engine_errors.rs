@@ -14,10 +14,10 @@
 
 use serde::Serialize;
 use shekyl_crypto_pq::wallet_envelope::WalletEnvelopeError;
-use shekyl_engine_core::{FirstStakeError, IoError, OpenError, RefreshError};
+use shekyl_engine_core::{IoError, OpenError, RefreshError, StakeError};
 use shekyl_engine_file::WalletFileError;
 use shekyl_rpc_client::DaemonFault;
-use shekyl_wallet_contract::error::{from_daemon_fault, from_unsaved_send, SaveOf, WalletRpcError};
+use shekyl_wallet_contract::error::WalletRpcError;
 
 /// Open, create and close failures as operator text: the wallet contract's
 /// message for the cause (`shekyl-wallet-contract`), the same words the
@@ -160,109 +160,12 @@ pub(crate) const fn is_identity_refusal(e: &RefreshError) -> bool {
     )
 }
 
-pub(crate) fn map_first_stake_err(e: FirstStakeError) -> String {
-    match e {
-        // A plan waiting for its due block, or a signed post awaiting its
-        // send. The contract's sentence covers both.
-        FirstStakeError::BondInFlight => WalletRpcError::StakeInFlight.message(),
-        // An ended stake's funds are still returning
-        // (`ARCHIVAL_BOND_POST_DELAY.md` §3.6). The contract's own code
-        // names when staking can be tried again.
-        FirstStakeError::EndedStakeReturning => WalletRpcError::StakeFundsReturning.message(),
-        FirstStakeError::AlreadyStaked => "this wallet is already an active staker".into(),
-        FirstStakeError::Funding(detail) => {
-            format!(
-                "not ready to stake ({detail}); fund the persona (stake_in) and sync, then retry"
-            )
-        }
-        FirstStakeError::FundingFragmented { max } => {
-            // The one first-stake refusal that a retry cannot clear.
-            // Neither standing funding remedy applies: the balance is
-            // intact, so there is nothing to repair, and another transfer
-            // in adds one more piece to the set that is already over the
-            // limit. No consolidation path exists for a pool this
-            // fragmented (core's bond assembly says so at the refusal), so
-            // the text says that plainly instead of offering a retry that
-            // would spend a fee to rediscover this same message (rule 82).
-            format!(
-                "your staking balance arrived in more separate transfers (more than \
-                 {max}) than a single stake can gather at once; nothing was written \
-                 and your funds were not touched. Moving more money into staking will \
-                 not clear this — it adds another piece — and the wallet cannot yet \
-                 combine them for you. When you next fund staking from a fresh \
-                 balance, keep it to at most {max} transfers"
-            )
-        }
-        // The failed fee query's own cause, in the contract's words: no
-        // answer, a daemon this wallet cannot use, or a reply it cannot read.
-        FirstStakeError::FeeEstimate(e) => WalletRpcError::from(e).message(),
-        // The node named its own remedy while the bond was being read (an
-        // enrolled channel's fault, a peer check, a service at this
-        // computer): that remedy, in the contract's words, the same
-        // sentence `stake` returns over the wallet RPC.
-        FirstStakeError::Daemon(fault) => from_daemon_fault(fault, "stake").message(),
-        FirstStakeError::NoStakeEngine => {
-            "stake engine not ready after intent open; retry activation".into()
-        }
-        FirstStakeError::WrongSlot { .. } => format!("stake: {e}"),
-        FirstStakeError::State(d) => {
-            format!("stake preflight failed ({d}); nothing durable was written")
-        }
-        FirstStakeError::Persist(d) | FirstStakeError::Engine(d) => {
-            format!("stake failed mid-flow ({d}); call activate again to resume")
-        }
-        // The signer's fault, in the contract's words — the same sentence
-        // `stake` returns. Each fault already names its remedy, so the
-        // sentence gains none: an internal fault says to report it, and one
-        // the person can act on names that action. "Activate again" on an
-        // output this wallet can never spend would send them back into the
-        // same refusal (rule 82). The durable slot stands either way, and a
-        // later `stake` resumes it; that fact is the log line beside the
-        // code, as the wallet RPC records it, not a second remedy.
-        FirstStakeError::Signer(fault) => {
-            tracing::warn!(
-                %fault,
-                "the bond post's signer refused; call stake again to resume"
-            );
-            WalletRpcError::from(fault).message()
-        }
-        FirstStakeError::NoShardsAvailable => {
-            // Engine `first_stake` still refuses Market until shard
-            // assignment lands (its own round). The Shards page's selection
-            // is session state only — never written, never a parameter of
-            // `stake` (the contract takes a posture, not a shard set) — so
-            // this arm must not describe it and must not claim the network
-            // assigned anything.
-            "archival staking is not open yet: the network does not assign \
-             archives to stakers until shard assignment lands. Nothing was \
-             written and your funds were not touched"
-                .into()
-        }
-        // Core fills the persona body store before it posts (WSS-Q4); its
-        // refusals already name their remedies in plain words. The desktop
-        // wallet stakes Market, which refuses before any fill, so this arm
-        // is for the day it does not.
-        fill @ FirstStakeError::Fill(_) => fill.to_string(),
-        FirstStakeError::RecoveredPendingReopen => {
-            "staking recovered an earlier attempt in this session; close and reopen \
-             the wallet to finish, then check your staking status"
-                .into()
-        }
-        // The bond's seal was not saved, so nothing was sent and the seal
-        // was taken back: the save's own cause and remedy, in the
-        // contract's words — the same answer `stake` gives over the wallet
-        // RPC (a FAT volume, a network drive, a read-only file).
-        FirstStakeError::SealNotSaved(cause) => {
-            from_unsaved_send(&cause, SaveOf::Staking).message()
-        }
-        FirstStakeError::FeeUnreasonable(v) => {
-            format!(
-                "the daemon quoted a bond fee outside the accepted range ({v}); \
-                 nothing was written. Check that the daemon is one of yours and \
-                 fully synced, then retry"
-            )
-        }
-    }
+/// A refused stake as operator text: the wallet contract's sentence for the
+/// refusal (`From<StakeError>` in `shekyl-wallet-contract`), the same
+/// one the wallet RPC's `stake` answers with. Each names its remedy, and
+/// none carries the funding's amounts.
+pub(crate) fn map_stake_err(e: StakeError) -> String {
+    WalletRpcError::from(e).message()
 }
 
 #[cfg(test)]
@@ -270,104 +173,35 @@ mod tests {
     use super::*;
     use shekyl_engine_state::WalletLedgerError;
 
-    /// The fragmented-funding refusal must not borrow the `Funding` arm's
-    /// remedy, and must not end in a retry. Both arms are W1-clean funding
-    /// refusals, which is exactly why the wrong one is tempting — but here
-    /// the funding is intact and adding to it enlarges the set that caused
-    /// the refusal, and no consolidation path exists yet, so every retry
-    /// spends a fee to arrive back at this message (rule 82's misdiagnosis
-    /// guard). Red if the arm is collapsed into the `Funding` text, and red
-    /// if a retry imperative is ever appended to it.
-    #[test]
-    fn fragmented_funding_offers_neither_more_funding_nor_a_retry() {
-        let msg = map_first_stake_err(FirstStakeError::FundingFragmented { max: 7 });
-        // Copy guard, so it reads the copy the way a person does: the
-        // message is several sentences, and a retry appended as a new one
-        // would arrive capitalised.
-        let copy = msg.to_lowercase();
-        assert!(
-            copy.contains("at most 7"),
-            "the headroom renders, as the guidance the person can act on: {msg}"
-        );
-        assert!(
-            !copy.contains("fund the persona"),
-            "adding funding enlarges the eligible set; that remedy is a misdiagnosis: {msg}"
-        );
-        // Two stems, not a phrase list: every retry imperative this
-        // projection speaks is built from one of them ("then retry", "and
-        // retry", "retry activation", "call activate again to resume"),
-        // whereas "try again"/"stake again" enumerate two of the verbs that
-        // can precede "again" and miss the rest.
-        for retry in ["retry", "again"] {
-            assert!(
-                !copy.contains(retry),
-                "no retry clears this state — {retry:?} would cost a fee to rediscover \
-                 the same refusal: {msg}"
-            );
-        }
-        assert_ne!(
-            msg,
-            map_first_stake_err(FirstStakeError::Funding("not enough".into())),
-            "the two funding refusals are distinct states and read differently"
-        );
-    }
-
     /// A stake already in flight and an ended stake whose funds are still
     /// returning are different refusals. Each is the contract's sentence.
     #[test]
     fn an_owed_return_is_not_a_stake_already_in_flight() {
-        let in_flight = map_first_stake_err(FirstStakeError::BondInFlight);
-        let returning = map_first_stake_err(FirstStakeError::EndedStakeReturning);
+        let in_flight = map_stake_err(StakeError::BondInFlight);
+        let returning = map_stake_err(StakeError::EndedStakeReturning);
         assert_eq!(in_flight, WalletRpcError::StakeInFlight.message());
         assert_eq!(returning, WalletRpcError::StakeFundsReturning.message());
         assert_ne!(in_flight, returning);
     }
 
-    /// A signer refusal is the wallet contract's sentence for that fault,
-    /// the same one `stake` answers with. An internal fault names its
-    /// keyword and says to report it. A fault the person can act on keeps
-    /// that fault's remedy. Neither grows a resume clause: the durable slot
-    /// is in the log beside the code, and "activate again" would send
-    /// someone back into an output this wallet can never spend (rule 82).
-    /// Red if the arm appends a resume, and red if it renders the engine's
-    /// own text instead of the contract's.
+    /// An amount too small to bond names how far short it is, in the
+    /// contract's words, and sends nothing (`SINGLE_STAKE_ENTRY.md` SV-Q1).
     #[test]
-    fn a_signer_refusal_is_the_contracts_sentence() {
-        use shekyl_engine_core::{InternalSignFault, SignFault};
-
-        let cases = [
-            (
-                SignFault::Internal(InternalSignFault::MembershipSelfCheck),
-                "membership-self-check",
-            ),
-            (
-                SignFault::PqcLeafMismatch { input: 0 },
-                "can never be spent",
-            ),
-        ];
-        for (fault, words) in cases {
-            let msg = map_first_stake_err(FirstStakeError::Signer(fault));
-            assert_eq!(msg, WalletRpcError::from(fault).message(), "{fault:?}");
-            let copy = msg.to_lowercase();
-            assert!(
-                copy.contains(words) && copy.contains("report it"),
-                "{fault:?}: {msg}"
-            );
-            assert!(
-                !copy.contains("activate")
-                    && !copy.contains("resume")
-                    && !copy.contains("signer refused"),
-                "the contract's remedy stands alone: {msg}"
-            );
-        }
+    fn a_stake_too_small_to_bond_names_the_shortfall() {
+        let msg = map_stake_err(StakeError::AmountCannotBond {
+            amount: 300,
+            required: 1_000,
+        });
+        assert!(msg.contains("1000") && msg.contains("700"), "{msg}");
+        assert!(msg.to_lowercase().contains("nothing was sent"), "{msg}");
     }
 
     #[test]
     fn no_shards_names_assignment_not_the_picker() {
-        let msg = map_first_stake_err(FirstStakeError::NoShardsAvailable);
+        let msg = map_stake_err(StakeError::NoShardsAvailable);
         let copy = msg.to_lowercase();
         assert!(
-            copy.contains("not open yet") && copy.contains("shard assignment"),
+            copy.contains("shard assignment"),
             "the refusal is the network's assignment round, not a picker gap: {msg}"
         );
         assert!(
@@ -427,10 +261,10 @@ mod tests {
     /// A stake whose bond read met a channel fault reads as that fault's
     /// remedy (enroll this wallet), never as "the daemon did not answer",
     /// whose remedy (start the node) would not help. Red edit: map
-    /// `FirstStakeError::Daemon` to the unreachable sentence.
+    /// `StakeError::Daemon` to the unreachable sentence.
     #[test]
     fn a_stake_channel_fault_keeps_its_enrollment_remedy() {
-        let not_enrolled = map_first_stake_err(FirstStakeError::Daemon(DaemonFault::Channel(
+        let not_enrolled = map_stake_err(StakeError::Daemon(DaemonFault::Channel(
             shekyl_rpc_client::WalletChannelFault::NotEnrolled([7; 32]),
         )));
         assert!(
@@ -439,7 +273,7 @@ mod tests {
         );
         assert_ne!(
             not_enrolled,
-            map_first_stake_err(FirstStakeError::Daemon(DaemonFault::Unreachable)),
+            map_stake_err(StakeError::Daemon(DaemonFault::Unreachable)),
         );
     }
 
@@ -563,7 +397,7 @@ mod tests {
     fn an_unsaved_stake_seal_names_the_save_cause() {
         use shekyl_engine_core::PersistenceError;
         use shekyl_engine_file::Unconfirmed;
-        let message = map_first_stake_err(FirstStakeError::SealNotSaved(
+        let message = map_stake_err(StakeError::SealNotSaved(
             PersistenceError::DurabilityUnconfirmed(Unconfirmed::Remote("NTFS".to_owned())),
         ));
         assert!(

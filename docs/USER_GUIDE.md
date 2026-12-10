@@ -449,19 +449,28 @@ archival rewards under protocol rules.
 
 ### Status in this wallet build
 
-The Engine wallet backend is live, and staker **activation** now works from
-the Staking page (a password re-auth seals your first bond). The remaining
-archival actions are still pending:
+Staking runs on the Engine wallet backend, from the Staking page:
 
+- **Stake** — enter an amount and your password. One step funds your
+  archival persona from this wallet and plans its first bond; the bond is
+  posted at its scheduled block once the funding confirms, not at once. If
+  the amount cannot pay for a bond and its fees, the wallet says how much
+  more is needed and sends nothing. If no shards can be assigned to you
+  yet, it says so and sends nothing.
+- **Your stake** shows your staked balance — bonded collateral (confirmed
+  and pending shown separately), rewards received and still unspent — plus
+  each staked output with its slot, amount, and unlock height, and how far
+  the persona scan has synced.
+- **Unstake** is permanent. A stake whose bond was not sent yet is withdrawn
+  and its funds come back; a serving stake stops being served, and the
+  wallet releases it by itself when its cooldown ends. Neither sends a
+  transaction at the moment you click.
+- **Collect** brings released collateral back to this wallet after the
+  release confirms, and **Return** sends staking funds back to it.
 - You can read **network-wide** stats (stake ratio, emission share, pool
   balances) when a daemon is connected.
-- You can **activate** as an archival staker on the Engine backend.
-- Once active, the **Your stake** panel shows your staked balance —
-  bonded collateral (confirmed and pending shown separately), rewards
-  received and still unspent — plus each staked output with its slot,
-  amount, and unlock height, and how far the persona scan has synced.
-- You **cannot** yet fund your persona, unbond, or drain rewards — those land
-  in follow-up releases. The retired lock-tier / claim-rewards model is gone.
+
+The retired lock-tier / claim-rewards model is gone.
 
 The dashboard **Staked** balance field stays at zero on purpose: personal
 archival stake is shown only on the Staking page (**Your stake**), as three
@@ -474,26 +483,15 @@ a read fault (for example a corrupted staking file), not an empty stake —
 the wallet never shows "nothing staked" over a failed read. It retries on
 the next refresh.
 
-### How staking will work (roadmap)
-
-1. **Activate** — re-enter your password so the wallet can become a staker
-   and prepare the first bond post (broadcast is scheduled, not instant).
-2. **Fund** — send principal to your active archival persona as ordinary
-   private transfers (no protocol minimum; the wallet will prefer structured
-   cover amounts).
-3. **Hold shards** — archive chain segments; that work is what earns rewards.
-4. **Recover** — after cooldowns, unbond collateral and drain rewards back to
-   your principal wallet.
-
-Desktop scope targets **principal-side** actions first. Full operator duties
-(onion service, answering challenges) are for node operators; see shekyl-core
+Desktop scope is **principal-side** actions. Full operator duties (onion
+service, answering challenges) are for node operators; see shekyl-core
 `docs/STAKER_OPERATOR_GUIDE.md`.
 
-### Operator footguns (when staking ships)
+### Operator footguns
 
 - Freeing collateral takes a **multi-epoch release cooldown**. Do not drop a
   shard expecting to fund a different shard immediately.
-- Do not batch or schedule several activations on a shared clock — that can
+- Do not batch or schedule several stakes on a shared clock — that can
   link funding events together.
 - Let the wallet handle timing delays; do not hand-roll bond-post schedules.
 
