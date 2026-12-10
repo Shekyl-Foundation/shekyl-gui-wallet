@@ -204,8 +204,10 @@ export default function Help() {
               rewrite. Staker <strong>activation</strong> is now available on
               the Engine backend (Staking page, password re-auth). You can
               fund a stake, return funds to this wallet, release the bond, and
-              collect the released collateral. The Staking page also shows{" "}
-              <strong>network-wide</strong> stats when a daemon is connected.
+              collect the released collateral. The Staking page lists the
+              chain's frozen archives, the same ones as the Shards page, and
+              shows <strong>network-wide</strong> stats when a daemon is
+              connected.
             </p>
           </div>
           <div>

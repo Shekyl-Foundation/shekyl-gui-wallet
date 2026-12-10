@@ -1,21 +1,19 @@
 # Shard preview cutover (ArchivalEngine Stage 5)
 
-This document records how the GUI wallet's **Shard Identity Preview** on the
-Staking tab transitions from beta fixtures to production archival shards.
+The Staking page and the Shards page show the chain's frozen archives.
+Both compose `ShardCoverageGallery`: `list_shards` is the node's coverage,
+and each card's picture is `get_shard_view` for that shard. There is no
+sample set on either page.
 
-## Current state (pre-Stage 5)
+## Current state
 
 | Surface | Implementation |
 |---------|------------------|
 | Rust renderer | `shekyl-core/rust/shekyl-shard-visual` — candidate.v1 compositor |
-| Tauri commands | `list_shard_preview_fixtures`, `render_shard_preview` in `src-tauri/src/shard_visual.rs` |
-| UI | `src/components/staking/ShardIdentityPreview.tsx` on `Staking.tsx` |
-| Data source | Embedded regime fixtures (`shekyl-shard-visual::fixtures`) |
+| Tauri commands | `list_shards`, `get_shard_view` |
+| UI | `ShardCoverageGallery` on the Shards page and, as a section, on Staking |
+| Data source | The node's `shard_coverage`, then the shard's own aggregate |
 | Cache | `{per-account root}/shekyl-gui-wallet/shard-visual/{digest}_{size}.png` (none without a root: drawn per view) |
-
-Fixtures mirror the visualization explorer fake-chain shards 0–5 (genesis through
-whale regimes). Optional `hash_override` on render requests exercises palette and
-opacity variation without changing aggregate features.
 
 ## Shards page (operator gallery)
 
@@ -60,46 +58,19 @@ pick; the network does not assign). Picks that leave the latest coverage
 list are dropped. The gallery panel (`ShardCoverageGallery`) owns the
 coverage fetch and fail-closed render; it mounts a window of cards
 (`GALLERY_PAGE_SIZE`) with Show more, so a long frozen set does not create
-one observer per row. The fixture preview on the Staking tab is unchanged
-until the Stage 5 checklist below.
+one observer per row. The Staking page mounts the same gallery as a
+section, so the archives a person sees there are these rows.
 
-## Stage 5 cutover checklist
+## Stage 5 cutover checklist — SUPERSEDED
 
-When `ArchivalEngine` lands and the wallet can list real archived shards:
-
-1. **Replace fixture list source**
-   - Change `list_shard_preview_fixtures` to call ArchivalEngine (or wallet RPC
-     wrapping it) and map live `ShardAggregate` + `content_hash` into
-     `ShardPreviewFixtureInfo`.
-   - Keep the command name stable so the React layer needs minimal changes.
-
-2. **Render from live aggregates**
-   - `render_shard_preview` should accept either a fixture id (dev/regtest) or a
-     production shard id / content hash once archival state exists.
-   - Cache key must include `content_hash` (not fixture id) so identical shards
-     hit disk cache across sessions.
-
-3. **UI placement**
-   - Staking tab preview remains the pre-stake identity affordance.
-   - Consider an **Archives** sidebar tab when users manage multiple archived
-     shards; link from Staking preview to full shard detail there.
-
-4. **Remove beta disclaimer**
-   - Drop the amber "Pre-archival preview only" banner in
-     `ShardIdentityPreview.tsx` once renders are backed by chain state.
-
-5. **Delete fixture-only paths**
-   - After cutover, remove or gate `shekyl-shard-visual::fixtures` from production
-     builds if no caller remains (keep for dev/regtest behind a feature flag if
-     useful).
-
-## Stable integration contracts
-
-These types are the boundary between UI and backend; preserve them through cutover:
-
-- `ShardPreviewFixtureInfo` — id, label, dominant_regime, shard_hash (hex)
-- `RenderShardPreviewRequest` — fixture_id, optional hash_override, size
-- `RenderShardPreviewResponse` — png_base64, recipe, cache_key, label
+The checklist below was the plan while the Staking tab still drew
+embedded fixtures. That path is gone: the page uses the gallery, and
+`list_shard_preview_fixtures` / `render_shard_preview` are not commands.
+The steps are the record of the plan, not work that remains. What landed
+is the gallery: coverage from the node, and a picture from
+`get_shard_view`. The fixture command names and their request types are
+not part of the wallet. `shekyl-shard-visual`'s embedded regimes remain
+available to that crate's own tests; this wallet does not list them.
 
 ## Related specs
 
