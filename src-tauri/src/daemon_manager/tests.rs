@@ -438,7 +438,14 @@ fn not_a_node(path: &Path) {
 /// made to it and answers none: every dial passes the peer check, and every
 /// call made through it fails as a connection error, which latches nothing.
 #[cfg(unix)]
-fn counting_node(path: &Path) -> Arc<std::sync::atomic::AtomicUsize> {
+struct CountingNode {
+    path: PathBuf,
+    count: Arc<std::sync::atomic::AtomicUsize>,
+    probes: std::sync::atomic::AtomicUsize,
+}
+
+#[cfg(unix)]
+fn counting_node(path: &Path) -> CountingNode {
     drop(std::fs::remove_file(path));
     let listener = std::os::unix::net::UnixListener::bind(path).unwrap();
     let count = Arc::new(std::sync::atomic::AtomicUsize::new(0));
@@ -449,12 +456,27 @@ fn counting_node(path: &Path) -> Arc<std::sync::atomic::AtomicUsize> {
             drop(stream);
         }
     });
-    count
+    CountingNode {
+        path: path.to_path_buf(),
+        count,
+        probes: std::sync::atomic::AtomicUsize::new(0),
+    }
 }
 
+/// The dials made to `node` so far. A dial is complete once it waits in the
+/// listener's queue, before the stand-in has taken it, so a dial that sends
+/// nothing (a re-check) can return before it is counted. The stand-in takes
+/// connections in the order they were made, counts each and drops it: once
+/// a probe of our own has been dropped, every dial before it is counted,
+/// and the probes are taken off the total.
 #[cfg(unix)]
-fn dials(count: &std::sync::atomic::AtomicUsize) -> usize {
-    count.load(std::sync::atomic::Ordering::SeqCst)
+fn dials(node: &CountingNode) -> usize {
+    use std::io::Read;
+    use std::sync::atomic::Ordering;
+    let mut probe = std::os::unix::net::UnixStream::connect(&node.path).unwrap();
+    drop(probe.read(&mut [0_u8; 1]));
+    let probes = node.probes.fetch_add(1, Ordering::SeqCst) + 1;
+    node.count.load(Ordering::SeqCst) - probes
 }
 
 /// A manager whose own node is taken as running on testnet, so its calls
