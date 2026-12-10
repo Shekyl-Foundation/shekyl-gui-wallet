@@ -5738,6 +5738,7 @@ dependencies = [
  "shekyl-types",
  "shekyl-units",
  "shekyl-wallet-contract",
+ "shekyl-win-sec",
  "shekyl-wire",
  "tauri",
  "tauri-build",

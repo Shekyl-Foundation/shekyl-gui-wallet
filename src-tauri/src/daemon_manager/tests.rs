@@ -459,7 +459,6 @@ fn dials(count: &std::sync::atomic::AtomicUsize) -> usize {
 
 /// A manager whose own node is taken as running on testnet, so its calls
 /// go to "this computer".
-#[cfg(unix)]
 async fn running_on_testnet(dir: &TestDir) -> Arc<DaemonManager> {
     let dm = DaemonManager::new(Ok(dir.0.join("settings")), nowhere(&dir.0));
     let mut inner = dm.inner.write().await;
@@ -470,7 +469,6 @@ async fn running_on_testnet(dir: &TestDir) -> Arc<DaemonManager> {
 }
 
 /// A status read through the wallet's own call on testnet.
-#[cfg(unix)]
 async fn own_status(dm: &DaemonManager) -> Result<(), String> {
     dm.own_call_on::<shekyl_rpc_client::wire::DaemonStatus>(
         NetworkType::Testnet,
@@ -605,6 +603,102 @@ async fn a_state_change_never_clears_the_latch() {
     assert_eq!(status.state, "refused", "{status:?}");
     assert_eq!(own_status(&dm).await, Err(words));
     assert_eq!(dials(&count), 0);
+}
+
+/// **On Windows, a latched refusal is one connection for every side**
+/// (T5). Something that is not this account's node stands at "this
+/// computer": a pipe this account owns at Low integrity, which the peer
+/// check refuses once it has opened it, named by the rendezvous record, and
+/// counting every connection. The engine's first read, the wallet's status
+/// reads and its miner read all meet one latch: one connection in all. A
+/// person's "Connect again" is one more, which fails the check again and
+/// keeps the latch. Red edit: in `engine_transport`, give the engine a
+/// connection of its own (`LocalRpc::new(self.target(network))`).
+#[cfg(windows)]
+#[tokio::test(flavor = "multi_thread")]
+async fn on_windows_a_latched_refusal_is_one_connection_for_every_side() {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    use crate::engine_daemon::{make_daemon, EngineNode};
+
+    let dir = TestDir::new("latch-windows");
+    let dm = running_on_testnet(&dir).await;
+    let record = dm
+        .target(Network::Testnet)
+        .path()
+        .expect("a test instance's record")
+        .to_path_buf();
+    let rendezvous = record.parent().expect("the rendezvous directory");
+    assert!(
+        rendezvous.is_dir(),
+        "{} is the daemon's to make, with its own descriptor; start a node of this account \
+         once on this host first",
+        rendezvous.display()
+    );
+    let nanos = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_nanos();
+    let pipe = format!(
+        r"{}{:032x}",
+        shekyl_rpc_rendezvous::PIPE_PREFIX,
+        (u128::from(std::process::id()) << 96) ^ nanos
+    );
+    let mut stand_in =
+        shekyl_win_sec::OwnerOnlyPipeListener::bind_low_label_for_testing(pipe.clone()).unwrap();
+    let count = Arc::new(AtomicUsize::new(0));
+    let counted = Arc::clone(&count);
+    tokio::spawn(async move {
+        while let Ok(connection) = stand_in.accept().await {
+            counted.fetch_add(1, Ordering::SeqCst);
+            drop(connection);
+        }
+    });
+    let session = shekyl_win_sec::current_logon_sid().unwrap();
+    std::fs::write(
+        &record,
+        shekyl_rpc_rendezvous::Record {
+            pipe,
+            session: session.as_str().to_owned(),
+        }
+        .bytes(),
+    )
+    .unwrap();
+    let settled = || async {
+        tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+        count.load(Ordering::SeqCst)
+    };
+
+    let engine = EngineNode::ThisComputer {
+        manager: Arc::clone(&dm),
+    };
+    let Err(words) = make_daemon(&engine, Network::Testnet).await else {
+        panic!("a client was built against a failed peer check");
+    };
+    assert!(
+        matches!(
+            dm.latched(NetworkType::Testnet),
+            Some(shekyl_rpc_client::RpcError::PeerCheck(_))
+        ),
+        "{words}"
+    );
+    for _ in 0..3 {
+        assert_eq!(own_status(&dm).await, Err(words.clone()));
+    }
+    assert_eq!(
+        dm.own_call::<shekyl_rpc_client::wire::MineStatus>(
+            shekyl_rpc_types::kinds::NoParams,
+            "the node's miner"
+        )
+        .await
+        .map(drop),
+        Err(words.clone())
+    );
+    assert_eq!(settled().await, 1, "one connection for the latch");
+
+    dm.connect_again().await;
+    assert_eq!(settled().await, 2, "and one for the person's re-check");
+    assert_eq!(dm.status().await.state, "refused");
 }
 
 /// **Only a person's Start re-checks a latched refusal; the app's own
