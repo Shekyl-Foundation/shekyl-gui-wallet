@@ -2,6 +2,11 @@
 
 ## [Unreleased]
 
+- **A configured node folder keeps each network in its own subfolder,
+  mainnet included.** When you choose where the wallet's node keeps its
+  data, mainnet's chain is now in a `mainnet` folder inside it, as testnet's
+  is in `testnet`, which is the layout the node itself uses (shekyl-core
+  `INPUT_GRAMMAR.md` IG-13; Rick, 2026-12-11).
 - **Estate rules 44 and 45, copied from shekyl-core, and the wallet held
   to them.** The wallet's manifest now denies `unsafe_code` for every
   target, and the library and binary roots carry `#![deny(unsafe_code)]`,
