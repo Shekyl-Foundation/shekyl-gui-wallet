@@ -12,7 +12,7 @@ use tokio::sync::{watch, RwLock};
 use crate::node_launch::{self, Launch, Life, OwnNode};
 use crate::state::NetworkType;
 pub use config::DaemonConfig;
-use latch::{latched_status, Asker, Standing, ThisComputer, Unanswered};
+use latch::{latched_status, standing, Asker, Standing, ThisComputer};
 
 /// The diagnostic a node refuses its start with while another process
 /// holds its data directory (shekyl-core `shekyl-options`, `DataDirLocked`).
@@ -530,11 +530,7 @@ impl DaemonManager {
         asker: Asker,
     ) -> Option<Arc<OwnNode>> {
         let network = self.inner.read().await.network;
-        match self
-            .dial(network, asker)
-            .await
-            .map_err(Unanswered::standing)
-        {
+        match self.dial(network, asker).await.map_err(standing) {
             Ok(()) => {
                 tracing::info!(
                     network = network.as_str(),

@@ -260,10 +260,12 @@ pub async fn reconnect_node(
     state: State<'_, AppState>,
     dm: State<'_, Arc<DaemonManager>>,
 ) -> Result<(), String> {
-    reconnect(&state).await;
-    // "This computer"'s latch is re-checked too: a person's "Connect
-    // again" is one of the two acts that may (Rick, 2026-12-10, Q2).
-    dm.connect_again().await;
+    let network = reconnect(&state).await;
+    // "This computer"'s latch on the network the wallet is pointed at is
+    // re-checked too: a person's "Connect again" is one of the two acts
+    // that may (Rick, 2026-12-10, Q2). The pointed network, never the
+    // node's: during a switch the node still runs the old one.
+    dm.connect_again(network).await;
     Ok(())
 }
 
@@ -275,16 +277,22 @@ pub async fn reconnect_node(
 /// beside a second pool that counts against the same sessions per key.
 /// With no wallet on it, the held transport is dropped, and the next read
 /// resolves its door again as well.
-pub(crate) async fn reconnect(state: &AppState) {
+///
+/// Returns the network the wallet is pointed at, read under the same
+/// guard: the network whose refusal the person saw.
+pub(crate) async fn reconnect(state: &AppState) -> NetworkType {
     // The session guard, from the check to the reconnect: no wallet opens
-    // on the channel, or closes, in between.
+    // on the channel, or closes, and no change of network lands, in
+    // between.
     let session = state.engine.lock().await;
     if session.reads_channel() {
         state.link.reopen().await;
     } else {
         state.link.reset().await;
     }
+    let network = state.network().await;
     drop(session);
+    network
 }
 
 /// The chain as the node reports it (`daemon_status`), with the tip's

@@ -16,7 +16,7 @@ use shekyl_rpc_client::Rpc;
 use shekyl_rpc_transport::local::LocalFault;
 use shekyl_rpc_types::kinds::NoParams;
 
-use super::{Asker, DaemonManager, NodeState, Standing, Unanswered, DATA_DIR_LOCKED};
+use super::{standing, Asker, DaemonManager, NodeState, Standing, DATA_DIR_LOCKED};
 use crate::state::NetworkType;
 
 /// Spacing of the looks at a found node's rendezvous while it stops. This
@@ -123,14 +123,14 @@ impl DaemonManager {
 
     /// The found node took its stop: wait for it to be gone from "this
     /// computer", then start the wallet's own. Only a dial that says no
-    /// node is there starts one ([`standing`](super::latch::standing)): a service that came up
+    /// node is there starts one ([`standing`]): a service that came up
     /// meanwhile, a failed check, or another fault is the state, in its
     /// words, and nothing is started beside it.
     async fn replace_stopping_locked(self: &Arc<Self>, network: NetworkType) -> Result<(), String> {
         loop {
             match self.dial(network, Asker::Flow).await {
                 // Still there, or still closing its endpoint.
-                Ok(()) | Err(Unanswered::Fault(LocalFault::Unreachable(_))) => {
+                Ok(()) | Err(LocalFault::Unreachable(_)) => {
                     if self.asked_to_stop_waiting(FOUND_NODE_POLL).await {
                         self.leave_waiting(still_stopping_words(network)).await;
                         return Ok(());
@@ -138,9 +138,9 @@ impl DaemonManager {
                 }
                 // A refusal met here is latched, and this wait ends at it:
                 // it never dials a latched address again.
-                Err(unanswered) => match unanswered.standing() {
+                Err(fault) => match standing(fault) {
                     Standing::Nothing => break,
-                    standing => return Err(self.block(network, standing).await),
+                    other => return Err(self.block(network, other).await),
                 },
             }
         }

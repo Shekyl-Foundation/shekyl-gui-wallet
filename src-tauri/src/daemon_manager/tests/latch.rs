@@ -210,7 +210,7 @@ async fn connect_again_clears_a_latch_whose_re_check_passes_for_both_sides() {
     let count = counting_node(&socket);
     assert_eq!(dm.status().await.state, "refused");
 
-    dm.connect_again().await;
+    dm.connect_again(NetworkType::Testnet).await;
     assert_eq!(dials(&count), 1, "one re-check");
     assert_eq!(dm.status().await.state, "running", "the latch is cleared");
 
@@ -227,6 +227,37 @@ async fn connect_again_clears_a_latch_whose_re_check_passes_for_both_sides() {
     );
     assert_eq!(dials(&count), 3, "the engine's read dials again");
     assert_eq!(dm.status().await.state, "running");
+}
+
+/// **"Connect again" re-checks the network the wallet is pointed at**,
+/// not the one the node still runs: during a switch, the page's refusal is
+/// the new network's. The node runs testnet; stagenet's latch stands, and
+/// a node of this account now answers there. "Connect again" on stagenet
+/// makes one dial, which clears stagenet's latch. Red edit: in
+/// `connect_again`, re-check the node's network
+/// (`self.inner.read().await.network`).
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread")]
+async fn connect_again_re_checks_the_network_the_wallet_is_pointed_at() {
+    let dir = TestDir::new("latch-pointed");
+    let dm = running_on_testnet(&dir, nowhere(&dir.0)).await;
+    let stagenet = dm
+        .target(Network::Stagenet)
+        .path()
+        .expect("a test's own socket")
+        .to_path_buf();
+    not_a_node(&stagenet);
+    assert!(dm.dial(NetworkType::Stagenet, Asker::Flow).await.is_err());
+    assert!(dm.latched(NetworkType::Stagenet).is_some(), "the subject");
+    let count = counting_node(&stagenet);
+
+    dm.connect_again(NetworkType::Stagenet).await;
+    assert_eq!(dials(&count), 1, "one re-check, on stagenet");
+    assert_eq!(
+        dm.latched(NetworkType::Stagenet),
+        None,
+        "the latch is cleared"
+    );
 }
 
 /// **A state change never clears the latch** (T4). Latched, the node is
@@ -261,8 +292,9 @@ async fn a_state_change_never_clears_the_latch() {
 /// counting every connection. The engine's first read, the wallet's status
 /// reads and its miner read all meet one latch: one connection in all. A
 /// person's "Connect again" is one more, which fails the check again and
-/// keeps the latch. The test names an instance of its own, so no other
-/// test's manager reads or removes its record. Red edit: in
+/// keeps the latch. The record is in a directory of the test's own, never
+/// the account's rendezvous directory: no other test's manager reads or
+/// removes it, and the test needs nothing on the host. Red edit: in
 /// `engine_transport`, give the engine a connection of its own
 /// (`LocalRpc::new(self.target(network))`).
 #[cfg(windows)]
@@ -273,14 +305,16 @@ async fn on_windows_a_latched_refusal_is_one_connection_for_every_side() {
     use crate::engine_daemon::{make_daemon, EngineNode};
 
     let dir = TestDir::new("latch-windows");
-    // An instance of its own: every other test's manager names the
-    // process's (`nowhere`) and removes its records when it goes, which
-    // would take this test's record away mid-test, and this record would
-    // stand at the others' "this computer".
+    // A record directory of its own: `nowhere` leaves Windows in the
+    // account's rendezvous directory, where every other test's manager
+    // removes its instance's records when it goes. This test launches no
+    // node, so the daemon need not accept the directory.
+    let records = dir.0.join("s");
+    std::fs::create_dir_all(&records).unwrap();
     let dm = running_on_testnet(
         &dir,
         LaunchEnv {
-            instance: Some(format!("latch-{}", std::process::id() % 100_000)),
+            socket_dir: Some(records),
             ..nowhere(&dir.0)
         },
     )
@@ -288,15 +322,8 @@ async fn on_windows_a_latched_refusal_is_one_connection_for_every_side() {
     let record = dm
         .target(Network::Testnet)
         .path()
-        .expect("a test instance's record")
+        .expect("a test's own record")
         .to_path_buf();
-    let rendezvous = record.parent().expect("the rendezvous directory");
-    assert!(
-        rendezvous.is_dir(),
-        "{} is the daemon's to make, with its own descriptor; start a node of this account \
-         once on this host first",
-        rendezvous.display()
-    );
     let nanos = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .unwrap()
@@ -367,7 +394,7 @@ async fn on_windows_a_latched_refusal_is_one_connection_for_every_side() {
     );
     assert_eq!(settled(1).await, 1, "one connection for the latch");
 
-    dm.connect_again().await;
+    dm.connect_again(NetworkType::Testnet).await;
     assert_eq!(settled(2).await, 2, "and one for the person's re-check");
     assert_eq!(dm.status().await.state, "refused");
 }

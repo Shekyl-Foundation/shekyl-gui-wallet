@@ -49,7 +49,9 @@ pub(super) fn standing(fault: LocalFault) -> Standing {
 
 /// Who asks for a dial of "this computer" while its latch may stand. Only a
 /// person's Start or "Connect again" re-checks a latched refusal (Rick,
-/// 2026-12-10, Q2); every other flow is refused by the latch without a dial.
+/// 2026-12-10, Q2), through the latch's keeper; every other flow dials
+/// through the shared connection, which is refused by the latch without a
+/// dial and never clears it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Asker {
     /// A person pressed Start or "Connect again".
@@ -57,26 +59,6 @@ pub(super) enum Asker {
     /// The app's own start, a switch of network, a relaunch for settings or
     /// the miner, or the wait on a found node's stop.
     Flow,
-}
-
-/// Why a dial of "this computer" met no node of this account.
-#[derive(Debug)]
-pub(super) enum Unanswered {
-    /// A refusal stands in the latch, and the asker may not re-check it:
-    /// nothing was dialled.
-    Latched,
-    /// The dial's own fault. A failed peer check or a service is latched
-    /// by then.
-    Fault(LocalFault),
-}
-
-impl Unanswered {
-    pub(super) fn standing(self) -> Standing {
-        match self {
-            Self::Latched => Standing::Latched,
-            Self::Fault(fault) => standing(fault),
-        }
-    }
 }
 
 /// The page's keyword and words for a latched refusal: a failed peer check
@@ -164,28 +146,29 @@ impl DaemonManager {
         });
     }
 
-    /// "Connect again" for "this computer": the person's other re-check
-    /// (Rick, 2026-12-10, Q2). Only a latched refusal on the network the
-    /// node runs is re-checked; nothing is started.
-    pub async fn connect_again(&self) {
-        let network = self.inner.read().await.network;
+    /// "Connect again" for "this computer" on `network`, the network the
+    /// wallet is pointed at: the person's other re-check (Rick, 2026-12-10,
+    /// Q2). Only a latched refusal is re-checked; nothing is started.
+    pub async fn connect_again(&self, network: NetworkType) {
         if self.latched(network).is_some() {
             self.recheck(network).await;
         }
     }
 
-    /// Dial "this computer" on `network` through its latch's keeper, and
-    /// close the connection. A failed peer check or a service met here is
-    /// latched for every call, the engine's too. While a refusal is
-    /// latched only a person's dial re-checks it; any other asker is
-    /// refused by the latch, and nothing is dialled.
+    /// Dial "this computer" on `network`, and close the connection. A
+    /// person's dial is the keeper's re-check, which clears the latch when
+    /// its check passes; a flow's dials through the shared connection,
+    /// which meets the latch, is refused by it without a dial, and never
+    /// clears it. A failed peer check or a service met by either is latched
+    /// for every call, the engine's too.
     ///
-    /// `Ok`: a node of this account answers.
-    pub(super) async fn dial(&self, network: NetworkType, asker: Asker) -> Result<(), Unanswered> {
+    /// `Ok`: a node of this account answers. `Err`: the dial's fault, or
+    /// the refusal latched.
+    pub(super) async fn dial(&self, network: NetworkType, asker: Asker) -> Result<(), LocalFault> {
         let (rpc, keeper) = self.this_computer(network.network());
-        if asker == Asker::Flow && rpc.refused().is_some() {
-            return Err(Unanswered::Latched);
+        match asker {
+            Asker::Person => keeper.recheck().await,
+            Asker::Flow => rpc.dial().await,
         }
-        keeper.recheck().await.map_err(Unanswered::Fault)
     }
 }

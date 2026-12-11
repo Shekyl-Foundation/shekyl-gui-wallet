@@ -40,6 +40,12 @@ const STARTING_QUIET_MS = 10000;
  *   check still fails (Rick, 2026-12-10). Nothing checks again by itself.
  * - `unavailable`: this build carries no node.
  *
+ * A latched refusal (`refused`, `service`) is said ahead of every state,
+ * a start under way included: a person's Start may launch the node, or
+ * wait out a held data directory, while the latch stands. That start keeps
+ * its acts: "Stop waiting" while there is a wait to end, and Force stop
+ * while the wallet's own node is held.
+ *
  * - `starting`: said only where there is an act to offer. The start that
  *   follows a found node's stop can be ended ("Stop waiting", as while
  *   `stopping` and `waiting`), so it is said at once; any other start is
@@ -121,6 +127,7 @@ export default function NodeNotice() {
   const busy = state === "stopping" || state === "waiting" || state === "starting";
 
   const security = state === "refused";
+  const latched = security || state === "service";
   const Icon = security ? ShieldAlert : busy ? Loader2 : AlertTriangle;
 
   return (
@@ -177,7 +184,7 @@ export default function NodeNotice() {
             Retry
           </button>
         )}
-        {busy && status.can_stop_waiting && (
+        {(busy || latched) && status.can_stop_waiting && (
           // Never disabled: the act it ends is the one that is running.
           <button
             className="rounded bg-amber-500/30 px-3 py-1 font-semibold hover:bg-amber-500/40"
@@ -186,7 +193,7 @@ export default function NodeNotice() {
             Stop waiting
           </button>
         )}
-        {(state === "stopping" || state === "starting") && status.can_force_stop && (
+        {(state === "stopping" || state === "starting" || latched) && status.can_force_stop && (
           <button
             className="rounded bg-red-500/30 px-3 py-1 font-semibold text-red-100 hover:bg-red-500/40"
             onClick={() => void forceStop()}
