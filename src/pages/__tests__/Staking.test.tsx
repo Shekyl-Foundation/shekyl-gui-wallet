@@ -10,6 +10,17 @@ import type { ChainHealth } from "../../types/daemon";
 import Staking from "../Staking";
 import { answering, rejected, settle } from "../../test/tauri";
 
+/** No frozen archives: the staking page's gallery reads this shape. */
+const NO_SHARDS = {
+  as_of_height: 0,
+  leaf_count: 0,
+  frozen_count: 0,
+  settled_epoch: 0,
+  budget_atomic: null,
+  sigma_work_milli: null,
+  shards: [],
+};
+
 /** The read of an open wallet that is not staking and has no staking work. */
 function notStakingView(overrides: Record<string, unknown> = {}) {
   return {
@@ -32,11 +43,8 @@ beforeEach(() => {
     if (cmd === "get_chain_health" || cmd === "get_wallet_status") {
       return null;
     }
-    if (
-      cmd === "list_shard_preview_fixtures" ||
-      cmd === "list_shards"
-    ) {
-      return [];
+    if (cmd === "list_shards") {
+      return NO_SHARDS;
     }
     if (cmd === "get_staker_status") {
       return {
@@ -100,11 +108,8 @@ describe("Staking (archival activation)", () => {
 
   it("shows password activation when wallet is ready on Engine", async () => {
     vi.mocked(invoke).mockImplementation(answering((cmd: string) => {
-      if (
-        cmd === "list_shard_preview_fixtures" ||
-        cmd === "list_shards"
-      ) {
-        return [];
+      if (cmd === "list_shards") {
+        return NO_SHARDS;
       }
       if (cmd === "get_staker_status") {
         return {
@@ -133,8 +138,8 @@ describe("Staking (archival activation)", () => {
     const user = userEvent.setup();
     let captured: unknown;
     vi.mocked(invoke).mockImplementation(answering((cmd: string, args?: unknown) => {
-      if (cmd === "list_shard_preview_fixtures" || cmd === "list_shards") {
-        return [];
+      if (cmd === "list_shards") {
+        return NO_SHARDS;
       }
       if (cmd === "get_staker_status") {
         return {
@@ -217,8 +222,8 @@ describe("Staking drainable figure across staking turning off and on", () => {
     let staking = true;
     const drains: ((value: unknown) => void)[] = [];
     vi.mocked(invoke).mockImplementation((cmd: string) => {
-      if (cmd === "list_shard_preview_fixtures" || cmd === "list_shards") {
-        return Promise.resolve([]);
+      if (cmd === "list_shards") {
+        return Promise.resolve(NO_SHARDS);
       }
       if (cmd === "get_staker_status") {
         return Promise.resolve({
@@ -270,8 +275,8 @@ describe("Staking drainable figure across staking turning off and on", () => {
 describe("Staking drainable-P (DS-PR-3 PR-B)", () => {
   function mockStakerWithDrain(drain: unknown) {
     vi.mocked(invoke).mockImplementation(answering((cmd: string) => {
-      if (cmd === "list_shard_preview_fixtures" || cmd === "list_shards") {
-        return [];
+      if (cmd === "list_shards") {
+        return NO_SHARDS;
       }
       if (cmd === "get_staker_status") {
         return {
@@ -339,8 +344,8 @@ describe("Staking drainable-P (DS-PR-3 PR-B)", () => {
 describe("Staking view panel (GUI-PR3b)", () => {
   function mockStakerWithView(view: unknown) {
     vi.mocked(invoke).mockImplementation(answering((cmd: string) => {
-      if (cmd === "list_shard_preview_fixtures" || cmd === "list_shards") {
-        return [];
+      if (cmd === "list_shards") {
+        return NO_SHARDS;
       }
       if (cmd === "get_staker_status") {
         return {
@@ -560,8 +565,8 @@ describe("Staking view panel (GUI-PR3b)", () => {
 describe("Staking view panel for a wallet that is not staking", () => {
   function mockNotStaking(view: unknown) {
     vi.mocked(invoke).mockImplementation(answering((cmd: string) => {
-      if (cmd === "list_shard_preview_fixtures" || cmd === "list_shards") {
-        return [];
+      if (cmd === "list_shards") {
+        return NO_SHARDS;
       }
       if (cmd === "get_staker_status") {
         return {

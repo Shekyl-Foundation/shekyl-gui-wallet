@@ -15,6 +15,9 @@
   again" while a service is there. Withdrawing a stake that is only planned
   needs no node and goes ahead; unstaking a posted stake is refused by the
   node's check as a node-target refusal (Rick, 2026-12-10).
+- **The Staking page lists the chain's frozen archives.** It uses the same
+  coverage list and pictures as the Shards page. The sample shard set and
+  its preview commands are gone.
 
 - **serde_json is 1.0.157 (RUSTSEC-2026-0649, -0650).** Older versions
   skip validation when a `RawValue` is built from a map, and parsing an

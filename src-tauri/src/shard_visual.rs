@@ -26,108 +26,26 @@
 // STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF
 // THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
-//! Tauri bridge for live shard identity previews on the Staking tab.
+//! The candidate.v1 render and its cache, used by `get_shard_view`.
 //!
-//! Pre-ArchivalEngine (Stage 5), renders use embedded regime fixtures from
-//! `shekyl-shard-visual`. See `docs/SHARD_PREVIEW_CUTOVER.md` for the
-//! production cutover hooks.
+//! A page cannot draw a shard. The coverage command fetches the aggregate
+//! and this module turns it into a PNG. The picture is that shard's, never
+//! a sample.
 
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use base64::{engine::general_purpose::STANDARD, Engine as _};
-use serde::{Deserialize, Serialize};
+use crate::account_root::AccountRoot;
 use sha2::{Digest, Sha256};
-use shekyl_shard_visual::fixtures;
 use shekyl_shard_visual::{
     parameters_from_aggregate, parameters_with_hash_override, recipe_from_params,
     render_candidate_png_from_params, CandidateRecipe, ShardAggregate, VisualError,
     RENDER_REVISION,
 };
-use tauri::State;
-
-use crate::account_root::AccountRoot;
-use crate::state::AppState;
 
 pub(crate) const MIN_SIZE: u32 = 64;
 pub(crate) const MAX_SIZE: u32 = 512;
 pub(crate) const DEFAULT_SIZE: u32 = 192;
-
-#[derive(Debug, Serialize)]
-pub struct ShardPreviewFixtureInfo {
-    pub id: String,
-    pub label: String,
-    pub dominant_regime: String,
-    pub shard_hash: String,
-}
-
-#[derive(Debug, Deserialize)]
-pub struct RenderShardPreviewRequest {
-    pub fixture_id: String,
-    /// Optional 64-char hex hash replacing the fixture's shard_hash for exploration.
-    pub hash_override: Option<String>,
-    pub size: Option<u32>,
-}
-
-#[derive(Debug, Serialize)]
-pub struct RenderShardPreviewResponse {
-    pub png_base64: String,
-    pub recipe: CandidateRecipe,
-    pub cache_key: String,
-    pub label: String,
-}
-
-#[tauri::command]
-pub fn list_shard_preview_fixtures() -> Vec<ShardPreviewFixtureInfo> {
-    fixtures::all()
-        .into_iter()
-        .map(|f| ShardPreviewFixtureInfo {
-            id: f.id.clone(),
-            label: f.label.clone(),
-            dominant_regime: f.dominant_regime.clone(),
-            shard_hash: hex::encode(f.aggregate.shard_hash),
-        })
-        .collect()
-}
-
-#[tauri::command]
-pub fn render_shard_preview(
-    state: State<'_, AppState>,
-    request: RenderShardPreviewRequest,
-) -> Result<RenderShardPreviewResponse, String> {
-    let fixture = fixtures::by_id(&request.fixture_id)
-        .ok_or_else(|| format!("unknown fixture {:?}", request.fixture_id))?;
-
-    let size = request
-        .size
-        .unwrap_or(DEFAULT_SIZE)
-        .clamp(MIN_SIZE, MAX_SIZE);
-    let hash_override = parse_hash_override(request.hash_override.as_deref())?;
-
-    let cache_key = cache_digest(
-        &fixture.id,
-        fixture.aggregate.shard_hash,
-        hash_override,
-        size,
-    );
-    let recipe = recipe_for(&fixture.aggregate, hash_override);
-    let cache = cache_dir_in(&state.root);
-    let png = render_cached(
-        cache.as_deref(),
-        &cache_key,
-        &fixture.aggregate,
-        hash_override,
-        size,
-    )
-    .map_err(|e| e.to_string())?;
-
-    Ok(RenderShardPreviewResponse {
-        png_base64: STANDARD.encode(&png),
-        recipe,
-        cache_key,
-        label: fixture.label.clone(),
-    })
-}
 
 /// Return the cached PNG for `cache_key` in `cache`, rendering and
 /// persisting it on miss. With no cache directory (no per-account root:
@@ -187,20 +105,6 @@ fn render_png(
         parameters_from_aggregate(aggregate)
     };
     render_candidate_png_from_params(&params, size)
-}
-
-fn parse_hash_override(raw: Option<&str>) -> Result<Option<[u8; 32]>, String> {
-    let Some(s) = raw else {
-        return Ok(None);
-    };
-    let trimmed = s.trim();
-    if trimmed.is_empty() {
-        return Ok(None);
-    }
-    let bytes = hex::decode(trimmed).map_err(|e| format!("invalid hash_override hex: {e}"))?;
-    Ok(Some(bytes.try_into().map_err(|_| {
-        "hash_override must be 32 bytes (64 hex characters)".to_string()
-    })?))
 }
 
 /// LOAD-BEARING, NOT AN OPTIMIZATION — do not remove this cache.
@@ -275,6 +179,7 @@ fn atomic_write(path: &Path, bytes: &[u8]) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use shekyl_shard_visual::fixtures;
 
     /// The render cache is in the GUI's directory in the per-account root
     /// (core rule 83 IG-13), and there is none without a root. Red edit:
