@@ -265,6 +265,7 @@ async fn a_service_on_the_network_launches_no_node_and_is_read_over_its_channel(
             &Instance::Default,
         ),
         ServiceRecord {
+            console_dir: services.join("data"),
             channel: None,
             view: Some("127.0.0.1:12030".parse().unwrap()),
         }
@@ -607,6 +608,7 @@ async fn this_computer_is_read_where_its_rendezvous_is_now_never_from_the_state(
     std::fs::write(
         &record,
         ServiceRecord {
+            console_dir: services.join("data"),
             channel: None,
             view: None,
         }

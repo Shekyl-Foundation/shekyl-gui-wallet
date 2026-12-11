@@ -275,6 +275,7 @@ mod tests {
                 &Instance::Default,
             ),
             ServiceRecord {
+                console_dir: services.join("data"),
                 channel: None,
                 view: None,
             }
