@@ -184,12 +184,14 @@ describe("NodeNotice", () => {
     await waitFor(() => expect(vi.mocked(invoke)).toHaveBeenCalledWith("start_node"));
   });
 
-  it("says a service node in its words and offers no other node", async () => {
+  it("says a service node in its words and offers only a check again", async () => {
     const words = "This computer's node runs as a service.";
     mockNode(node({ state: "service", message: words, can_force_stop: false }));
     render(<NodeNotice />);
     expect(await screen.findByText(words)).toBeInTheDocument();
-    expect(screen.queryByRole("button")).toBeNull();
+    expect(screen.getAllByRole("button")).toHaveLength(1);
+    fireEvent.click(screen.getByText("Check again"));
+    await waitFor(() => expect(vi.mocked(invoke)).toHaveBeenCalledWith("start_node"));
   });
 
   it("says a failed start in the node's own words and offers a start", async () => {
@@ -201,12 +203,39 @@ describe("NodeNotice", () => {
     await waitFor(() => expect(vi.mocked(invoke)).toHaveBeenCalledWith("start_node"));
   });
 
-  it("says a failed peer check as an alert, with no act to take", async () => {
+  it("says a failed peer check as an alert, with a start that checks again", async () => {
     const words =
       "Something other than your Shekyl node is answering at its local address. Not connecting. (owner)";
     mockNode(node({ state: "refused", message: words, can_force_stop: false }));
     render(<NodeNotice />);
     expect(await screen.findByRole("alert")).toHaveTextContent(words);
-    expect(screen.queryByRole("button")).toBeNull();
+    expect(screen.getAllByRole("button")).toHaveLength(1);
+    fireEvent.click(screen.getByText("Start the node"));
+    await waitFor(() => expect(vi.mocked(invoke)).toHaveBeenCalledWith("start_node"));
+  });
+
+  /**
+   * A latched refusal is said ahead of a start under way, and that start
+   * keeps its acts: a person's Start may launch the node, or wait out a
+   * held data directory, behind the latch (finding on #118). Red edits:
+   * offer "Stop waiting" only while busy, or Force stop only while
+   * stopping or starting.
+   */
+  it("keeps a start's acts while a refusal is latched", async () => {
+    for (const state of ["refused", "service"] as const) {
+      mockNode(
+        node({ state, message: "latched", can_force_stop: true, can_stop_waiting: true }),
+      );
+      const { unmount } = render(<NodeNotice />);
+      expect(await screen.findByText("latched")).toBeInTheDocument();
+      fireEvent.click(screen.getByText("Stop waiting"));
+      await waitFor(() =>
+        expect(vi.mocked(invoke)).toHaveBeenCalledWith("stop_waiting_for_node"),
+      );
+      fireEvent.click(screen.getByText("Force stop"));
+      await waitFor(() => expect(vi.mocked(invoke)).toHaveBeenCalledWith("force_stop_node"));
+      unmount();
+      vi.mocked(invoke).mockReset();
+    }
   });
 });

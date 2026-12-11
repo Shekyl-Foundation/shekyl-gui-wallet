@@ -84,7 +84,7 @@ impl EngineSession {
             // Restore open without intent. The chain scan starts again:
             // finishing it above was only so this reopen could take the engine.
             let shared = Arc::new(RwLock::new(engine));
-            let pscan = restart_pscan(&shared, daemon_node).await;
+            let pscan = restart_pscan(&shared).await;
             self.remember_open(
                 name,
                 base.to_path_buf(),
@@ -138,7 +138,7 @@ impl EngineSession {
                 return match restore {
                     Ok(w) => {
                         let shared: SharedEngine = Arc::new(RwLock::new(w));
-                        match arm_staker_scan(&shared, daemon_node).await {
+                        match arm_staker_scan(&shared).await {
                             Ok(pscan) => {
                                 self.remember_open(
                                     name,
@@ -181,7 +181,7 @@ impl EngineSession {
         // the next activation finds no scan and reopens. A target that cannot
         // be built is that same dark scan — the node is an input to it.
         let shared: SharedEngine = Arc::new(RwLock::new(engine));
-        match arm_intent_scan(&shared, daemon_node).await {
+        match arm_intent_scan(&shared).await {
             Ok(handle) => {
                 self.remember_open(
                     name,

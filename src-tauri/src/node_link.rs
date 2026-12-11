@@ -295,13 +295,16 @@ impl From<String> for Refused {
 
 /// What ends `e`, when it refuses every read until someone acts
 /// ([`Refused::remedy`]): the channel's terminal faults as core names them,
-/// and a service on this computer that publishes no channel. A runtime
-/// that has gone is ended only by a restart.
-fn remedy(e: &RpcError) -> Option<Remedy> {
+/// a service on this computer that publishes no channel, and a failed peer
+/// check latched at this computer, which "Connect again" re-checks (Rick,
+/// 2026-12-10, Q2). A runtime that has gone is ended only by a restart.
+pub(crate) fn remedy(e: &RpcError) -> Option<Remedy> {
     match e {
         RpcError::Channel(WalletChannelFault::RuntimeGone, _) => Some(Remedy::Restart),
         RpcError::Channel(fault, _) => fault.terminal().then_some(Remedy::ConnectAgain),
-        RpcError::Service(_) => Some(Remedy::ConnectAgain),
+        // A latched refusal at "this computer": "Connect again" is the
+        // person's re-check of it (Rick, 2026-12-10, Q2).
+        RpcError::Service(_) | RpcError::PeerCheck(_) => Some(Remedy::ConnectAgain),
         _ => None,
     }
 }
@@ -443,12 +446,14 @@ mod tests {
 
     /// **A refusal that recurs at every read names what ends it; an absence
     /// names nothing.** Core's terminal channel faults, a service that
-    /// publishes no channel, and a kept node that cannot be read are ended
-    /// by connecting again once someone has acted. A runtime that has gone
+    /// publishes no channel, a failed peer check at this computer, and a
+    /// kept node that cannot be read are ended by connecting again once
+    /// someone has acted. A runtime that has gone
     /// is ended only by a restart, and is never offered "Connect again".
     /// An unreachable or busy node, a full pool, a closed session, a spent
     /// budget, and a change of node, are asked again at the next read. Red
-    /// edits: in `remedy`, answer `None` for `RpcError::Service`; drop the
+    /// edits: in `remedy`, answer `None` for `RpcError::Service` or for
+    /// `RpcError::PeerCheck`; drop the
     /// `RuntimeGone` arm (a restart is said as "Connect again"); answer
     /// `Some` for every channel fault.
     #[test]
@@ -483,6 +488,11 @@ mod tests {
             assert_eq!(remedy(&channel(passing)), None, "{passing:?}");
         }
         assert_eq!(remedy(&RpcError::Service(None)), Some(Remedy::ConnectAgain));
+        assert_eq!(
+            remedy(&RpcError::PeerCheck("not a socket".to_owned())),
+            Some(Remedy::ConnectAgain),
+            "a latched peer check is re-checked by a person's \"Connect again\""
+        );
 
         assert_eq!(
             Unheld::Unusable("gone".to_owned()).refused("x").remedy,

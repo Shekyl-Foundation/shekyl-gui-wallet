@@ -2,6 +2,19 @@
 
 ## [Unreleased]
 
+- **One latch for "this computer", cleared only by a person.** When
+  something that is not this account's node answers at the node's local
+  address, or a service is there, the wallet, its engine and the node's
+  start now share one record of it, core's: whichever meets it first, every
+  other call is refused in the same words without dialling the address
+  again. Nothing clears it by itself, not a timer and not the node
+  starting. Start checks the address once more: it starts nothing while the
+  check still fails, and with nothing there it starts the wallet's node and
+  lets that node's own check decide. "Connect again" checks once and starts
+  nothing. The notice now offers Start for a failed check, and "Check
+  again" while a service is there. Withdrawing a stake that is only planned
+  needs no node and goes ahead; unstaking a posted stake is refused by the
+  node's check as a node-target refusal (Rick, 2026-12-10).
 - **The Staking page lists the chain's frozen archives.** It uses the same
   coverage list and pictures as the Shards page. The sample shard set and
   its preview commands are gone.

@@ -4,6 +4,8 @@
 use super::*;
 use shekyl_engine_core::Network;
 
+mod latch;
+
 fn config(data_dir: Option<&str>) -> DaemonConfig {
     DaemonConfig {
         data_dir: data_dir.map(str::to_owned),
@@ -382,146 +384,6 @@ async fn stop_waiting_ends_a_wait_whose_launch_never_says_ready() {
     );
 }
 
-/// **Only a dial that says no node is there lets the wallet start one.**
-/// Every fault of core's, each placed: the three that say nothing is there
-/// start the wallet's node; a service is the `service` state with its view
-/// listener; a failed check is `refused` in its own words; a node in
-/// another session and one that does not answer are `failed`, and nothing
-/// is started beside any of them. Red edit: in `standing`, read
-/// `LocalFault::Service` as `Standing::Nothing`.
-#[test]
-fn only_a_dial_that_says_no_node_is_there_starts_one() {
-    let node = || "testnet".to_owned();
-    for fault in [
-        LocalFault::NoPlace { node: node() },
-        LocalFault::NotRunning { node: node() },
-        LocalFault::Stale { node: node() },
-    ] {
-        assert_eq!(standing(fault), Standing::Nothing);
-    }
-    for view in [Some("127.0.0.1:12030".parse().unwrap()), None] {
-        assert_eq!(
-            standing(LocalFault::Service { node: node(), view }),
-            Standing::Blocked(NodeState::Service)
-        );
-    }
-    let check = LocalFault::PeerCheck("uid 0".to_owned());
-    let words = check.to_string();
-    assert_eq!(
-        standing(check),
-        Standing::Blocked(NodeState::Refused(words))
-    );
-    for fault in [
-        LocalFault::OtherSession,
-        LocalFault::Unreachable("timed out".to_owned()),
-    ] {
-        let words = fault.to_string();
-        assert_eq!(standing(fault), Standing::Blocked(NodeState::Failed(words)));
-    }
-}
-
-/// **A failed peer check is one latch, for the wallet's calls and its
-/// engine's.** Latched in the manager, the notice says `refused` in the
-/// check's words, and the engine's way to "this computer" is refused in
-/// the same words with no dial: no client is built. A check latched after
-/// the open is
-/// [`a_peer_check_latched_after_the_wallet_opened_stops_the_engine_s_own_calls`].
-/// Red edit: in `engine_transport`, drop the read of the latch (the engine
-/// dials the address the check failed at).
-#[tokio::test(flavor = "multi_thread")]
-async fn a_failed_peer_check_is_one_latch_for_the_wallet_and_its_engine() {
-    use crate::engine_daemon::{make_daemon, EngineNode};
-    let here = TestDir::new("latch");
-    let dm = DaemonManager::new(Ok(here.0.join("settings")), nowhere(&here.0));
-    let state = crate::state::AppState::on(
-        NetworkType::Testnet,
-        crate::gui_config::Store::none(),
-        crate::account_root::AccountRoot::NoHome,
-    );
-    assert_eq!(dm.refusal().await, None);
-
-    let words = "something other than your Shekyl node is answering".to_owned();
-    dm.refuse(words.clone()).await;
-    let status = dm.status().await;
-    assert_eq!(status.state, "refused");
-    assert_eq!(status.message.as_deref(), Some(words.as_str()));
-
-    let node = EngineNode::of(&state, &dm).await;
-    assert!(matches!(node, EngineNode::ThisComputer { .. }));
-    let Err(refused) = make_daemon(&node, Network::Testnet).await else {
-        panic!("a client was built behind the latch");
-    };
-    assert_eq!(refused, words);
-}
-
-/// **A peer check latched after the wallet opened stops core's calls on
-/// the client it opened with.** The open wallet holds its node from the
-/// open, before any refusal. The stake's fill, the staker scan and unstake
-/// read [`EngineNode::admits`] on that node, and once a status or mining
-/// call latches a failed check it refuses in the check's words. An owner
-/// socket and a node on another computer are not this computer's
-/// rendezvous: the latch does not stand in front of them. Red edit: in
-/// `admits`, answer this computer without reading the latch.
-#[tokio::test(flavor = "multi_thread")]
-async fn a_peer_check_latched_after_the_wallet_opened_stops_the_engine_s_own_calls() {
-    use std::path::Path;
-
-    use shekyl_rpc_rendezvous::Instance;
-    use shekyl_rpc_transport::local::LocalTarget;
-
-    use crate::engine_daemon::EngineNode;
-    use crate::node_link::{Door, NodeLink, Pointed};
-
-    let dir = TestDir::new("latched-after-open");
-    let dm = DaemonManager::new(Ok(dir.0.join("settings")), nowhere(&dir.0));
-    // The node an open wallet holds, taken at the open.
-    let opened = EngineNode::ThisComputer {
-        manager: std::sync::Arc::clone(&dm),
-    };
-    let owner = EngineNode::Owner(LocalTarget::test_override(
-        Network::Testnet,
-        &Instance::Default,
-        Some(Path::new("shekyl-gui-owner-door")),
-        None,
-    ));
-    let remote = crate::remote_node::offline_for_test(
-        &crate::account_root::AccountRoot::Ready(dir.0.join("remote")),
-        Network::Testnet,
-    );
-    let channel = EngineNode::Channel {
-        pointed: Pointed {
-            door: Door::Remote(remote, Network::Testnet),
-            generation: 0,
-        },
-        link: std::sync::Arc::new(NodeLink::default()),
-    };
-    for (door, node) in [
-        ("this computer", &opened),
-        ("an owner socket", &owner),
-        ("another computer", &channel),
-    ] {
-        assert_eq!(node.admits().await, Ok(()), "{door}: nothing is latched");
-    }
-
-    let words = "something other than your Shekyl node is answering".to_owned();
-    dm.refuse(words.clone()).await;
-    assert_eq!(
-        opened.admits().await,
-        Err(words),
-        "the node held since the open is behind the latch"
-    );
-    assert_eq!(
-        owner.admits().await,
-        Ok(()),
-        "an owner socket is not this computer's rendezvous"
-    );
-    assert_eq!(
-        channel.admits().await,
-        Ok(()),
-        "a node on another computer is not behind the latch"
-    );
-}
-
 /// **Start mining pays the open wallet, and with none open it says so.**
 /// The manager reads the wallet open when the start runs; with none, the
 /// miner is not started and nothing is launched. Red edit: in
@@ -702,11 +564,11 @@ async fn with_no_settings_dir_no_node_starts_and_no_setting_is_kept() {
 /// mainnet and the wallet reads testnet: with no record at testnet's
 /// rendezvous the read is the own node's; with testnet's service record
 /// there, it is the service's channel, and the engine reads through the
-/// held link; with the state saying "service" and no record, it is the own
+/// held link; with the latch holding the service and no record, it is the own
 /// node's again. The page's connection says the same at each step: the
 /// wallet reads its own node, then the service, then its own node again.
-/// Red edits: in `node_door`, decide by the state
-/// (`node.status().await.state != "service"` for the rendezvous's answer);
+/// Red edits: in `node_door`, decide by the latch
+/// (`node.latched(on).is_none()` for the rendezvous's answer);
 /// in `in_effect`, decide `reads` by a named node alone (Copilot on #110).
 #[tokio::test(flavor = "multi_thread")]
 async fn this_computer_is_read_where_its_rendezvous_is_now_never_from_the_state() {
@@ -767,12 +629,17 @@ async fn this_computer_is_read_where_its_rendezvous_is_now_never_from_the_state(
         "the engine reads the service through the held link"
     );
 
+    // A person's dial meets the service: testnet's latch holds it.
+    assert!(dm.dial(NetworkType::Testnet, Asker::Person).await.is_err());
+    assert!(matches!(
+        dm.latched(NetworkType::Testnet),
+        Some(shekyl_rpc_client::RpcError::Service(_))
+    ));
     std::fs::remove_file(&record).unwrap();
-    dm.inner.write().await.state = NodeState::Service;
     assert_eq!(
         node_door(&state, &dm).await,
         NodeDoor::Own(NetworkType::Testnet),
-        "no service at the rendezvous, whatever the state says"
+        "no service at the rendezvous, whatever the latch holds"
     );
     assert_eq!(in_effect(&state, &dm).await.reads, NodeReads::Own);
 }

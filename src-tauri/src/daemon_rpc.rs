@@ -44,8 +44,6 @@
 //! zero.
 
 use shekyl_rpc_client::{ErrorClass, RpcError, RpcMethod};
-use shekyl_rpc_transport::local::LocalFault;
-use shekyl_rpc_transport::JsonRpcError;
 
 use crate::node_link::{Door, Pointed, Refused};
 
@@ -199,27 +197,7 @@ where
         NodeDoor::Channel(pointed) => {
             crate::node_link::call::<M>(&state.link, pointed, request, what).await
         }
-        NodeDoor::Own(network) => node
-            .own_call_on::<M>(*network, request, what)
-            .await
-            .map_err(Refused::from),
-    }
-}
-
-/// A failed call on the owner's leg in the person's words. A failed peer
-/// check is said as core says it, whole: it is a security failure, not a
-/// node that is away.
-pub(crate) fn said_local(e: &JsonRpcError<LocalFault>, what: &str) -> String {
-    match e {
-        JsonRpcError::Transport(fault) => fault.to_string(),
-        JsonRpcError::Refusal(refusal) if refusal.class == ErrorClass::OutsideTheGrant => {
-            format!("This node does not let this wallet see or change {what}.")
-        }
-        JsonRpcError::Refusal(refusal) => refusal.diagnostic.message.clone(),
-        JsonRpcError::NoSuchMethod(_) => different_version(what),
-        JsonRpcError::Malformed(detail) => {
-            format!("Could not read {what} from the node: {detail}")
-        }
+        NodeDoor::Own(network) => node.own_read_on::<M>(*network, request, what).await,
     }
 }
 
