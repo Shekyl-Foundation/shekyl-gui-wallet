@@ -369,10 +369,15 @@ impl EngineSession {
             .ok_or_else(|| "No wallet is open".to_string())?;
         let g = shared.read().await;
         let staking = &g.ledger().staking;
+        // The count comes from the wallet file, so it is converted, never
+        // truncated (rule 44).
+        let bonded_slot_count = u32::try_from(staking.bonded_slots.len()).map_err(|_| {
+            "The wallet holds more bonded slots than this view can count".to_string()
+        })?;
         Ok(StakerStatus {
             staking_enabled: staking.staking_enabled,
             has_stake_engine: g.has_stake_engine(),
-            bonded_slot_count: staking.bonded_slots.len() as u32,
+            bonded_slot_count,
             has_pscan: self.pscan.is_some(),
         })
     }

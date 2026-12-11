@@ -8,6 +8,36 @@ copied verbatim from shekyl-core).
 
 ---
 
+## What rule 44 asks of the wallet's decoders that the copy did not fix — target: pre-genesis
+
+The estate copy of rules 44 and 45 (shekyl-core #1799) listed the
+decoders rule 44 covers here and fixed the two `as` casts that had a
+lossless or checked form (`multisig.rs`, `engine_session/mod.rs`). Two
+things are left:
+
+- `mining.rs`, `mining_status`: the hash rate is
+  `count as f64 / window as f64`, both `u64` from the node's
+  `mine_status` reply. No lossless conversion from `u64` to `f64`
+  exists, and the rule says never `as`. Precision goes past 2^53 hashes;
+  nothing wraps, and the `window > 0` guard rules out a division by zero.
+- `multisig.rs`, `import_group_descriptor` and
+  `import_signing_request_file`: each reads a whole file at a path the
+  webview names, with no size bound, so the file's length sizes the
+  allocation. Neither format defines a ceiling, and rule 44 says to raise
+  that rather than invent one. Both are behind the `multisig` feature,
+  which is off by default.
+
+**Target:** pre-genesis
+
+**Owner:** [`GUI_SYNC_LANE.md`](design/GUI_SYNC_LANE.md)
+
+**Blocker:** none for the rate; the format owner's ceiling for the two
+reads. Falsify by: no `as` on a value from the node's reply in
+`mining_status`, and each multisig read bounded by a ceiling its format
+defines before it reads.
+
+---
+
 ## Directories the wallet creates take the process umask — target: pre-genesis
 
 The node refuses a data directory other accounts can enter, and it never

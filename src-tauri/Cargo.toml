@@ -11,6 +11,14 @@ edition = "2021"
 name = "shekyl_wallet_lib"
 crate-type = ["staticlib", "cdylib", "rlib"]
 
+# Rule 45: a single-package tree sets `unsafe_code` here, so the level
+# reaches every target (the library, the binary, the tests and the build
+# script). It is `deny`, not `forbid`, because two tests call libc. The
+# library and binary roots also carry `#![deny(unsafe_code)]`, which a
+# compiler flag cannot lower.
+[lints.rust]
+unsafe_code = "deny"
+
 [build-dependencies]
 tauri-build = { version = "2", features = [] }
 
