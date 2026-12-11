@@ -10,31 +10,24 @@ copied verbatim from shekyl-core).
 
 ## What rule 44 asks of the wallet's decoders that the copy did not fix — target: pre-genesis
 
-The estate copy of rules 44 and 45 (shekyl-core #1799) listed the
-decoders rule 44 covers here and fixed the two `as` casts that had a
-lossless or checked form (`multisig.rs`, `engine_session/mod.rs`). Two
-things are left:
+The copy of rules 44 and 45 (shekyl-core #1799) fixed the two `as` casts
+that had a lossless or checked form. Two things are left:
 
-- `mining.rs`, `mining_status`: the hash rate is
-  `count as f64 / window as f64`, both `u64` from the node's
-  `mine_status` reply. No lossless conversion from `u64` to `f64`
-  exists, and the rule says never `as`. Precision goes past 2^53 hashes;
-  nothing wraps, and the `window > 0` guard rules out a division by zero.
+- `mining.rs`, `mining_status`: the hash rate is `count as f64 / window
+  as f64`, both `u64` from the node's reply. No lossless `u64` to `f64`
+  conversion exists; precision goes past 2^53, and nothing wraps.
 - `multisig.rs`, `import_group_descriptor` and
-  `import_signing_request_file`: each reads a whole file at a path the
-  webview names, with no size bound, so the file's length sizes the
-  allocation. Neither format defines a ceiling, and rule 44 says to raise
-  that rather than invent one. Both are behind the `multisig` feature,
-  which is off by default.
+  `import_signing_request_file` each read a whole file at a path the
+  webview names, with no size bound. Neither format defines a ceiling,
+  and rule 44 says raise it. Both sit behind the `multisig` feature.
 
 **Target:** pre-genesis
 
 **Owner:** [`GUI_SYNC_LANE.md`](design/GUI_SYNC_LANE.md)
 
-**Blocker:** none for the rate; the format owner's ceiling for the two
-reads. Falsify by: no `as` on a value from the node's reply in
-`mining_status`, and each multisig read bounded by a ceiling its format
-defines before it reads.
+**Blocker:** the format owner's ceiling for the two reads; none for the
+rate. Falsify by: no `as` on a node-reply value in `mining_status`, and
+each multisig read bounded by its format's ceiling before it reads.
 
 ---
 
