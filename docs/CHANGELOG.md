@@ -2,6 +2,11 @@
 
 ## [Unreleased]
 
+- **A configured node folder keeps each network in its own subfolder,
+  mainnet included.** When you choose where the wallet's node keeps its
+  data, mainnet's chain is now in a `mainnet` folder inside it, as testnet's
+  is in `testnet`, which is the layout the node itself uses (shekyl-core
+  `INPUT_GRAMMAR.md` IG-13; Rick, 2026-12-11).
 - **One latch for "this computer", cleared only by a person.** When
   something that is not this account's node answers at the node's local
   address, or a service is there, the wallet, its engine and the node's
