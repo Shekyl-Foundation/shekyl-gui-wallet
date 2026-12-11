@@ -50,15 +50,13 @@ fn bundled_file(path: PathBuf) -> Option<PathBuf> {
 }
 
 /// The node's data directory on `network`, when the GUI names one: the
-/// configured root with the network's subdirectory from core's row, the
-/// layout the daemon's own default keeps. An explicit directory is taken as
-/// given (IG-Q17), so one shared by two networks would be refused by the
-/// network marker at a switch; this keeps each network's store its own.
+/// network's name under the configured root, for every network, the
+/// layout the daemon's own default keeps (shekyl-core `INPUT_GRAMMAR.md`
+/// IG-13). An explicit directory is taken as given (IG-Q17), so one shared
+/// by two networks would be refused by the network marker at a switch;
+/// this keeps each network's store its own.
 pub(crate) fn data_dir_for(root: &Path, network: NetworkType) -> PathBuf {
-    match network.network().subdirectory() {
-        Some(sub) => root.join(sub),
-        None => root.to_path_buf(),
-    }
+    root.join(network.network().name())
 }
 
 /// What a launch names besides the network and the configuration.

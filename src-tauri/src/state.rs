@@ -40,8 +40,9 @@ use shekyl_engine_core::Network;
 /// [`Network`] also has regtest, whose row alone serves the test levers
 /// (NI-R6) and which no wallet contract names, so this type stays the
 /// contract's and maps to core's in [`NetworkType::network`], the one
-/// mapping. Every fact about a network (its name, its ports, its data
-/// subdirectory) is read from core's row through it; the GUI holds none.
+/// mapping. Every fact about a network (its name, which is also its data
+/// directory, and its ports) is read from core's row through it; the GUI
+/// holds none.
 ///
 /// The default is mainnet (Rick, 2026-11-13).
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]

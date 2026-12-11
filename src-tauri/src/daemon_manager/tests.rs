@@ -76,9 +76,10 @@ fn the_launch_reads_no_file_and_carries_the_wallet_s_network_and_no_view_listene
     );
 }
 
-/// A configured data directory is per network: the root for mainnet,
-/// the network's subdirectory from core's row otherwise, so a switch
-/// never points two networks at one store.
+/// A configured data directory is per network: the network's name under
+/// the root, mainnet included, so a switch never points two networks at
+/// one store. Red edit: return the root itself for mainnet, and its row
+/// fails.
 #[test]
 fn a_configured_data_dir_is_per_network() {
     let root = Path::new("/data");
@@ -87,12 +88,12 @@ fn a_configured_data_dir_is_per_network() {
         .map(|n| data_dir_for(root, *n))
         .collect();
     for (n, dir) in NetworkType::ALL.iter().zip(&dirs) {
-        let want = n
-            .network()
-            .subdirectory()
-            .map_or_else(|| root.to_path_buf(), |sub| root.join(sub));
-        assert_eq!(*dir, want);
+        assert_eq!(*dir, root.join(n.network().name()), "{n:?}");
     }
+    assert!(
+        dirs.contains(&PathBuf::from("/data/mainnet")),
+        "mainnet's store is its own directory: {dirs:?}"
+    );
     let distinct: std::collections::BTreeSet<_> = dirs.iter().collect();
     assert_eq!(
         distinct.len(),
