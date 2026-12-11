@@ -231,10 +231,7 @@ pub fn run() {
             receiving::create_payment_request,
             receiving::list_payment_requests,
             receiving::parse_uri,
-            // Shard identity preview (pre-archival beta)
-            shard_visual::list_shard_preview_fixtures,
-            shard_visual::render_shard_preview,
-            // Shards page: daemon coverage (app shell) + the contract's
+            // Shards and staking: daemon coverage (app shell) + the contract's
             // get_shard_view, drawn here (SHARD_VIEW_FETCH.md SV-D)
             shard_coverage::list_shards,
             shard_coverage::get_shard_view,

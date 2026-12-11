@@ -13,7 +13,7 @@ import { useWallet } from "../context/useWallet";
 import { formatSklCompact, formatPercent } from "../lib/format";
 import type { DrainBalance } from "../types/daemon";
 import EmissionGauge from "../components/EmissionGauge";
-import ShardIdentityPreview from "../components/staking/ShardIdentityPreview";
+import ShardCoverageGallery from "../components/shards/ShardCoverageGallery";
 import YourStakePanel from "../components/staking/YourStakePanel";
 import StakeActions from "../components/staking/StakeActions";
 
@@ -258,7 +258,7 @@ export default function Staking() {
         />
       )}
 
-      <ShardIdentityPreview />
+      <ShardCoverageGallery asSection />
 
       {/* Network stats */}
       {health && (

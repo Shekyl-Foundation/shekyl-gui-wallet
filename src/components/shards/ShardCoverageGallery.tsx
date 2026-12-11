@@ -15,9 +15,16 @@ type Load<T> =
 
 /**
  * Operator gallery panel: fetch + fail-closed render for daemon coverage.
- * The Shards page composes this; selection stays in `ShardPickerProvider`.
+ * The Shards page composes this as its page, and the Staking page composes
+ * the same list under its own heading. Selection stays in
+ * `ShardPickerProvider`.
  */
-export default function ShardCoverageGallery() {
+export default function ShardCoverageGallery({
+  asSection = false,
+}: {
+  /** A section of another page, not the Shards page's own heading. */
+  asSection?: boolean;
+}) {
   const {
     selectedCount,
     expectedProfitSumAtomic,
@@ -79,12 +86,18 @@ export default function ShardCoverageGallery() {
         <div>
           <div className="flex items-center gap-2">
             <Boxes className="h-5 w-5 text-gold-400" />
-            <h1 className="text-xl font-bold text-purple-100">Shards</h1>
+            {asSection ? (
+              <h2 className="text-sm font-semibold text-purple-200">
+                Archives on the chain
+              </h2>
+            ) : (
+              <h1 className="text-xl font-bold text-purple-100">Shards</h1>
+            )}
           </div>
           <p className="mt-1 text-sm text-purple-300">
-            Expected SKL per epoch is a ranking hint for the archives you
-            pick — the network does not assign them, and the figure is not a
-            payout. Click a card to toggle it for this session.
+            {asSection
+              ? "The chain's frozen archives, from this node. A picture is that archive after the node fetches it."
+              : "Expected SKL per epoch is a ranking hint for the archives you pick — the network does not assign them, and the figure is not a payout. Click a card to toggle it for this session."}
           </p>
         </div>
         <button
