@@ -7,6 +7,14 @@
   data, mainnet's chain is now in a `mainnet` folder inside it, as testnet's
   is in `testnet`, which is the layout the node itself uses (shekyl-core
   `INPUT_GRAMMAR.md` IG-13; Rick, 2026-12-11).
+- **Estate rules 44 and 45, copied from shekyl-core, and the wallet held
+  to them.** The wallet's manifest now denies `unsafe_code` for every
+  target, and the library and binary roots carry `#![deny(unsafe_code)]`,
+  which a compiler flag cannot lower. The two tests that call libc allow it
+  on the statement. Two conversions of decoded values no longer use `as`:
+  a multisig descriptor's member count widens with `usize::from`, and the
+  bonded-slot count from the wallet file is refused, not truncated, past
+  `u32`. What is left of rule 44 here is in `docs/FOLLOWUPS.md`.
 - **One latch for "this computer", cleared only by a person.** When
   something that is not this account's node answers at the node's local
   address, or a service is there, the wallet, its engine and the node's

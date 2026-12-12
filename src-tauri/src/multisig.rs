@@ -125,7 +125,7 @@ pub async fn import_group_descriptor(path: String) -> Result<GroupDescriptorPayl
             desc.m_required, desc.n_total
         ));
     }
-    if desc.participant_pubkeys.len() != desc.n_total as usize {
+    if desc.participant_pubkeys.len() != usize::from(desc.n_total) {
         return Err(format!(
             "Expected {} pubkeys, got {}",
             desc.n_total,

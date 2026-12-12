@@ -112,6 +112,7 @@ fn ended(mut child: Child) -> (String, ExitStatus, String) {
         // `si_pid` reads the field it wrote, which stays zero while the
         // child runs (`WNOHANG`). `WNOWAIT` leaves an ended child unreaped,
         // so `pid` stays this child's until `wait`.
+        #[allow(unsafe_code)]
         let (rc, ended_pid) = unsafe {
             let mut info: libc::siginfo_t = std::mem::zeroed();
             let rc = libc::waitid(
