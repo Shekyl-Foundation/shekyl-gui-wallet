@@ -6,6 +6,9 @@ import type {
   CreatedWallet,
 } from "../types/wallet";
 
+/** What a lock did: closed the wallet, or left it open and said why. */
+export type LockOutcome = { locked: true } | { locked: false; refusal: string };
+
 export interface WalletContextValue {
   phase: WalletPhase;
   walletFiles: WalletFileInfo[];
@@ -24,7 +27,12 @@ export interface WalletContextValue {
     mnemonic: string,
     restoreHeight?: number,
   ) => Promise<OpenedWallet>;
-  lockWallet: () => Promise<void>;
+  /**
+   * Close the open wallet. A close that cannot finish (a send or a stake
+   * still using the wallet, a send built and not submitted) leaves it open,
+   * and the outcome carries the backend's sentence for the page to show.
+   */
+  lockWallet: () => Promise<LockOutcome>;
   setPhase: (phase: WalletPhase) => void;
 
   /**

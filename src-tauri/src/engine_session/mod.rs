@@ -22,9 +22,9 @@ use crate::engine_daemon::{make_daemon, EngineNode};
 use crate::engine_errors::{map_open_err, map_stake_err, open_refusal, OpenRefusal};
 use shekyl_crypto_pq::wallet_envelope::KdfParams;
 use shekyl_engine_core::{
-    BalanceView, CadenceHandle, Capability, CapabilityInput, Credentials, DaemonClient,
-    DrainBalanceReadError, Engine, EngineCreateParams, Network, OpenedEngine, PScanHandle,
-    ServingStartError, SoloSigner, StakeFacade, StakePosture, TorFile,
+    BalanceView, Capability, CapabilityInput, Credentials, DaemonClient, DrainBalanceReadError,
+    Engine, EngineCreateParams, Network, OpenedEngine, SoloSigner, StakeFacade, StakePosture,
+    TorFile,
 };
 use shekyl_engine_file::paths::keys_path_from;
 use shekyl_engine_file::SafetyOverrides;
@@ -40,7 +40,11 @@ use crate::state::NetworkType;
 use crate::transfer_history::{self, IncomingFact, TransferRow};
 
 mod catch_up;
+mod close;
 mod stake_reopen;
+mod tasks;
+
+use tasks::{wrap_and_start_tasks, OpenTasks};
 
 /// Shared Engine handle (same shape as wallet-rpc `SharedEngine`).
 pub type SharedEngine = Arc<RwLock<Engine<SoloSigner>>>;
@@ -64,31 +68,6 @@ pub(crate) fn name_serving_tor(cell: &TorFileCell, bundled: Option<PathBuf>) {
             }
         }
         Err(refused) => warn!(%refused, "the bundled Tor is not named for serving"),
-    }
-}
-
-/// The open wallet's background tasks, the same pair as wallet-rpc's.
-///
-/// The cadence driver is core's (`ENGINE_CADENCE_DRIVER.md`): it posts a
-/// stopped stake's release once its cooldown ends, carries the serving host,
-/// and runs the submit and pending-outcome legs. The persona scan is the
-/// staker's. Dropping a handle only cancels its task; [`Self::shutdown`]
-/// waits for each to exit, the driver first, so serving is down before the
-/// engine is taken back.
-#[derive(Default)]
-struct OpenTasks {
-    cadence: Option<CadenceHandle>,
-    pscan: Option<PScanHandle>,
-}
-
-impl OpenTasks {
-    async fn shutdown(self) {
-        if let Some(cadence) = self.cadence {
-            cadence.shutdown().await;
-        }
-        if let Some(pscan) = self.pscan {
-            pscan.shutdown().await;
-        }
     }
 }
 
@@ -340,9 +319,17 @@ impl EngineSession {
         daemon_node: &EngineNode,
     ) -> Result<WalletFacts, OpenRefusal> {
         // The page was reloaded, or Unlock was clicked again, while this
-        // wallet is already open. Opening it again is that wallet.
+        // wallet is already open. Opening it again is that wallet, behind
+        // the same password an open of it asks for: a close that could not
+        // finish leaves the wallet open, and the unlock form is the next
+        // thing the person sees, so this is an unlock and it is checked as
+        // one.
         if self.name.as_deref() == Some(name) {
-            if let Some(shared) = &self.engine {
+            if let Some(shared) = self.engine.clone() {
+                let password = Zeroizing::new(password.as_bytes().to_vec());
+                self.verify_password(&password)
+                    .await
+                    .map_err(|refused| refused.to_open_refusal())?;
                 let engine = shared.read().await;
                 return Ok(WalletFacts::opened(
                     engine.capability(),
@@ -394,27 +381,25 @@ impl EngineSession {
         Ok(facts)
     }
 
-    /// Persist and close the open Engine wallet. Returns once the wallet's
-    /// stores have closed their files, so the wallet can be reopened at
-    /// once (shekyl-core `CURVE_TREE_CLIENT.md` §11).
-    pub async fn close(&mut self) -> Result<(), String> {
-        // Cancel a catch-up still running and wait until it has released
-        // the engine. The wait is the current batch, not the rest of the
-        // chain. The window thread does not run this: it hides and returns,
-        // and the runtime does the rest (`release_window`).
-        self.finish_catch_up().await;
-        let Some(shared) = self.engine.take() else {
-            self.clear_open();
-            return Ok(());
+    /// The open wallet's password check: `password` against the sealed keys
+    /// of the handle that is already open, a wrong one refusing with the
+    /// wallet still open.
+    async fn verify_password(&self, password: &[u8]) -> Result<(), PasswordRefused> {
+        // The check reads a snapshot of the sealed bytes from the handle
+        // that is already open — no second file read, no lock to take — and
+        // the read guard is released before the verify, because verifying
+        // runs the full Argon2id KDF and a reopen after it needs sole
+        // ownership of the engine. Same shape as `shekyl-wallet-rpc`'s
+        // stake choreography.
+        let envelope = {
+            let shared = self.engine.as_ref().ok_or(PasswordRefused::NotOpen)?;
+            let engine = shared.read().await;
+            engine.file().sealed_keys_envelope()
         };
-        std::mem::take(&mut self.tasks).shutdown().await;
-        let lock = Arc::try_unwrap(shared)
-            .map_err(|_| "cannot close: wallet engine still in use by another task".to_string())?;
-        let engine = lock.into_inner();
-        tokio::task::block_in_place(|| engine.persist_for_close()).map_err(map_open_err)?;
-        engine.release().await;
-        self.clear_open();
-        Ok(())
+        tokio::task::block_in_place(|| envelope.verify_password(password)).map_err(|e| match e {
+            shekyl_engine_file::WalletFileError::Envelope(_) => PasswordRefused::Wrong,
+            other => PasswordRefused::Unchecked(other.to_string()),
+        })
     }
 
     /// Archival staker status for the Staking page.
@@ -474,7 +459,9 @@ impl EngineSession {
         // wrong one refusing with the wallet still open. The wallet RPC
         // checks it only when it must reopen; here the card always asks,
         // and a field that accepted any text would say something untrue.
-        self.verify_password(&password_z).await?;
+        self.verify_password(&password_z)
+            .await
+            .map_err(|refused| refused.to_stake_error())?;
 
         let slot = {
             let g = shared.read().await;
@@ -676,6 +663,38 @@ pub struct StakerStatus {
     pub has_pscan: bool,
 }
 
+/// Why the open wallet's password check did not pass.
+#[derive(Debug, PartialEq, Eq)]
+enum PasswordRefused {
+    /// No wallet was open to check against.
+    NotOpen,
+    /// The password does not open the wallet.
+    Wrong,
+    /// The check itself could not run; the password was neither accepted
+    /// nor refused.
+    Unchecked(String),
+}
+
+impl PasswordRefused {
+    /// The stake's words for the refusal.
+    fn to_stake_error(&self) -> String {
+        match self {
+            Self::NotOpen => "No wallet is open".to_owned(),
+            Self::Wrong => "incorrect password".to_owned(),
+            Self::Unchecked(why) => format!("password verification failed: {why}"),
+        }
+    }
+
+    /// The open's refusal, with its kind: a wrong password is the same
+    /// refusal an open of a closed wallet gives.
+    fn to_open_refusal(&self) -> OpenRefusal {
+        match self {
+            Self::Wrong => OpenRefusal::wrong_password(),
+            other => OpenRefusal::other(other.to_stake_error()),
+        }
+    }
+}
+
 /// The contract's `StakeResult`: the funding was sent and the bond is
 /// planned; its post is sent at its due block.
 #[derive(Debug, Clone, serde::Serialize)]
@@ -814,142 +833,6 @@ impl WalletFacts {
 pub struct CreatedSession {
     pub backup: SeedBackup,
     pub facts: WalletFacts,
-}
-
-/// Wrap the engine with core's cadence driver ([`Engine::into_shared`]),
-/// then start a staker's persona scan and serving host, or abort the open.
-/// The same choreography as wallet-rpc's `wrap_and_start_tasks`.
-///
-/// The driver runs for every wallet: it posts a stopped stake's release
-/// once its cooldown ends, so without it the collateral stays bonded and
-/// `collect_unstaked` finds nothing to collect. The scan reads through the
-/// engine's own daemon: a stake is signed when it comes due, and signing
-/// fills the shards the bond owes from it (RT-W12). A staker whose scan
-/// cannot load, or whose serving host cannot be configured, does not open
-/// (fail-closed: holdings not served accrue misses toward a slash). The
-/// tasks are shut down and the stores released, so the aborted open can be
-/// retried.
-async fn wrap_and_start_tasks(
-    engine: Engine<SoloSigner>,
-    tor_file: &TorFile,
-) -> Result<(SharedEngine, OpenTasks), String> {
-    let (shared, cadence) = engine.into_shared(tor_file);
-    let pscan = match arm_staker_scan(&shared).await {
-        Ok(handle) => handle,
-        Err(e) => {
-            warn!(
-                error = %e,
-                "staker P-scan failed to start; aborting open (fail-closed)"
-            );
-            let tasks = OpenTasks {
-                cadence: Some(cadence),
-                pscan: None,
-            };
-            release_uninstalled(shared, tasks).await;
-            return Err(format!(
-                "staker P-scan failed to load; open aborted (fail-closed): {e}"
-            ));
-        }
-    };
-    match StakeFacade::start_serving_if_staker(shared.clone(), tor_file).await {
-        Ok(Some(handle)) => cadence.adopt_serving(handle),
-        // `None`: nothing to serve. `AlreadyRunning`: the driver's first
-        // tick started it and parked the handle itself.
-        Ok(None) | Err(ServingStartError::AlreadyRunning) => {}
-        Err(e) => {
-            warn!(
-                error = %e,
-                "the stake's serving host could not start; aborting open (fail-closed)"
-            );
-            let tasks = OpenTasks {
-                cadence: Some(cadence),
-                pscan,
-            };
-            release_uninstalled(shared, tasks).await;
-            return Err(format!(
-                "the stake's serving host could not start; open aborted (fail-closed): {e}"
-            ));
-        }
-    }
-    let tasks = OpenTasks {
-        cadence: Some(cadence),
-        pscan,
-    };
-    Ok((shared, tasks))
-}
-
-/// Re-arm the tasks after a close that did not finish. The wallet stays
-/// open whatever starts: the cadence driver always does
-/// ([`Engine::start_cadence`]), and a scan or serving host that cannot
-/// start is logged, the driver's serving leg trying again at the next block.
-async fn restart_tasks(shared: &SharedEngine, tor_file: &TorFile) -> OpenTasks {
-    let cadence = Engine::start_cadence(shared, tor_file).await;
-    let pscan = match arm_staker_scan(shared).await {
-        Ok(handle) => handle,
-        Err(e) => {
-            warn!(error = %e, "failed to re-arm P-scan while restoring open wallet");
-            None
-        }
-    };
-    serve_or_leave_it_to_the_driver(shared, &cadence, tor_file).await;
-    OpenTasks {
-        cadence: Some(cadence),
-        pscan,
-    }
-}
-
-/// Start a staker's serving host where a failure must not close the
-/// wallet: the driver's serving leg tries again at the next block.
-async fn serve_or_leave_it_to_the_driver(
-    shared: &SharedEngine,
-    cadence: &CadenceHandle,
-    tor_file: &TorFile,
-) {
-    match StakeFacade::start_serving_if_staker(shared.clone(), tor_file).await {
-        Ok(Some(handle)) => cadence.adopt_serving(handle),
-        Ok(None) | Err(ServingStartError::AlreadyRunning) => {}
-        Err(e) => warn!(
-            error = %e,
-            "the stake's serving host did not start; the cadence driver tries again at the \
-             next block"
-        ),
-    }
-}
-
-/// The session's node, then the staker scan. It signs a stake at its due
-/// block from the engine's own daemon (RT-W12).
-///
-/// `Ok(None)` is a wallet that is not staking. `Err` is the scan's start
-/// error. The caller decides whether the wallet stays open. A refusal
-/// latched at the node is met by the scan's own calls, without a dial.
-async fn arm_staker_scan(shared: &SharedEngine) -> Result<Option<PScanHandle>, String> {
-    StakeFacade::start_pscan_if_staker(shared.clone())
-        .await
-        .map_err(|e| e.to_string())
-}
-
-/// The session's node, then the on-demand scan under first-stake intent.
-///
-/// `Err` is the scan's start error. The caller keeps the wallet open and
-/// the next activation retries the scan. A refusal latched at the node is
-/// met by the scan's own calls, without a dial.
-async fn arm_intent_scan(shared: &SharedEngine) -> Result<PScanHandle, String> {
-    Engine::start_pscan(shared.clone())
-        .await
-        .map_err(|e| e.to_string())
-}
-
-/// Release an engine this session is not keeping, after its tasks have
-/// exited. Awaited so a later open is not refused as locked.
-async fn release_uninstalled(shared: SharedEngine, tasks: OpenTasks) {
-    tasks.shutdown().await;
-    match Arc::try_unwrap(shared) {
-        Ok(lock) => lock.into_inner().release().await,
-        Err(still_shared) => {
-            warn!("engine still shared after its open was aborted; dropping it without waiting");
-            drop(still_shared);
-        }
-    }
 }
 
 #[cfg(test)]

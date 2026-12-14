@@ -69,7 +69,7 @@ const walletStub: WalletContextValue = {
   openWallet: () => Promise.reject(new Error("stub")),
   createWallet: () => Promise.reject(new Error("stub")),
   restoreWallet: () => Promise.reject(new Error("stub")),
-  lockWallet: () => Promise.resolve(),
+  lockWallet: () => Promise.resolve({ locked: true as const }),
   setPhase: () => {},
   walletDir: null,
   walletDirFallbackFrom: null,

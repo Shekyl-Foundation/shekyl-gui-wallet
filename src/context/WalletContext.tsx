@@ -10,7 +10,7 @@ import {
   type WalletNetwork,
 } from "../types/wallet";
 import type { WalletStatus } from "../types/daemon";
-import { WalletContext, type WalletDirResponse } from "./walletState";
+import { WalletContext, type LockOutcome, type WalletDirResponse } from "./walletState";
 
 /** The resting phase a folder's wallets call for. */
 function phaseFor(files: WalletFileInfo[]): WalletPhase {
@@ -225,16 +225,19 @@ export function WalletProvider({ children }: { children: ReactNode }) {
     [],
   );
 
-  const lockWallet = useCallback(async () => {
+  const lockWallet = useCallback(async (): Promise<LockOutcome> => {
     try {
       await invoke<boolean>("close_wallet");
-    } catch {
-      // ignore close errors
+    } catch (e: unknown) {
+      // The backend refuses a close only with the wallet still open, so
+      // the page stays on it and says why.
+      return { locked: false, refusal: String(e) };
     }
     setWalletName(null);
     // Out of the open wallet's phase, then the folder's list decides.
     setPhase("loading");
     await loadWallets();
+    return { locked: true };
   }, [loadWallets]);
 
   return (

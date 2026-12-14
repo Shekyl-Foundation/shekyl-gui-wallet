@@ -44,6 +44,13 @@ export default function Settings() {
   // Closing the wallet is how the node or the network it uses is changed:
   // an open wallet keeps both.
   const { lockWallet } = useWallet();
+  // A close that could not finish leaves the wallet open, and says why.
+  const [lockRefusal, setLockRefusal] = useState<string | null>(null);
+  const closeWallet = useCallback(async () => {
+    setLockRefusal(null);
+    const outcome = await lockWallet();
+    if (!outcome.locked) setLockRefusal(outcome.refusal);
+  }, [lockWallet]);
   // The connection in effect, as the backend keeps it: the node on another
   // computer a person named (none for this computer's node) and the network the
   // wallet is on. The backend is the one source for both; the node's
@@ -333,9 +340,14 @@ export default function Settings() {
         <button className="btn btn-secondary w-full text-xs">
           Change Wallet Password
         </button>
-        <button className="btn btn-danger w-full text-xs" onClick={() => void lockWallet()}>
+        <button className="btn btn-danger w-full text-xs" onClick={() => void closeWallet()}>
           Close Wallet
         </button>
+        {lockRefusal && (
+          <p role="alert" className="text-xs text-red-300">
+            {lockRefusal}
+          </p>
+        )}
       </div>
     </div>
   );

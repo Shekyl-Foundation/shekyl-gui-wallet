@@ -229,20 +229,30 @@ pub(crate) async fn close_wallet_in(
 ) -> Result<bool, String> {
     // The session guard, held until the manager has been told.
     let mut eng = state.engine.lock().await;
-    let close_result = if eng.is_open() {
-        eng.close().await
-    } else {
-        Ok(())
-    };
-    // Clear the open flags even if close errored, so the UI reflects the
-    // teardown; the close error is then surfaced rather than swallowed.
+    let closed = eng.close().await;
+    // A close that could not finish left the wallet open, and the flags say
+    // so; the refusal is returned for the page to show.
+    publish_if_closed(state, node, &eng).await;
+    drop(eng);
+    closed?;
+    Ok(true)
+}
+
+/// Clear the open flags when the session holds no wallet: after a close,
+/// and after a stake whose reopen could not open the wallet again. The flags
+/// follow the session and never run ahead of it. A miner is moved to no
+/// wallet.
+pub(crate) async fn publish_if_closed(
+    state: &AppState,
+    node: &Arc<DaemonManager>,
+    eng: &engine_session::EngineSession,
+) {
+    if eng.is_open() {
+        return;
+    }
     *state.wallet_open.write().await = false;
     *state.wallet_name.write().await = None;
-    // No wallet is open for a running miner to be moved to.
     node.wallet_is(None).await;
-    drop(eng);
-    close_result?;
-    Ok(true)
 }
 
 /// The contract's `restore_wallet`. `mnemonic` is the 24 BIP-39 words.
@@ -292,5 +302,7 @@ pub async fn restore_wallet(
     })
 }
 
+#[cfg(test)]
+mod close_tests;
 #[cfg(test)]
 mod tests;

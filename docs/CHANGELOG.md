@@ -2,6 +2,25 @@
 
 ## [Unreleased]
 
+- **Opening, closing and quitting always leave the wallet in one known
+  state.**
+  - **Every open runs core's background driver.** The driver posts a
+    stopped stake's release once its cooldown ends. Before, an open left it
+    out, so the collateral stayed bonded and nothing could be collected.
+  - **A close either finishes or leaves the wallet open as it was.** A send
+    or a stake can still be using the wallet, or a built send not yet
+    submitted can stop the save. The wallet then stays open with its
+    background work running. The page shows the reason under the button
+    that tried, and the close works once that has finished. Before, a
+    refused close dropped the wallet's background work and showed the
+    person a locked screen. The wallet's files stayed held, so the next
+    unlock was refused.
+  - **A stake closes and reopens the wallet with the same steps.**
+  - **Quitting the app always saves and closes the wallet.** This includes
+    quitting while a send is outstanding.
+  - **The open wallet asks for its own password again.** Unlocking it
+    again, for example after a page reload, is refused for a wrong one.
+
 - **The wallet finds "this computer"'s service the way core does, and a
   service's leftover record no longer stops it.** The wallet now asks
   whether this computer's service node is there before it reads the

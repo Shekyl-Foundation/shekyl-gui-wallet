@@ -1,3 +1,4 @@
+import { useState } from "react";
 import { Loader2, ShieldCheck, Settings, Lock } from "lucide-react";
 import { useNavigate } from "react-router";
 import { useDaemon } from "../context/useDaemon";
@@ -15,6 +16,8 @@ const SECONDARY_COPY_THRESHOLD_SECONDS = 20;
 export default function DaemonConnectingScreen() {
   const { status, waitingSeconds } = useDaemon();
   const { lockWallet } = useWallet();
+  // A lock that could not finish leaves the wallet open, and says why.
+  const [lockRefusal, setLockRefusal] = useState<string | null>(null);
   const navigate = useNavigate();
 
   const daemonUrl = status?.remote_endpoint ?? "This computer’s node";
@@ -92,7 +95,10 @@ export default function DaemonConnectingScreen() {
           </button>
           <button
             onClick={() => {
-              void lockWallet();
+              setLockRefusal(null);
+              void lockWallet().then((outcome) => {
+                if (!outcome.locked) setLockRefusal(outcome.refusal);
+              });
             }}
             className="btn btn-ghost flex-1"
           >
@@ -100,6 +106,11 @@ export default function DaemonConnectingScreen() {
             Lock wallet
           </button>
         </div>
+        {lockRefusal && (
+          <p role="alert" className="text-xs text-red-300">
+            {lockRefusal}
+          </p>
+        )}
       </div>
     </div>
   );

@@ -94,7 +94,7 @@ fn created_wallet_carries_the_24_words_on_every_network() {
 }
 
 /// A directory removed when the test ends, passed or not.
-struct ScratchDir(std::path::PathBuf);
+pub(super) struct ScratchDir(std::path::PathBuf);
 
 impl Drop for ScratchDir {
     fn drop(&mut self) {
@@ -161,7 +161,7 @@ async fn an_earlier_releases_wallet_is_refused_in_words_that_point_to_a_new_wall
 /// another computer that nothing answers for (an outage lets a wallet be
 /// made and opened), its account root in the scratch directory, and a
 /// node's manager that starts nothing.
-async fn offline(what: &str) -> (ScratchDir, AppState, Arc<DaemonManager>) {
+pub(super) async fn offline(what: &str) -> (ScratchDir, AppState, Arc<DaemonManager>) {
     let dir = ScratchDir(std::env::temp_dir().join(format!(
         "shekyl-gui-{what}-{}-{}",
         std::process::id(),

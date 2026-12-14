@@ -390,7 +390,7 @@ describe("Settings — closing the wallet", () => {
    */
   it("closes the wallet from the page that says to", async () => {
     mockDaemon([]);
-    const lockWallet = vi.fn(async () => {});
+    const lockWallet = vi.fn(() => Promise.resolve({ locked: true as const }));
     function WithLock({ children }: { children: ReactNode }) {
       const wallet = useContext(WalletContext);
       return (
@@ -410,6 +410,40 @@ describe("Settings — closing the wallet", () => {
     );
     await userEvent.click(await screen.findByRole("button", { name: "Close Wallet" }));
     expect(lockWallet).toHaveBeenCalledTimes(1);
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  /**
+   * A close that could not finish leaves the wallet open, and the page
+   * says why in the backend's words, under the button that tried. Red
+   * edit: drop the refusal's line (the old lock ignored the error and the
+   * person was shown nothing while the wallet stayed open).
+   */
+  it("says why a close that could not finish left the wallet open", async () => {
+    mockDaemon([]);
+    const refusal =
+      "the wallet could not close: a send or a stake is still using it; " +
+      "it is still open — close it again once that finishes";
+    const lockWallet = vi.fn(() => Promise.resolve({ locked: false as const, refusal }));
+    function WithLock({ children }: { children: ReactNode }) {
+      const wallet = useContext(WalletContext);
+      return (
+        <WalletContext.Provider value={{ ...wallet, lockWallet }}>
+          {children}
+        </WalletContext.Provider>
+      );
+    }
+    render(
+      <WithLock>
+        <DaemonProvider>
+          <TorProvider>
+            <Settings />
+          </TorProvider>
+        </DaemonProvider>
+      </WithLock>,
+    );
+    await userEvent.click(await screen.findByRole("button", { name: "Close Wallet" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent(refusal);
   });
 });
 

@@ -264,6 +264,7 @@ pub async fn get_staker_status(state: State<'_, AppState>) -> Result<StakerStatu
 #[tauri::command]
 pub async fn stake(
     state: State<'_, AppState>,
+    node: State<'_, std::sync::Arc<crate::daemon_manager::DaemonManager>>,
     amount: AtomicUnitsString,
     password: String,
 ) -> Result<StakeOutcome, String> {
@@ -277,7 +278,11 @@ pub async fn stake(
     if !eng.is_open() {
         return Err("no wallet is open on the Engine backend".into());
     }
-    eng.stake(&password, amount).await
+    let staked = eng.stake(&password, amount).await;
+    // A stake whose reopen could not open the wallet again leaves none
+    // open; the flags then say so, under the same guard.
+    crate::lifecycle::publish_if_closed(&state, &node, &eng).await;
+    staked
 }
 
 // ─── Wallet data commands ────────────────────────────────────────────────────

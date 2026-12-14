@@ -101,12 +101,13 @@ const EXIT_NOT_HARDENED: i32 = 1;
 /// Persist the open wallet and ask the node to stop. Runs off the window
 /// thread: that thread waiting on the catch-up is what the desktop reports
 /// as the wallet having stopped responding.
+///
+/// The app is ending, so this is the shutdown close, not a lock: it saves
+/// whatever is outstanding and never keeps the wallet open
+/// ([`engine_session::EngineSession::close_for_shutdown`]).
 async fn release_window<R: tauri::Runtime>(window: &tauri::Window<R>) {
     let app_state: tauri::State<'_, state::AppState> = window.state();
-    {
-        let mut eng = app_state.engine.lock().await;
-        let _ = eng.close().await;
-    }
+    app_state.engine.lock().await.close_for_shutdown().await;
     let dm: tauri::State<'_, Arc<daemon_manager::DaemonManager>> = window.state();
     dm.inner().clone().shutdown().await;
 }
