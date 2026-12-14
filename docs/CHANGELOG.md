@@ -2,6 +2,13 @@
 
 ## [Unreleased]
 
+- **A stake's reply says `pending`, and a stake on a wallet that has not
+  synced yet says so.** The stake's `state` is `pending`, the word the
+  staking view uses for the same stake (shekyl-core wallet RPC 0.39.0).
+  A stake on a wallet that has not synced a block is refused with core's
+  not-synced sentence: let the wallet sync, then stake again. Before, it
+  was an internal error.
+
 - **Opening, closing and quitting always leave the wallet in one known
   state.**
   - **Every open runs core's background driver.** The driver posts a

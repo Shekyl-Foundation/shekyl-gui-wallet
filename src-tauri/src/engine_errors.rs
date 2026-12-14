@@ -184,6 +184,19 @@ mod tests {
         assert_ne!(in_flight, returning);
     }
 
+    /// A stake on a wallet that has not synced a block is refused with the
+    /// send path's not-synced sentence, whose remedy is the same: let the
+    /// wallet sync, then stake again. Never the internal-error sentence.
+    #[test]
+    fn an_unsynced_stake_is_refused_as_not_synced() {
+        let msg = map_stake_err(StakeError::NotSynced);
+        assert_eq!(msg, WalletRpcError::WalletNotSynced.message());
+        assert_ne!(
+            msg,
+            map_stake_err(StakeError::State("tree unreadable".into()))
+        );
+    }
+
     /// An amount too small to bond names how far short it is, in the
     /// contract's words, and sends nothing (`SINGLE_STAKE_ENTRY.md` SV-Q1).
     #[test]

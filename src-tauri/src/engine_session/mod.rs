@@ -427,8 +427,9 @@ impl EngineSession {
     /// SV-Q1): optional credentialed intent reopen →
     /// [`StakeFacade::stake`], which funds the cursor persona, plans
     /// its bond and sends the funding. The bond post is sent at its due
-    /// block (`state: pending_dispatch`). Posture is always `Market`; the
-    /// desktop wallet offers no path to name `SupportCompleteTree`.
+    /// block (`state: pending`, the keyword `staking_info` uses). Posture
+    /// is always `Market`; the desktop wallet offers no path to name
+    /// `SupportCompleteTree`.
     pub async fn stake(
         &mut self,
         password: &str,
@@ -710,7 +711,7 @@ impl From<shekyl_engine_core::StakeOutcome> for StakeOutcome {
         Self {
             slot: o.p_slot,
             funding_tx: o.funding_tx.to_string(),
-            state: "pending_dispatch",
+            state: "pending",
         }
     }
 }
