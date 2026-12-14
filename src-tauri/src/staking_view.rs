@@ -100,7 +100,7 @@ impl std::fmt::Debug for InFlightView {
 
 /// How one kind of staking action last ended (WR-Q2). `outcome` is an open
 /// string: `rejected`, `expired`, `ended_unconfirmed`, `spent_elsewhere`,
-/// `withdrawn`, `unbondable`, or `waited_out`.
+/// `withdrawn`, `unbondable`, `waited_out`, or `unfunded`.
 #[derive(Debug, PartialEq, Eq, Serialize)]
 pub struct StakingOutcomeView {
     pub kind: String,
@@ -188,6 +188,7 @@ fn outcome_view(outcome: &ReportedOutcome) -> StakingOutcomeView {
         OutcomeKind::Withdrawn => "withdrawn",
         OutcomeKind::Unbondable => "unbondable",
         OutcomeKind::WaitedOut => "waited_out",
+        OutcomeKind::Unfunded => "unfunded",
     };
     StakingOutcomeView {
         kind: kind_wire(outcome.kind).to_owned(),
@@ -489,5 +490,21 @@ mod tests {
             assert_eq!(view.funds, "returned");
             assert_eq!(view.at_height, 9);
         }
+    }
+
+    /// A stake whose funding never landed (`SINGLE_STAKE_ENTRY.md` SV-Q2)
+    /// held nothing at the persona, so the panel says nothing was set aside.
+    #[test]
+    fn an_unfunded_stake_reports_that_nothing_was_held() {
+        let reported = ReportedOutcome {
+            kind: RecordKind::Post,
+            outcome: OutcomeKind::Unfunded,
+            at_height: BlockHeight::from_raw(9),
+            sent: false,
+        };
+        let view = outcome_view(&reported);
+        assert_eq!(view.outcome, "unfunded");
+        assert_eq!(view.funds, "none_held");
+        assert_eq!(view.reason, reported.reason());
     }
 }

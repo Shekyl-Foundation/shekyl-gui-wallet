@@ -1496,8 +1496,9 @@ dependencies = [
 
 [[package]]
 name = "fips204"
-version = "0.5.0"
-source = "git+https://github.com/Shekyl-Foundation/fips204?rev=54b76cf71430a406f3c96ab9c80c42b0d74ce2fd#54b76cf71430a406f3c96ab9c80c42b0d74ce2fd"
+version = "0.5.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "2b675bfcea7ac5503b568793bca3738d270e360390be5627b3798e1b31ce17a9"
 dependencies = [
  "rand_core 0.6.4",
  "sha3",
@@ -4800,8 +4801,10 @@ dependencies = [
  "shekyl-options",
  "shekyl-os-account",
  "shekyl-rpc-rendezvous",
+ "shekyl-service-install",
  "shekyl-win-sec",
  "toml 1.2.1+spec-1.1.0",
+ "zeroize",
 ]
 
 [[package]]
@@ -4969,7 +4972,7 @@ dependencies = [
  "shekyl-scanner",
  "shekyl-standoff",
  "shekyl-thread-priority",
- "shekyl-tor-control-wallet",
+ "shekyl-timing-engine",
  "shekyl-tx-builder",
  "shekyl-tx-weight",
  "shekyl-types",
@@ -5114,15 +5117,11 @@ dependencies = [
 ]
 
 [[package]]
-name = "shekyl-hash-budget"
-version = "3.1.0"
-
-[[package]]
 name = "shekyl-hasher"
 version = "3.1.0"
 dependencies = [
- "shekyl-hash-budget",
  "shekyl-pow-randomx",
+ "shekyl-processor-budget",
  "shekyl-thread-ledger",
  "tokio",
 ]
@@ -5172,6 +5171,7 @@ dependencies = [
  "shekyl-chain-store",
  "shekyl-difficulty",
  "shekyl-network",
+ "shekyl-processor-budget",
  "shekyl-types",
  "shekyl-units",
  "shekyl-wire",
@@ -5237,7 +5237,8 @@ name = "shekyl-operator-alarm"
 version = "3.1.0"
 dependencies = [
  "shekyl-p-host",
- "shekyl-tor-control-wallet",
+ "shekyl-tor-control-client",
+ "shekyl-tor-status",
  "tokio",
 ]
 
@@ -5267,13 +5268,19 @@ dependencies = [
 name = "shekyl-p-host"
 version = "3.1.0"
 dependencies = [
+ "rand 0.8.8",
  "shekyl-crypto-pq",
  "shekyl-curve-tree",
+ "shekyl-draw-rng",
  "shekyl-p-serve",
  "shekyl-p-store",
  "shekyl-runtime",
+ "shekyl-socks",
  "shekyl-thread-priority",
- "shekyl-tor-control-wallet",
+ "shekyl-timing-engine",
+ "shekyl-tor-control-client",
+ "shekyl-tor-status",
+ "shekyl-tor-supervisor",
  "shekyl-types",
  "tokio",
 ]
@@ -5287,6 +5294,7 @@ dependencies = [
  "shekyl-curve-tree",
  "shekyl-p-store",
  "shekyl-types",
+ "subtle",
  "tokio",
 ]
 
@@ -5361,6 +5369,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "shekyl-processor-budget"
+version = "3.1.0"
+
+[[package]]
 name = "shekyl-proofs"
 version = "3.1.0"
 dependencies = [
@@ -5422,8 +5434,10 @@ name = "shekyl-rpc-rendezvous"
 version = "3.1.0"
 dependencies = [
  "shekyl-crypto-hash",
+ "shekyl-network",
  "shekyl-os-account",
  "shekyl-win-sec",
+ "socket2",
 ]
 
 [[package]]
@@ -5517,6 +5531,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "shekyl-service-install"
+version = "3.1.0"
+dependencies = [
+ "shekyl-network",
+ "shekyl-rpc-rendezvous",
+ "shekyl-win-sec",
+]
+
+[[package]]
 name = "shekyl-shard-visual"
 version = "3.1.0"
 dependencies = [
@@ -5579,6 +5602,7 @@ dependencies = [
 name = "shekyl-timing-engine"
 version = "3.1.0"
 dependencies = [
+ "rustix",
  "shekyl-thread-ledger",
  "windows-sys 0.61.2",
 ]
@@ -5607,19 +5631,27 @@ dependencies = [
 ]
 
 [[package]]
-name = "shekyl-tor-control-wallet"
-version = "3.1.0"
-dependencies = [
- "kameo",
- "shekyl-tor-control-client",
- "tokio",
-]
-
-[[package]]
 name = "shekyl-tor-status"
 version = "3.1.0"
 dependencies = [
  "serde",
+]
+
+[[package]]
+name = "shekyl-tor-supervisor"
+version = "3.1.0"
+dependencies = [
+ "fd-lock",
+ "getrandom 0.2.17",
+ "kameo",
+ "shekyl-draw-rng",
+ "shekyl-onion-key",
+ "shekyl-socks",
+ "shekyl-timing-engine",
+ "shekyl-tor-control-client",
+ "shekyl-tor-status",
+ "tokio",
+ "zeroize",
 ]
 
 [[package]]
@@ -5785,6 +5817,7 @@ dependencies = [
  "shekyl-crypto-hash",
  "shekyl-crypto-pq",
  "shekyl-curve-generators",
+ "shekyl-economics",
  "shekyl-fcmp-proofs",
  "shekyl-network",
  "shekyl-types",

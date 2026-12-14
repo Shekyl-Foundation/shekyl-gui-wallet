@@ -13,6 +13,12 @@
   it then is. A service running with its channel off, and a check that finds
   something wrong at the service's place, are held by the latch as a
   service and a failed check already are.
+- **ML-DSA comes from fips204 0.5.1 on crates.io, as shekyl-core's does.**
+  The wallet drops its `[patch]` of the Shekyl fork of fips204 0.5.0: the
+  0.5.1 release carries the fork's fixes (no conditional branch on a secret
+  coefficient with overflow checks on, GHSA-76g4-mq38-7mcv; `inv_ntt`
+  reduces its own input, GHSA-qm6h-6xvj-x26r), and the fork is retired
+  (shekyl-core #1838).
 - **A configured node folder keeps each network in its own subfolder,
   mainnet included.** When you choose where the wallet's node keeps its
   data, mainnet's chain is now in a `mainnet` folder inside it, as testnet's
@@ -42,6 +48,16 @@
 - **The Staking page lists the chain's frozen archives.** It uses the same
   coverage list and pictures as the Shards page. The sample shard set and
   its preview commands are gone.
+- **Staking is one step: an amount and a password.** The Staking page's
+  Stake card funds the stake and plans its bond in one call (`stake` with
+  an `amount`), replacing the separate activation and the Fund button; the
+  `stake_in` command is gone, as it is from the wallet contract
+  (shekyl-core `SINGLE_STAKE_ENTRY.md` SV-Q1). Unstake now answers what
+  happened without sending anything: a stake not yet sent was withdrawn,
+  or a serving stake stopped and the wallet releases it when its cooldown
+  ends (SV-Q5). A refused stake shows the wallet contract's own sentence,
+  the same one the wallet RPC answers with. A stake whose funding never
+  landed is shown as `unfunded`, with nothing held.
 
 - **serde_json is 1.0.157 (RUSTSEC-2026-0649, -0650).** Older versions
   skip validation when a `RawValue` is built from a map, and parsing an

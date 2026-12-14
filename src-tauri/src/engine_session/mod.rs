@@ -19,15 +19,16 @@ use std::sync::Arc;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use crate::engine_daemon::{make_daemon, EngineNode};
-use crate::engine_errors::{map_first_stake_err, map_open_err, open_refusal, OpenRefusal};
+use crate::engine_errors::{map_open_err, map_stake_err, open_refusal, OpenRefusal};
 use shekyl_crypto_pq::wallet_envelope::KdfParams;
 use shekyl_engine_core::{
     BalanceView, Capability, CapabilityInput, Credentials, DaemonClient, DrainBalanceReadError,
-    Engine, EngineCreateParams, FirstStakeOutcome, Network, OpenedEngine, PScanHandle, SoloSigner,
-    StakeFacade, StakePosture,
+    Engine, EngineCreateParams, Network, OpenedEngine, PScanHandle, SoloSigner, StakeFacade,
+    StakePosture,
 };
 use shekyl_engine_file::paths::keys_path_from;
 use shekyl_engine_file::SafetyOverrides;
+use shekyl_units::AtomicUnits;
 use tokio::sync::RwLock;
 use tracing::warn;
 use zeroize::Zeroizing;
@@ -382,12 +383,17 @@ impl EngineSession {
         })
     }
 
-    /// The contract's `stake { password }`: credentialed first-stake
-    /// activation (GUI-PR3). Verify password → optional intent reopen →
-    /// [`StakeFacade::first_stake`]. No broadcast on this path
-    /// (`state: pending_dispatch`). Posture is always `Market`; the desktop
-    /// wallet offers no path to name `SupportCompleteTree`.
-    pub async fn stake(&mut self, password: &str) -> Result<StakeOutcome, String> {
+    /// The contract's `stake { amount, password }` (`SINGLE_STAKE_ENTRY.md`
+    /// SV-Q1): optional credentialed intent reopen →
+    /// [`StakeFacade::stake`], which funds the cursor persona, plans
+    /// its bond and sends the funding. The bond post is sent at its due
+    /// block (`state: pending_dispatch`). Posture is always `Market`; the
+    /// desktop wallet offers no path to name `SupportCompleteTree`.
+    pub async fn stake(
+        &mut self,
+        password: &str,
+        amount: AtomicUnits,
+    ) -> Result<StakeOutcome, String> {
         let shared = self
             .engine
             .clone()
@@ -409,37 +415,28 @@ impl EngineSession {
             .ok_or_else(|| "Engine session missing wallet name".to_string())?;
 
         let password_z = Zeroizing::new(password.as_bytes().to_vec());
+        // Every stake asks for the password, so every stake checks it, a
+        // wrong one refusing with the wallet still open. The wallet RPC
+        // checks it only when it must reopen; here the card always asks,
+        // and a field that accepted any text would say something untrue.
+        self.verify_password(&password_z).await?;
 
-        let (needs_intent_open, slot) = {
+        let slot = {
             let g = shared.read().await;
             if g.capability() != Capability::Full {
                 return Err("staking requires a full-capability wallet".into());
             }
-            let staking = &g.ledger().staking;
-            let slot = if staking.staking_enabled {
-                staking
-                    .bonded_slots
-                    .first()
-                    .copied()
-                    .unwrap_or_else(|| staking.monotone_current_slot_from_record())
-            } else {
-                staking.monotone_current_slot_from_record()
-            };
-            let has_scan = self.pscan.is_some();
-            (!g.has_stake_engine() || !has_scan, slot)
+            // Always the monotone cursor: a stake funds a new persona, even
+            // while an earlier one serves or cools down (SV-Q6).
+            let slot = g.ledger().staking.monotone_current_slot_from_record();
+            slot
         };
+        let needs_intent_open = !self.stake_engine_resident().await;
 
         let shared = if needs_intent_open {
             drop(shared);
-            self.reopen_with_first_stake_intent(
-                &base,
-                network,
-                &daemon_base,
-                &name,
-                password_z,
-                slot,
-            )
-            .await?
+            self.reopen_with_stake_intent(&base, network, &daemon_base, &name, password_z, slot)
+                .await?
         } else {
             drop(password_z);
             shared
@@ -456,11 +453,21 @@ impl EngineSession {
         // opened with. Its first call is the fee snapshot, before any bond
         // record is written: a peer check latched since refuses it without
         // a dial.
-        let outcome = StakeFacade::first_stake(shared, slot, StakePosture::Market)
+        let outcome = StakeFacade::stake(shared, slot, amount, StakePosture::Market)
             .await
-            .map_err(map_first_stake_err)?;
+            .map_err(map_stake_err)?;
 
         Ok(StakeOutcome::from(outcome))
+    }
+
+    /// Whether a stake goes straight to the stake engine: the wallet is
+    /// open with its stake engine and its persona scan running. Otherwise
+    /// [`Self::stake`] reopens the wallet with the stake intent first.
+    pub(crate) async fn stake_engine_resident(&self) -> bool {
+        let Some(shared) = self.engine.as_ref() else {
+            return false;
+        };
+        shared.read().await.has_stake_engine() && self.pscan.is_some()
     }
 
     /// Start the catch-up and return. The scan runs on [`Self::catch_up`].
@@ -600,21 +607,21 @@ pub struct StakerStatus {
     pub has_pscan: bool,
 }
 
-/// Outcome of `stake` (bond sealed, not yet broadcast).
-#[derive(Debug, Clone)]
+/// The contract's `StakeResult`: the funding was sent and the bond is
+/// planned; its post is sent at its due block.
+#[derive(Debug, Clone, serde::Serialize)]
 pub struct StakeOutcome {
     pub slot: u32,
-    pub swept_inputs: usize,
-    pub resumed: bool,
+    /// The funding send's transaction id, hex.
+    pub funding_tx: String,
     pub state: &'static str,
 }
 
-impl From<FirstStakeOutcome> for StakeOutcome {
-    fn from(o: FirstStakeOutcome) -> Self {
+impl From<shekyl_engine_core::StakeOutcome> for StakeOutcome {
+    fn from(o: shekyl_engine_core::StakeOutcome) -> Self {
         Self {
             slot: o.p_slot,
-            swept_inputs: o.swept_inputs,
-            resumed: o.resumed,
+            funding_tx: o.funding_tx.to_string(),
             state: "pending_dispatch",
         }
     }
