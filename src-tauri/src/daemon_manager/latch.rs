@@ -23,7 +23,8 @@ use crate::state::NetworkType;
 pub(super) enum Standing {
     /// No node, and no record of one that still runs.
     Nothing,
-    /// A failed peer check or a service: held by "this computer"'s latch
+    /// A failed peer or presence check, or a service: held by "this
+    /// computer"'s latch
     /// ([`DaemonManager::latched`]), never by the state.
     Latched,
     /// A fault the wallet cannot read past.
@@ -33,17 +34,26 @@ pub(super) enum Standing {
 /// Read a failed dial of "this computer". Exhaustive, so a fault core adds
 /// does not compile until it is placed: only the faults that say no node
 /// is there let the wallet start one (one target, never a ladder: core
-/// `RPC_CHANNEL.md` RT-15). A failed peer check and a service are the two
-/// core latches ([`RpcError::fault`]'s target refusals).
+/// `RPC_CHANNEL.md` RT-15). A failed peer check, a failed presence check
+/// (core reports it as a peer check) and a service, serving or running
+/// with its channel off, are core's latches ([`RpcError::fault`]'s target
+/// refusals). A service that says it is starting or stopping, or that
+/// cannot be confirmed now, is said and starts nothing beside it; it is
+/// not latched, so the next dial finds it as it then is (core RT-W14
+/// §3.1).
 pub(super) fn standing(fault: LocalFault) -> Standing {
     match fault {
         LocalFault::NoPlace { .. } | LocalFault::NotRunning { .. } | LocalFault::Stale { .. } => {
             Standing::Nothing
         }
-        LocalFault::Service { .. } | LocalFault::PeerCheck(_) => Standing::Latched,
-        fault @ (LocalFault::OtherSession | LocalFault::Unreachable(_)) => {
-            Standing::Blocked(NodeState::Failed(fault.to_string()))
-        }
+        LocalFault::Service { .. }
+        | LocalFault::ServiceChannelOff { .. }
+        | LocalFault::PeerCheck(_)
+        | LocalFault::ServiceCheck(_) => Standing::Latched,
+        fault @ (LocalFault::OtherSession
+        | LocalFault::ServiceNotServing { .. }
+        | LocalFault::ServiceUnconfirmed { .. }
+        | LocalFault::Unreachable(_)) => Standing::Blocked(NodeState::Failed(fault.to_string())),
     }
 }
 

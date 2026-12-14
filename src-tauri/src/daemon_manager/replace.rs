@@ -323,15 +323,17 @@ mod tests {
     }
 
     /// **A service that appears while the found node stops is not launched
-    /// beside.** The found node is gone and a service's record stands at
-    /// "this computer": the replacement starts no node, the state is
+    /// beside.** The found node is gone and a service is present at "this
+    /// computer", its record beside it: the replacement starts no node, the state is
     /// `service`, and the words are core's. Red edit: in
     /// `replace_stopping_locked`, break to the launch on any fault that is
     /// not a failed check. Unix: the test names its own socket directory.
     #[cfg(unix)]
     #[tokio::test(flavor = "multi_thread")]
     async fn a_service_that_appears_while_the_found_node_stops_is_not_launched_beside() {
-        use shekyl_rpc_rendezvous::{service_record_path, Instance, ServiceRecord};
+        use shekyl_rpc_rendezvous::{
+            service_record_path, Instance, PresenceAt, ServiceRecord, StandIn,
+        };
         use std::os::unix::fs::PermissionsExt;
         let dir = std::env::temp_dir().join(format!(
             "shekyl-gui-replace-service-{}-{}",
@@ -357,6 +359,12 @@ mod tests {
             .bytes(),
         )
         .unwrap();
+        PresenceAt::stand_in(
+            &services,
+            &network.network().network_id(),
+            &Instance::Default,
+        )
+        .stand(Some(StandIn::Serving));
         let env = LaunchEnv {
             // A program that is never run: the test fails if anything launches.
             program: Some(dir.join("no-node-here")),

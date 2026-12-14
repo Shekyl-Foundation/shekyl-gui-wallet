@@ -4,6 +4,7 @@
 //! "This computer"'s latch: what a dial there met, who may re-check a
 //! latched refusal, and one connection for the wallet and its engine.
 
+use shekyl_rpc_rendezvous::{Held, PresenceFault, Unconfirmed};
 use shekyl_rpc_transport::local::LocalFault;
 
 use super::super::latch::standing;
@@ -11,11 +12,15 @@ use super::*;
 
 /// **Only a dial that says no node is there lets the wallet start one.**
 /// Every fault of core's, each placed: the three that say nothing is there
-/// start the wallet's node; a service and a failed check are the latch's
-/// (the page reads them from it, never from the state); a node in another
-/// session and one that does not answer are `failed`, and nothing is
-/// started beside any of them. Red edit: in `standing`, read
-/// `LocalFault::Service` as `Standing::Nothing`.
+/// start the wallet's node; a service (serving, or with its channel off)
+/// and a failed peer or presence check are the latch's (the page reads
+/// them from it, never from the state); a node in another session, one
+/// that does not answer, a service that says it is starting or stopping
+/// and one that cannot be confirmed now are `failed` with their words, and
+/// nothing is started beside any of them. Red edits: in `standing`, read
+/// `LocalFault::Service` as `Standing::Nothing`; read
+/// `LocalFault::ServiceNotServing` or `LocalFault::ServiceUnconfirmed` as
+/// `Standing::Nothing`, and a node is started beside a present service.
 #[test]
 fn only_a_dial_that_says_no_node_is_there_starts_one() {
     let node = || "testnet".to_owned();
@@ -37,7 +42,30 @@ fn only_a_dial_that_says_no_node_is_there_starts_one() {
         Standing::Latched
     );
     for fault in [
+        PresenceFault::AccessDenied("denied".to_owned()),
+        PresenceFault::NotTheService("uid 0 answers".to_owned()),
+        PresenceFault::UnknownState("says state 9".to_owned()),
+    ] {
+        assert_eq!(standing(LocalFault::ServiceCheck(fault)), Standing::Latched);
+    }
+    assert_eq!(
+        standing(LocalFault::ServiceChannelOff { node: node() }),
+        Standing::Latched
+    );
+    for fault in [
         LocalFault::OtherSession,
+        LocalFault::ServiceNotServing {
+            node: node(),
+            held: Held::Starting,
+        },
+        LocalFault::ServiceNotServing {
+            node: node(),
+            held: Held::Stopping,
+        },
+        LocalFault::ServiceUnconfirmed {
+            node: node(),
+            why: Unconfirmed::QueueFull("a full queue".to_owned()),
+        },
         LocalFault::Unreachable("timed out".to_owned()),
     ] {
         let words = fault.to_string();

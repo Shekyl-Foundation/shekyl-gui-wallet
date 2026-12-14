@@ -2,6 +2,17 @@
 
 ## [Unreleased]
 
+- **The wallet finds "this computer"'s service the way core does, and a
+  service's leftover record no longer stops it.** The wallet now asks
+  whether this computer's service node is there before it reads the
+  service's record (shekyl-core RT-W14 step 3). A record a crashed service
+  left behind latches nothing, and the wallet starts its own node as if the
+  record were not there. A service that says it is starting or stopping, or
+  that cannot be confirmed now, is shown in core's words, nothing is
+  started beside it, and nothing is latched, so the next start finds it as
+  it then is. A service running with its channel off, and a check that finds
+  something wrong at the service's place, are held by the latch as a
+  service and a failed check already are.
 - **A configured node folder keeps each network in its own subfolder,
   mainnet included.** When you choose where the wallet's node keeps its
   data, mainnet's chain is now in a `mainnet` folder inside it, as testnet's
