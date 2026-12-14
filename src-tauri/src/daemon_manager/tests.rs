@@ -3,6 +3,8 @@
 
 use super::*;
 use shekyl_engine_core::Network;
+#[cfg(unix)]
+use shekyl_rpc_rendezvous::StandIn;
 
 mod latch;
 
@@ -241,8 +243,8 @@ fn nowhere(dir: &Path) -> LaunchEnv {
 
 /// **A service on this network: no node is launched, and the wallet reads
 /// the service over its channel** (Rick, 2026-11-18; core RT-W12 D1). A
-/// service's rendezvous record is there, and no node of this account
-/// answers at "this computer": the wallet starts no node beside the service
+/// service is present at "this computer" with its rendezvous record, and no
+/// node of this account answers there: the wallet starts no node beside the service
 /// (none is launched), says so, and every read goes to the service's door,
 /// the channel with this account's key, never the owner's leg. Red edits:
 /// in `start_waiting_locked`, launch on `LocalFault::Service` as on
@@ -253,24 +255,12 @@ fn nowhere(dir: &Path) -> LaunchEnv {
 #[cfg(unix)]
 #[tokio::test(flavor = "multi_thread")]
 async fn a_service_on_the_network_launches_no_node_and_is_read_over_its_channel() {
-    use shekyl_rpc_rendezvous::{service_record_path, Instance, ServiceRecord};
     let dir = TestDir::new("service");
     let services = dir.0.join("services");
     std::fs::create_dir_all(&services).unwrap();
     let network = NetworkType::Testnet;
-    std::fs::write(
-        service_record_path(
-            &services,
-            &network.network().network_id(),
-            &Instance::Default,
-        ),
-        ServiceRecord {
-            channel: None,
-            view: Some("127.0.0.1:12030".parse().unwrap()),
-        }
-        .bytes(),
-    )
-    .unwrap();
+    write_service_record(&services, network);
+    stand_service(&services, network, Some(StandIn::Serving));
     let env = LaunchEnv {
         // A program that is never run: the test fails if anything launches.
         program: Some(dir.0.join("no-node-here")),
@@ -309,6 +299,117 @@ async fn a_service_on_the_network_launches_no_node_and_is_read_over_its_channel(
         crate::engine_daemon::EngineNode::of(&state, &dm).await,
         crate::engine_daemon::EngineNode::Channel { .. }
     ));
+}
+
+/// A service's rendezvous record for `network` in `services`: a view
+/// listener and no channel, as a service whose channel is off writes it.
+#[cfg(unix)]
+fn write_service_record(services: &Path, network: NetworkType) {
+    use shekyl_rpc_rendezvous::{service_record_path, Instance, ServiceRecord};
+    std::fs::write(
+        service_record_path(
+            services,
+            &network.network().network_id(),
+            &Instance::Default,
+        ),
+        ServiceRecord {
+            channel: None,
+            view: Some("127.0.0.1:12030".parse().unwrap()),
+        }
+        .bytes(),
+    )
+    .unwrap();
+}
+
+/// Say what the service of `network` in `services` is doing, through
+/// core's presence stand-in (core RT-W14 §3.1), or that there is none.
+#[cfg(unix)]
+fn stand_service(services: &Path, network: NetworkType, presence: Option<StandIn>) {
+    shekyl_rpc_rendezvous::PresenceAt::stand_in(
+        services,
+        &network.network().network_id(),
+        &shekyl_rpc_rendezvous::Instance::Default,
+    )
+    .stand(presence);
+}
+
+/// **A record a crashed service left latches nothing** (core RT-W14
+/// §3.4). The service's record is at "this computer" and nothing says the
+/// service is there: the wallet starts its own node as if no record were
+/// there, and the state never says `service`. Red edit (core): read the
+/// record without the presence check in `LocalTarget::service_here`, and
+/// the wallet latches on the leftover record and starts nothing.
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread")]
+async fn a_record_a_crashed_service_left_latches_nothing() {
+    let dir = TestDir::new("stale-record");
+    let services = dir.0.join("services");
+    std::fs::create_dir_all(&services).unwrap();
+    let network = NetworkType::Testnet;
+    write_service_record(&services, network);
+    let env = LaunchEnv {
+        // A program that is not there: the launch is tried, and fails.
+        program: Some(dir.0.join("no-node-here")),
+        ..nowhere(&dir.0)
+    };
+    let dm = DaemonManager::new(Ok(dir.0.join("settings")), env);
+    dm.start(network).await;
+
+    assert_eq!(
+        dm.launched(),
+        vec![network],
+        "the wallet's node is launched"
+    );
+    let status = dm.status().await;
+    assert_ne!(status.state, "service", "{status:?}");
+    assert!(dm.latched(network).is_none(), "nothing is latched");
+}
+
+/// **A service that is starting is said, and nothing is started beside
+/// it** (core RT-W14 §3.1). The service is present and not yet serving:
+/// the wallet launches no node, says the service is starting in core's
+/// words, and latches nothing, so its next dial finds the service serving.
+/// Red edit: in `standing`, read `LocalFault::ServiceNotServing` as
+/// `Standing::Nothing`, and a node is launched beside the starting service.
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread")]
+async fn a_starting_service_is_said_and_nothing_is_started_beside_it() {
+    use shekyl_rpc_rendezvous::Held;
+    let dir = TestDir::new("service-starting");
+    let services = dir.0.join("services");
+    std::fs::create_dir_all(&services).unwrap();
+    let network = NetworkType::Testnet;
+    write_service_record(&services, network);
+    stand_service(&services, network, Some(StandIn::Held(Held::Starting)));
+    let env = LaunchEnv {
+        // A program that is never run: the test fails if anything launches.
+        program: Some(dir.0.join("no-node-here")),
+        ..nowhere(&dir.0)
+    };
+    let dm = DaemonManager::new(Ok(dir.0.join("settings")), env);
+    dm.start(network).await;
+
+    assert!(
+        dm.launched().is_empty(),
+        "no node is launched beside a service"
+    );
+    let status = dm.status().await;
+    assert_eq!(status.state, "failed", "{status:?}");
+    let words = status.message.unwrap_or_default();
+    assert!(
+        words.contains("runs as a service and is starting"),
+        "core's words: {words}"
+    );
+    assert!(dm.latched(network).is_none(), "nothing is latched");
+
+    stand_service(&services, network, Some(StandIn::Serving));
+    dm.start(network).await;
+    assert_eq!(
+        dm.status().await.state,
+        "service",
+        "the next start finds it serving"
+    );
+    assert!(dm.launched().is_empty(), "still no node beside it");
 }
 
 /// A program that starts and never says it is ready: it ignores its
@@ -563,7 +664,8 @@ async fn with_no_settings_dir_no_node_starts_and_no_setting_is_kept() {
 /// of network starts the node after the switch returns, so until then the
 /// state is the network before's. Here the state is a node running on
 /// mainnet and the wallet reads testnet: with no record at testnet's
-/// rendezvous the read is the own node's; with testnet's service record
+/// rendezvous the read is the own node's, and with a record but no service
+/// present it still is; with testnet's service present and its record
 /// there, it is the service's channel, and the engine reads through the
 /// held link; with the latch holding the service and no record, it is the own
 /// node's again. The page's connection says the same at each step: the
@@ -577,7 +679,7 @@ async fn this_computer_is_read_where_its_rendezvous_is_now_never_from_the_state(
     use crate::daemon_rpc::{node_door, NodeDoor};
     use crate::engine_daemon::EngineNode;
     use crate::node_link::Door;
-    use shekyl_rpc_rendezvous::{service_record_path, ServiceRecord};
+    use shekyl_rpc_rendezvous::{service_record_path, PresenceAt, ServiceRecord, StandIn};
 
     let dir = TestDir::new("door-now");
     let services = dir.0.join("services");
@@ -613,6 +715,13 @@ async fn this_computer_is_read_where_its_rendezvous_is_now_never_from_the_state(
         .bytes(),
     )
     .unwrap();
+    assert_eq!(
+        node_door(&state, &dm).await,
+        NodeDoor::Own(NetworkType::Testnet),
+        "a record with no service present is no service (core RT-W14 §3.1)"
+    );
+    let presence = PresenceAt::stand_in(&services, &Network::Testnet.network_id(), &instance);
+    presence.stand(Some(StandIn::Serving));
     let NodeDoor::Channel(pointed) = node_door(&state, &dm).await else {
         panic!("testnet's service is read over its channel, whatever the state says");
     };
@@ -636,6 +745,7 @@ async fn this_computer_is_read_where_its_rendezvous_is_now_never_from_the_state(
         dm.latched(NetworkType::Testnet),
         Some(shekyl_rpc_client::RpcError::Service(_))
     ));
+    presence.stand(None);
     std::fs::remove_file(&record).unwrap();
     assert_eq!(
         node_door(&state, &dm).await,

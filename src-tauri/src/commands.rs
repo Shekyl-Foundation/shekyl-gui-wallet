@@ -44,6 +44,7 @@ use tauri::State;
 use crate::balance::Balance;
 use crate::daemon_rpc;
 use crate::drain_balance::DrainBalance;
+use crate::engine_session::StakeOutcome;
 use crate::staking_view::StakingView;
 use crate::state::AppState;
 use crate::validate;
@@ -51,6 +52,7 @@ use crate::wallet_name;
 use shekyl_rpc_client::wire::chain::CurveSelect;
 use shekyl_rpc_client::wire::shared::Selector;
 use shekyl_rpc_client::wire::CurveShow;
+use shekyl_units::AtomicUnitsString;
 
 // ─── Data types ──────────────────────────────────────────────────────────────
 
@@ -234,15 +236,6 @@ pub struct StakerStatusInfo {
     pub has_pscan: bool,
 }
 
-/// The contract's `StakeResult`.
-#[derive(Debug, Serialize)]
-pub struct StakeResult {
-    pub slot: u32,
-    pub swept_inputs: usize,
-    pub resumed: bool,
-    pub state: String,
-}
-
 #[tauri::command]
 pub async fn get_staker_status(state: State<'_, AppState>) -> Result<StakerStatusInfo, String> {
     if *state.wallet_open.read().await {
@@ -265,10 +258,18 @@ pub async fn get_staker_status(state: State<'_, AppState>) -> Result<StakerStatu
     })
 }
 
-/// The contract's `stake { password }`: become an archival staker (Engine
-/// `first_stake` under password re-auth). Posture is always `market`.
+/// The contract's `stake { amount, password }` (`SINGLE_STAKE_ENTRY.md`
+/// SV-Q1): fund a new persona with `amount`, plan its bond and send the
+/// funding. Posture is always `market`.
 #[tauri::command]
-pub async fn stake(state: State<'_, AppState>, password: String) -> Result<StakeResult, String> {
+pub async fn stake(
+    state: State<'_, AppState>,
+    node: State<'_, std::sync::Arc<crate::daemon_manager::DaemonManager>>,
+    amount: AtomicUnitsString,
+    password: String,
+) -> Result<StakeOutcome, String> {
+    let amount = amount.to_atomic_units();
+    validate::validate_amount(amount.to_raw())?;
     validate::validate_password(&password)?;
     if !*state.wallet_open.read().await {
         return Err("No wallet is open".into());
@@ -277,13 +278,11 @@ pub async fn stake(state: State<'_, AppState>, password: String) -> Result<Stake
     if !eng.is_open() {
         return Err("no wallet is open on the Engine backend".into());
     }
-    let outcome = eng.stake(&password).await?;
-    Ok(StakeResult {
-        slot: outcome.slot,
-        swept_inputs: outcome.swept_inputs,
-        resumed: outcome.resumed,
-        state: outcome.state.to_owned(),
-    })
+    let staked = eng.stake(&password, amount).await;
+    // A stake whose reopen could not open the wallet again leaves none
+    // open; the flags then say so, under the same guard.
+    crate::lifecycle::publish_if_closed(&state, &node, &eng).await;
+    staked
 }
 
 // ─── Wallet data commands ────────────────────────────────────────────────────

@@ -5,27 +5,25 @@
 
 //! Staking money movement.
 //!
-//! `stake_in` returns the same reservation the send page confirms.
 //! `drain` seals before it broadcasts and returns [`SealedReceipt`]:
 //! `BROADCAST`, or `ALREADY_IN_CHAIN` with the height the daemon claimed.
-//! `unstake` returns [`UnstakeReceipt`]: those two exit arms, or `WITHDRAWN`
-//! when the stake was still a plan and nothing was sent. `collect_unstaked`
-//! is a different fact — a swept pass carries its amounts, and an empty pool
-//! carries none. The page labels `unstake` Release. The command name stays
-//! the contract's.
+//! `unstake` returns [`UnstakeReceipt`]: `STOPPED` when the stake was serving
+//! (its exit is sent later, on its own), or `WITHDRAWN` when the stake was
+//! still a plan and nothing was sent (`SINGLE_STAKE_ENTRY.md` SV-Q5).
+//! `collect_unstaked` is a different fact — a swept pass carries its
+//! amounts, and an empty pool carries none. Staking itself is the one
+//! `stake` command (SV-Q1, `commands.rs`).
 
 use serde::Serialize;
 use shekyl_engine_core::{CollectOutcome, DrainOutcome, StakeFacade, UnstakeOutcome};
 use shekyl_types::TxHash;
-use shekyl_units::{AtomicUnits, AtomicUnitsString};
+use shekyl_units::AtomicUnitsString;
 use tauri::State;
 
 use crate::contract_error::{open_engine, ContractError};
-use crate::send::BuiltPendingTx;
 use crate::state::AppState;
-use crate::validate;
 
-/// Dispatch verdict shared by drain and release.
+/// Dispatch verdict of a drain.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "SCREAMING_SNAKE_CASE")]
 pub enum DispatchVerdict {
@@ -36,8 +34,7 @@ pub enum DispatchVerdict {
 /// Receipt for `drain`.
 ///
 /// `confirmed_height` is present only for [`DispatchVerdict::AlreadyInChain`].
-/// A release does not use this type: a stake withdrawn before it was sent
-/// has no transaction, so `unstake` returns [`UnstakeReceipt`].
+/// `unstake` sends nothing itself, so it returns [`UnstakeReceipt`].
 #[derive(Debug, PartialEq, Eq, Serialize)]
 pub struct SealedReceipt {
     pub tx_hash: String,
@@ -46,20 +43,19 @@ pub struct SealedReceipt {
     pub confirmed_height: Option<u64>,
 }
 
-/// `unstake`: the exit's receipt, or the withdrawal of a stake that was
-/// still a plan (core's `UnstakeOutcome::Withdrawn`, BD-Q3): nothing was
-/// sent, so it carries no transaction. Tagged on `verdict` like the wallet
-/// RPC's `UnstakeResult`, so the exit arms keep the [`SealedReceipt`] shape.
+/// `unstake` (`SINGLE_STAKE_ENTRY.md` SV-Q5), tagged on `verdict` like the
+/// wallet RPC's `UnstakeResult`. Neither arm carries a transaction:
+/// `unstake` sends none.
 #[derive(Debug, PartialEq, Eq, Serialize)]
 #[serde(tag = "verdict", rename_all = "SCREAMING_SNAKE_CASE")]
 pub enum UnstakeReceipt {
-    Broadcast {
-        tx_hash: String,
-    },
-    AlreadyInChain {
-        tx_hash: String,
-        confirmed_height: u64,
-    },
+    /// The stake was stopped and is not served again. Its exit is sent on
+    /// its own once its cooldown ends; `collect_unstaked` then returns the
+    /// collateral. `onion_down` is whether its onion was seen taken down
+    /// before the reply.
+    Stopped { onion_down: bool },
+    /// The stake was still a plan and was withdrawn. Nothing was sent; its
+    /// funds return to this wallet.
     Withdrawn,
 }
 
@@ -75,26 +71,6 @@ pub enum CollectReceipt {
         another_pool_remains: bool,
     },
     NothingLeft,
-}
-
-#[tauri::command]
-pub async fn stake_in(
-    state: State<'_, AppState>,
-    amount: AtomicUnitsString,
-) -> Result<BuiltPendingTx, ContractError> {
-    let payment = stake_amount(amount)?;
-    let shared = open_engine(&state).await?;
-    let engine = shared.read().await;
-    let pending = engine
-        .stake()
-        .stake_in(payment)
-        .await
-        .map_err(ContractError::from_engine)?;
-    Ok(BuiltPendingTx {
-        pending_tx_id: pending.id.raw().to_string(),
-        fee: pending.fee_atomic_units.into(),
-        content_gen: pending.content_gen,
-    })
 }
 
 #[tauri::command]
@@ -150,14 +126,6 @@ pub async fn collect_unstaked(state: State<'_, AppState>) -> Result<CollectRecei
     })
 }
 
-/// A fund the command will reserve. Zero is invalid params, the same
-/// sentence `validate_amount` gives a send, and it never reaches the engine.
-fn stake_amount(amount: AtomicUnitsString) -> Result<AtomicUnits, ContractError> {
-    let payment = amount.to_atomic_units();
-    validate::validate_amount(payment.to_raw()).map_err(ContractError::invalid)?;
-    Ok(payment)
-}
-
 fn seal(tx_hash: TxHash, confirmed_height: Option<u64>) -> SealedReceipt {
     SealedReceipt {
         tx_hash: tx_hash.to_string(),
@@ -178,13 +146,7 @@ fn seal_drain(outcome: DrainOutcome) -> SealedReceipt {
 
 fn seal_unstake(outcome: UnstakeOutcome) -> UnstakeReceipt {
     match outcome {
-        UnstakeOutcome::Broadcast { tx_hash } => UnstakeReceipt::Broadcast {
-            tx_hash: tx_hash.to_string(),
-        },
-        UnstakeOutcome::AlreadyInChain { tx_hash, height } => UnstakeReceipt::AlreadyInChain {
-            tx_hash: tx_hash.to_string(),
-            confirmed_height: height,
-        },
+        UnstakeOutcome::Stopped { onion_down } => UnstakeReceipt::Stopped { onion_down },
         UnstakeOutcome::Withdrawn => UnstakeReceipt::Withdrawn,
     }
 }
@@ -192,16 +154,7 @@ fn seal_unstake(outcome: UnstakeOutcome) -> UnstakeReceipt {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn a_zero_fund_is_refused_before_a_reservation() {
-        let err = stake_amount(AtomicUnits::ZERO.into()).expect_err("zero");
-        assert_eq!(err.code, "INVALID_PARAMS");
-        assert_eq!(
-            err.message,
-            "invalid params: Amount must be greater than zero"
-        );
-    }
+    use shekyl_units::AtomicUnits;
 
     #[test]
     fn a_broadcast_receipt_omits_the_height() {
@@ -218,24 +171,14 @@ mod tests {
     }
 
     #[test]
-    fn an_unstake_broadcast_names_the_transaction_and_omits_the_height() {
-        let hash = TxHash::from_bytes([0x11; 32]);
-        let json = serde_json::to_value(seal_unstake(UnstakeOutcome::Broadcast { tx_hash: hash }))
+    fn a_stopped_stake_receipt_carries_the_onion_and_no_transaction() {
+        let json = serde_json::to_value(seal_unstake(UnstakeOutcome::Stopped { onion_down: true }))
             .unwrap();
-        assert_eq!(json["verdict"], "BROADCAST");
-        assert_eq!(json["tx_hash"], hash.to_string());
-        assert!(json.get("confirmed_height").is_none());
-    }
-
-    #[test]
-    fn an_unstake_already_in_chain_carries_the_height() {
-        let json = serde_json::to_value(seal_unstake(UnstakeOutcome::AlreadyInChain {
-            tx_hash: TxHash::from_bytes([0x11; 32]),
-            height: 42,
-        }))
-        .unwrap();
-        assert_eq!(json["verdict"], "ALREADY_IN_CHAIN");
-        assert_eq!(json["confirmed_height"], 42);
+        assert_eq!(
+            json,
+            serde_json::json!({ "verdict": "STOPPED", "onion_down": true })
+        );
+        assert!(json.get("tx_hash").is_none());
     }
 
     #[test]

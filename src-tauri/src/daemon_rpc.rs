@@ -255,7 +255,9 @@ mod tests {
     #[test]
     fn a_service_with_no_channel_is_said_as_the_service_s_refusal() {
         use shekyl_engine_core::Network;
-        use shekyl_rpc_rendezvous::{service_record_path, Instance, ServiceRecord};
+        use shekyl_rpc_rendezvous::{
+            service_record_path, Instance, PresenceAt, ServiceRecord, StandIn,
+        };
         use shekyl_rpc_transport::local::LocalTarget;
         let dir = std::env::temp_dir().join(format!(
             "shekyl-gui-service-closed-{}-{}",
@@ -281,6 +283,12 @@ mod tests {
             .bytes(),
         )
         .unwrap();
+        PresenceAt::stand_in(
+            &services,
+            &Network::Regtest.network_id(),
+            &Instance::Default,
+        )
+        .stand(Some(StandIn::Serving));
         let here = LocalTarget::test_override(
             Network::Regtest,
             &Instance::Default,

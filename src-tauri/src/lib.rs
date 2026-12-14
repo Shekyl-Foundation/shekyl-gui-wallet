@@ -101,12 +101,13 @@ const EXIT_NOT_HARDENED: i32 = 1;
 /// Persist the open wallet and ask the node to stop. Runs off the window
 /// thread: that thread waiting on the catch-up is what the desktop reports
 /// as the wallet having stopped responding.
+///
+/// The app is ending, so this is the shutdown close, not a lock: it saves
+/// whatever is outstanding and never keeps the wallet open
+/// ([`engine_session::EngineSession::close_for_shutdown`]).
 async fn release_window<R: tauri::Runtime>(window: &tauri::Window<R>) {
     let app_state: tauri::State<'_, state::AppState> = window.state();
-    {
-        let mut eng = app_state.engine.lock().await;
-        let _ = eng.close().await;
-    }
+    app_state.engine.lock().await.close_for_shutdown().await;
     let dm: tauri::State<'_, Arc<daemon_manager::DaemonManager>> = window.state();
     dm.inner().clone().shutdown().await;
 }
@@ -149,7 +150,6 @@ pub fn run() {
         .manage(state::AppState::on(startup_network, settings, root))
         .manage(clipboard::ClipboardOwner::new())
         .setup(move |app| {
-            main_window::open(app, webview_dir.clone())?;
             let resource_dir = app.path().resource_dir();
             if let Err(e) = &resource_dir {
                 // Without the resource directory the wallet cannot name its
@@ -158,6 +158,13 @@ pub fn run() {
                 tracing::warn!("no resource directory for the bundled Tor: {e}");
             }
             let env = daemon_manager::LaunchEnv::bundled(resource_dir.ok().as_deref());
+            // A stake's serving host runs the same Tor as the node, named
+            // before the window opens, so no wallet opens before it is.
+            engine_session::name_serving_tor(
+                &app.state::<state::AppState>().tor_file,
+                env.tor_file.clone(),
+            );
+            main_window::open(app, webview_dir.clone())?;
             let dm = daemon_manager::DaemonManager::new(config_dir, env);
             app.manage(dm.clone());
 
@@ -200,7 +207,6 @@ pub fn run() {
             lifecycle::restore_wallet,
             commands::get_staker_status,
             commands::stake,
-            staking_actions::stake_in,
             staking_actions::drain,
             staking_actions::unstake,
             staking_actions::collect_unstaked,

@@ -2,6 +2,44 @@
 
 ## [Unreleased]
 
+- **Opening, closing and quitting always leave the wallet in one known
+  state.**
+  - **Every open runs core's background driver.** The driver posts a
+    stopped stake's release once its cooldown ends. Before, an open left it
+    out, so the collateral stayed bonded and nothing could be collected.
+  - **A close either finishes or leaves the wallet open as it was.** A send
+    or a stake can still be using the wallet, or a built send not yet
+    submitted can stop the save. The wallet then stays open with its
+    background work running. The page shows the reason under the button
+    that tried, and the close works once that has finished. Before, a
+    refused close dropped the wallet's background work and showed the
+    person a locked screen. The wallet's files stayed held, so the next
+    unlock was refused.
+  - **A stake closes and reopens the wallet with the same steps.**
+  - **Quitting the app always saves and closes the wallet.** This includes
+    quitting while a send is outstanding.
+  - **An unlock never opens a wallet without its password.** Unlocking the
+    wallet that is already open checks its password and refuses a wrong
+    one. Unlocking a different wallet while one is open is refused, and
+    the wallet already open is not shown instead.
+
+- **The wallet finds "this computer"'s service the way core does, and a
+  service's leftover record no longer stops it.** The wallet now asks
+  whether this computer's service node is there before it reads the
+  service's record (shekyl-core RT-W14 step 3). A record a crashed service
+  left behind latches nothing, and the wallet starts its own node as if the
+  record were not there. A service that says it is starting or stopping, or
+  that cannot be confirmed now, is shown in core's words, nothing is
+  started beside it, and nothing is latched, so the next start finds it as
+  it then is. A service running with its channel off, and a check that finds
+  something wrong at the service's place, are held by the latch as a
+  service and a failed check already are.
+- **ML-DSA comes from fips204 0.5.1 on crates.io, as shekyl-core's does.**
+  The wallet drops its `[patch]` of the Shekyl fork of fips204 0.5.0: the
+  0.5.1 release carries the fork's fixes (no conditional branch on a secret
+  coefficient with overflow checks on, GHSA-76g4-mq38-7mcv; `inv_ntt`
+  reduces its own input, GHSA-qm6h-6xvj-x26r), and the fork is retired
+  (shekyl-core #1838).
 - **A configured node folder keeps each network in its own subfolder,
   mainnet included.** When you choose where the wallet's node keeps its
   data, mainnet's chain is now in a `mainnet` folder inside it, as testnet's
@@ -31,6 +69,16 @@
 - **The Staking page lists the chain's frozen archives.** It uses the same
   coverage list and pictures as the Shards page. The sample shard set and
   its preview commands are gone.
+- **Staking is one step: an amount and a password.** The Staking page's
+  Stake card funds the stake and plans its bond in one call (`stake` with
+  an `amount`), replacing the separate activation and the Fund button; the
+  `stake_in` command is gone, as it is from the wallet contract
+  (shekyl-core `SINGLE_STAKE_ENTRY.md` SV-Q1). Unstake now answers what
+  happened without sending anything: a stake not yet sent was withdrawn,
+  or a serving stake stopped and the wallet releases it when its cooldown
+  ends (SV-Q5). A refused stake shows the wallet contract's own sentence,
+  the same one the wallet RPC answers with. A stake whose funding never
+  landed is shown as `unfunded`, with nothing held.
 
 - **serde_json is 1.0.157 (RUSTSEC-2026-0649, -0650).** Older versions
   skip validation when a `RawValue` is built from a map, and parsing an

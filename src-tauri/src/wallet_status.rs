@@ -58,6 +58,9 @@ pub async fn get_wallet_status(
     // was still running, so this read is what sees the refusal.
     let refused = state.engine.lock().await.catch_up_refused_identity().await;
     if refused {
+        // A close that cannot finish leaves the wallet open with its
+        // catch-up started again; that scan meets the same refusal, and
+        // the next status read closes the wallet then.
         let _ = crate::lifecycle::close_wallet_in(&state, &node).await;
     }
     let catching_up = state.engine.lock().await.is_catching_up();

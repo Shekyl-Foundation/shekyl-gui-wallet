@@ -94,7 +94,7 @@ fn created_wallet_carries_the_24_words_on_every_network() {
 }
 
 /// A directory removed when the test ends, passed or not.
-struct ScratchDir(std::path::PathBuf);
+pub(super) struct ScratchDir(std::path::PathBuf);
 
 impl Drop for ScratchDir {
     fn drop(&mut self) {
@@ -161,7 +161,7 @@ async fn an_earlier_releases_wallet_is_refused_in_words_that_point_to_a_new_wall
 /// another computer that nothing answers for (an outage lets a wallet be
 /// made and opened), its account root in the scratch directory, and a
 /// node's manager that starts nothing.
-async fn offline(what: &str) -> (ScratchDir, AppState, Arc<DaemonManager>) {
+pub(super) async fn offline(what: &str) -> (ScratchDir, AppState, Arc<DaemonManager>) {
     let dir = ScratchDir(std::env::temp_dir().join(format!(
         "shekyl-gui-{what}-{}-{}",
         std::process::id(),
@@ -234,6 +234,104 @@ async fn the_node_s_manager_hears_of_an_open_and_of_a_close() {
     assert!(close_wallet_in(&state, &node).await.expect("it closes"));
     assert!(!*state.wallet_open.read().await);
     assert_eq!(node.open_wallet().await, None);
+}
+
+/// **A stake checks the password it asks for, with or without the stake
+/// engine running.** The Stake card always asks for the wallet's password,
+/// so every stake checks it and a wrong one refuses with the wallet still
+/// open. First before any stake, when the stake would reopen the wallet
+/// for the stake engine; then after a stake with the right password has
+/// left the engine running, when the stake goes straight to it (the case
+/// the old code accepted any text in). Red edit: drop the
+/// `verify_password` call from `EngineSession::stake`, and the second
+/// wrong password is not refused for the password.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_stake_with_a_wrong_password_refuses_with_the_engine_running_or_not() {
+    let (_dir, state, node) = offline("stake-password").await;
+    let password = engine_session::test_password();
+    let wrong = format!("{password}-not");
+    let amount = shekyl_units::AtomicUnits::from_raw(1);
+    let mut eng = state.engine.lock().await;
+    let daemon = EngineNode::of(&state, &node).await;
+    let wallet_dir = state.wallet_dir().await.unwrap();
+    eng.create(&wallet_dir, "w", &password, NetworkType::Testnet, &daemon)
+        .await
+        .expect("a wallet made offline");
+
+    assert!(!eng.stake_engine_resident().await);
+    let refused = eng
+        .stake(&wrong, amount)
+        .await
+        .expect_err("a wrong password refuses before the reopen");
+    assert_eq!(refused, "incorrect password");
+    eng.primary_address()
+        .await
+        .expect("the wallet is still open after the refusal");
+
+    // The right password reopens the wallet with its stake engine. What the
+    // stake itself then answers, with no node to answer it, is not this
+    // test's subject.
+    let first = eng.stake(&password, amount).await;
+    assert!(
+        eng.stake_engine_resident().await,
+        "a stake with the right password leaves the stake engine running; it answered {first:?}"
+    );
+    let refused = eng
+        .stake(&wrong, amount)
+        .await
+        .expect_err("a wrong password refuses with the engine running");
+    assert_eq!(refused, "incorrect password");
+    assert!(
+        eng.stake_engine_resident().await,
+        "the refusal leaves the engine running"
+    );
+    eng.close().await.expect("it closes");
+}
+
+/// **Every open runs core's cadence driver, and every close lets it go.**
+/// The driver posts a stopped stake's release once its cooldown ends; with
+/// none, the collateral stays bonded. A create, an open of the same wallet
+/// straight after its close, the stake's reopen with its stake engine, and
+/// that staker's own open each leave the driver running, and each close
+/// stops it with the stores released, so the next open is not refused.
+/// Red edit: wrap an open's engine without the driver (the old bare
+/// `Arc::new(RwLock::new(..))`), and the open's check fails.
+#[tokio::test(flavor = "multi_thread")]
+async fn every_open_runs_the_cadence_driver_and_a_close_lets_it_go() {
+    let (_dir, state, node) = offline("cadence").await;
+    let password = engine_session::test_password();
+    let mut eng = state.engine.lock().await;
+    let daemon = EngineNode::of(&state, &node).await;
+    let wallet_dir = state.wallet_dir().await.unwrap();
+    eng.create(&wallet_dir, "w", &password, NetworkType::Testnet, &daemon)
+        .await
+        .expect("a wallet made offline");
+    assert!(eng.cadence_armed(), "a create runs the driver");
+
+    eng.close().await.expect("it closes");
+    assert!(!eng.cadence_armed(), "a close stops the driver");
+    eng.open(&wallet_dir, "w", &password, NetworkType::Testnet, &daemon)
+        .await
+        .expect("it opens again at once");
+    assert!(eng.cadence_armed(), "an open runs the driver");
+
+    // What the stake itself answers, with no node to answer it, is not
+    // this test's subject: the reopen it makes is.
+    let first = eng
+        .stake(&password, shekyl_units::AtomicUnits::from_raw(1))
+        .await;
+    assert!(
+        eng.stake_engine_resident().await && eng.cadence_armed(),
+        "the stake's reopen runs the driver with its stake engine; it answered {first:?}"
+    );
+
+    eng.close().await.expect("the staker closes");
+    assert!(!eng.cadence_armed(), "a close stops the staker's driver");
+    eng.open(&wallet_dir, "w", &password, NetworkType::Testnet, &daemon)
+        .await
+        .expect("the staker opens again at once");
+    assert!(eng.cadence_armed(), "a staker's open runs the driver");
+    eng.close().await.expect("it closes");
 }
 
 /// **An open reads its network and that network's folder in one go.**

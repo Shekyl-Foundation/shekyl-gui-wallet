@@ -120,7 +120,11 @@ function LeaveWhenWalletCloses() {
   useEffect(() => {
     if (!status || status.wallet_open || leaving.current) return;
     leaving.current = true;
-    void lockWallet();
+    void lockWallet().then((outcome) => {
+      // A close that could not finish left the wallet open: the next
+      // status read that says it is closed tries again.
+      if (!outcome.locked) leaving.current = false;
+    });
   }, [status, lockWallet]);
 
   return null;
