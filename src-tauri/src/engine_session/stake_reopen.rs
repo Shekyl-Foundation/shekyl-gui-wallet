@@ -8,7 +8,9 @@
 //! The catch-up started at open holds the engine, so it is finished before
 //! the reopen takes the engine. Every path that leaves the wallet open
 //! starts that scan again: the persona scan and the chain scan are
-//! different work, and cancelling one does not replace the other.
+//! different work, and cancelling one does not replace the other. Every
+//! such path starts core's cadence driver again too, and the reopen shuts
+//! it down, waiting for it to exit, before it takes the engine.
 
 use std::sync::Arc;
 
@@ -23,8 +25,8 @@ use crate::engine_errors::map_open_err;
 use shekyl_engine_core::Network;
 
 use super::{
-    arm_intent_scan, arm_staker_scan, release_uninstalled, restart_pscan, EngineSession,
-    SharedEngine,
+    arm_intent_scan, restart_tasks, serve_or_leave_it_to_the_driver, wrap_and_start_tasks,
+    EngineSession, OpenTasks, SharedEngine,
 };
 
 impl EngineSession {
@@ -65,19 +67,19 @@ impl EngineSession {
         slot: u32,
     ) -> Result<SharedEngine, String> {
         let daemon = make_daemon(daemon_node, network).await?;
+        let tor_file = self.tor_file();
 
         // The catch-up started at open holds the engine. It has to release
         // that hold before the reopen can take the engine for itself.
         self.finish_catch_up().await;
 
-        // Close current session (persist + scan shutdown).
+        // Close current session (persist + task shutdown, the cadence
+        // driver and its serving host first).
         let shared = self
             .engine
             .take()
             .ok_or_else(|| "No wallet is open".to_string())?;
-        if let Some(handle) = self.pscan.take() {
-            handle.shutdown().await;
-        }
+        std::mem::take(&mut self.tasks).shutdown().await;
         let lock = Arc::try_unwrap(shared).map_err(|_| {
             "cannot re-open for staking: wallet engine still in use by another task".to_string()
         })?;
@@ -86,14 +88,14 @@ impl EngineSession {
             // Restore open without intent. The chain scan starts again:
             // finishing it above was only so this reopen could take the engine.
             let shared = Arc::new(RwLock::new(engine));
-            let pscan = restart_pscan(&shared).await;
+            let tasks = restart_tasks(&shared, &tor_file).await;
             self.remember_open(
                 name,
                 base.to_path_buf(),
                 network,
                 daemon_node,
                 shared,
-                pscan,
+                tasks,
             );
             self.begin_catch_up().await;
             return Err(format!("could not close for stake activation: {e}"));
@@ -138,36 +140,35 @@ impl EngineSession {
                 }
                 .await;
                 return match restore {
-                    Ok(w) => {
-                        let shared: SharedEngine = Arc::new(RwLock::new(w));
-                        match arm_staker_scan(&shared).await {
-                            Ok(pscan) => {
-                                self.remember_open(
-                                    name,
-                                    base.to_path_buf(),
-                                    network,
-                                    daemon_node,
-                                    shared,
-                                    pscan,
-                                );
-                                self.begin_catch_up().await;
-                                Err(format!(
-                                    "stake activation reopen failed ({e}); wallet remains open — retry"
-                                ))
-                            }
-                            // The scan could not be armed, so this open does not
-                            // stand. Release the stores first: a dropped engine
-                            // leaves them locked and the next open is refused.
-                            Err(scan_err) => {
-                                release_uninstalled(shared).await;
-                                self.clear_open();
-                                Err(format!(
-                                    "stake activation reopen failed ({e}) and restore failed ({scan_err}); \
-                                     open the wallet again"
-                                ))
-                            }
+                    // The plain reopen is an open, so it starts the tasks as
+                    // an open does, and refuses as an open does.
+                    Ok(w) => match wrap_and_start_tasks(w, &tor_file).await {
+                        Ok((shared, tasks)) => {
+                            self.remember_open(
+                                name,
+                                base.to_path_buf(),
+                                network,
+                                daemon_node,
+                                shared,
+                                tasks,
+                            );
+                            self.begin_catch_up().await;
+                            Err(format!(
+                                "stake activation reopen failed ({e}); wallet remains open — retry"
+                            ))
                         }
-                    }
+                        // The tasks could not start, so this open does not
+                        // stand. The wrap has released the stores already: a
+                        // dropped engine leaves them locked and the next open
+                        // is refused.
+                        Err(scan_err) => {
+                            self.clear_open();
+                            Err(format!(
+                                "stake activation reopen failed ({e}) and restore failed ({scan_err}); \
+                                 open the wallet again"
+                            ))
+                        }
+                    },
                     Err(restore_err) => {
                         self.clear_open();
                         Err(format!(
@@ -181,17 +182,26 @@ impl EngineSession {
 
         // On-demand scan under intent. A dark scan leaves the wallet open:
         // the next activation finds no scan and reopens. A target that cannot
-        // be built is that same dark scan — the node is an input to it.
-        let shared: SharedEngine = Arc::new(RwLock::new(engine));
+        // be built is that same dark scan — the node is an input to it. The
+        // cadence driver runs either way: its legs are not the scan's.
+        // Serving is best-effort here, so a serving host that does not start
+        // cannot block the stake the person is making; the driver's serving
+        // leg tries again at the next block.
+        let (shared, cadence) = engine.into_shared(&tor_file);
         match arm_intent_scan(&shared).await {
             Ok(handle) => {
+                serve_or_leave_it_to_the_driver(&shared, &cadence, &tor_file).await;
+                let tasks = OpenTasks {
+                    cadence: Some(cadence),
+                    pscan: Some(handle),
+                };
                 self.remember_open(
                     name,
                     base.to_path_buf(),
                     network,
                     daemon_node,
                     shared.clone(),
-                    Some(handle),
+                    tasks,
                 );
                 self.begin_catch_up().await;
                 Ok(shared)
@@ -201,7 +211,18 @@ impl EngineSession {
                     error = %e,
                     "first-stake intent reopen: P-scan failed; wallet open without scan"
                 );
-                self.remember_open(name, base.to_path_buf(), network, daemon_node, shared, None);
+                let tasks = OpenTasks {
+                    cadence: Some(cadence),
+                    pscan: None,
+                };
+                self.remember_open(
+                    name,
+                    base.to_path_buf(),
+                    network,
+                    daemon_node,
+                    shared,
+                    tasks,
+                );
                 self.begin_catch_up().await;
                 Err(format!(
                     "persona scan failed to start ({e}); wallet remains open — retry activation"

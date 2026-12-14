@@ -288,6 +288,52 @@ async fn a_stake_with_a_wrong_password_refuses_with_the_engine_running_or_not() 
     eng.close().await.expect("it closes");
 }
 
+/// **Every open runs core's cadence driver, and every close lets it go.**
+/// The driver posts a stopped stake's release once its cooldown ends; with
+/// none, the collateral stays bonded. A create, an open of the same wallet
+/// straight after its close, the stake's reopen with its stake engine, and
+/// that staker's own open each leave the driver running, and each close
+/// stops it with the stores released, so the next open is not refused.
+/// Red edit: wrap an open's engine without the driver (the old bare
+/// `Arc::new(RwLock::new(..))`), and the open's check fails.
+#[tokio::test(flavor = "multi_thread")]
+async fn every_open_runs_the_cadence_driver_and_a_close_lets_it_go() {
+    let (_dir, state, node) = offline("cadence").await;
+    let password = engine_session::test_password();
+    let mut eng = state.engine.lock().await;
+    let daemon = EngineNode::of(&state, &node).await;
+    let wallet_dir = state.wallet_dir().await.unwrap();
+    eng.create(&wallet_dir, "w", &password, NetworkType::Testnet, &daemon)
+        .await
+        .expect("a wallet made offline");
+    assert!(eng.cadence_armed(), "a create runs the driver");
+
+    eng.close().await.expect("it closes");
+    assert!(!eng.cadence_armed(), "a close stops the driver");
+    eng.open(&wallet_dir, "w", &password, NetworkType::Testnet, &daemon)
+        .await
+        .expect("it opens again at once");
+    assert!(eng.cadence_armed(), "an open runs the driver");
+
+    // What the stake itself answers, with no node to answer it, is not
+    // this test's subject: the reopen it makes is.
+    let first = eng
+        .stake(&password, shekyl_units::AtomicUnits::from_raw(1))
+        .await;
+    assert!(
+        eng.stake_engine_resident().await && eng.cadence_armed(),
+        "the stake's reopen runs the driver with its stake engine; it answered {first:?}"
+    );
+
+    eng.close().await.expect("the staker closes");
+    assert!(!eng.cadence_armed(), "a close stops the staker's driver");
+    eng.open(&wallet_dir, "w", &password, NetworkType::Testnet, &daemon)
+        .await
+        .expect("the staker opens again at once");
+    assert!(eng.cadence_armed(), "a staker's open runs the driver");
+    eng.close().await.expect("it closes");
+}
+
 /// **An open reads its network and that network's folder in one go.**
 /// A wallet made in testnet's folder is opened while the state is on
 /// mainnet, and the network is switched to testnet while the open waits
