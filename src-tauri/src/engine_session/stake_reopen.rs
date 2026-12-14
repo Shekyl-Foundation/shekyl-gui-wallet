@@ -98,7 +98,9 @@ impl EngineSession {
                 tasks,
             );
             self.begin_catch_up().await;
-            return Err(format!("could not close for stake activation: {e}"));
+            return Err(format!(
+                "the wallet could not close to stake ({e}); it is still open — stake again"
+            ));
         }
         // Awaited, not dropped: the reopen below opens the same stores, and
         // a store still held is refused, not waited on.
@@ -154,7 +156,7 @@ impl EngineSession {
                             );
                             self.begin_catch_up().await;
                             Err(format!(
-                                "stake activation reopen failed ({e}); wallet remains open — retry"
+                                "the wallet could not reopen to stake ({e}); it is still open — stake again"
                             ))
                         }
                         // The tasks could not start, so this open does not
@@ -164,7 +166,7 @@ impl EngineSession {
                         Err(scan_err) => {
                             self.clear_open();
                             Err(format!(
-                                "stake activation reopen failed ({e}) and restore failed ({scan_err}); \
+                                "the wallet could not reopen to stake ({e}) nor open again ({scan_err}); \
                                  open the wallet again"
                             ))
                         }
@@ -172,7 +174,7 @@ impl EngineSession {
                     Err(restore_err) => {
                         self.clear_open();
                         Err(format!(
-                            "stake activation reopen failed ({e}) and restore failed ({restore_err}); \
+                            "the wallet could not reopen to stake ({e}) nor open again ({restore_err}); \
                              open the wallet again"
                         ))
                     }
@@ -181,16 +183,19 @@ impl EngineSession {
         };
 
         // On-demand scan under intent. A dark scan leaves the wallet open:
-        // the next activation finds no scan and reopens. A target that cannot
+        // the next stake finds no scan and reopens. A target that cannot
         // be built is that same dark scan — the node is an input to it. The
-        // cadence driver runs either way: its legs are not the scan's.
-        // Serving is best-effort here, so a serving host that does not start
-        // cannot block the stake the person is making; the driver's serving
-        // leg tries again at the next block.
+        // cadence driver and the serving host run either way: they are not
+        // the scan's, and the reopen took down the serving host an earlier
+        // stake had, so a stake already bonded is served again whatever the
+        // scan does. Serving is best-effort here, so a serving host that
+        // does not start cannot block the stake the person is making; the
+        // driver's serving leg tries again at the next block.
         let (shared, cadence) = engine.into_shared(&tor_file);
-        match arm_intent_scan(&shared).await {
+        let scan = arm_intent_scan(&shared).await;
+        serve_or_leave_it_to_the_driver(&shared, &cadence, &tor_file).await;
+        match scan {
             Ok(handle) => {
-                serve_or_leave_it_to_the_driver(&shared, &cadence, &tor_file).await;
                 let tasks = OpenTasks {
                     cadence: Some(cadence),
                     pscan: Some(handle),
@@ -225,7 +230,7 @@ impl EngineSession {
                 );
                 self.begin_catch_up().await;
                 Err(format!(
-                    "persona scan failed to start ({e}); wallet remains open — retry activation"
+                    "the stake's scan did not start ({e}); the wallet is still open — stake again"
                 ))
             }
         }
