@@ -28,7 +28,33 @@ use super::{
 };
 
 impl EngineSession {
-    /// SA-R1-a: verify password, close, reopen with first-stake intent, start P-scan.
+    /// The open wallet's password check: `password` against the sealed keys
+    /// of the handle that is already open, a wrong one refusing with the
+    /// wallet still open.
+    pub(super) async fn verify_password(&self, password: &[u8]) -> Result<(), String> {
+        // The check reads a snapshot of the sealed bytes from the handle
+        // that is already open — no second file read, no lock to take — and
+        // the read guard is released before the verify, because verifying
+        // runs the full Argon2id KDF and a reopen after it needs sole
+        // ownership of the engine. Same shape as `shekyl-wallet-rpc`'s
+        // stake choreography.
+        let envelope = {
+            let shared = self
+                .engine
+                .as_ref()
+                .ok_or_else(|| "No wallet is open".to_string())?;
+            let engine = shared.read().await;
+            engine.file().sealed_keys_envelope()
+        };
+        tokio::task::block_in_place(|| envelope.verify_password(password)).map_err(|e| match e {
+            shekyl_engine_file::WalletFileError::Envelope(_) => "incorrect password".to_string(),
+            other => format!("password verification failed: {other}"),
+        })
+    }
+
+    /// SA-R1-a: close, reopen with first-stake intent, start P-scan. The
+    /// caller has checked `password` ([`Self::verify_password`]), so a typo
+    /// can never log the operator out.
     pub(super) async fn reopen_with_stake_intent(
         &mut self,
         base: &std::path::Path,
@@ -38,30 +64,6 @@ impl EngineSession {
         password: Zeroizing<Vec<u8>>,
         slot: u32,
     ) -> Result<SharedEngine, String> {
-        // Verify-then-close: a wrong password refuses with the wallet still
-        // open, so a typo can never log the operator out. The check reads a
-        // snapshot of the sealed bytes from the handle that is already open
-        // — no second file read, no lock to take — and the read guard is
-        // released before the verify, because verifying runs the full
-        // Argon2id KDF and `Arc::try_unwrap` below needs sole ownership.
-        // Same shape as `shekyl-wallet-rpc`'s first-stake choreography.
-        let envelope = {
-            let shared = self
-                .engine
-                .as_ref()
-                .ok_or_else(|| "No wallet is open".to_string())?;
-            let engine = shared.read().await;
-            engine.file().sealed_keys_envelope()
-        };
-        tokio::task::block_in_place(|| envelope.verify_password(password.as_slice())).map_err(
-            |e| match e {
-                shekyl_engine_file::WalletFileError::Envelope(_) => {
-                    "incorrect password".to_string()
-                }
-                other => format!("password verification failed: {other}"),
-            },
-        )?;
-
         let daemon = make_daemon(daemon_node, network).await?;
 
         // The catch-up started at open holds the engine. It has to release

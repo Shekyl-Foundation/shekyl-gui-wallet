@@ -415,6 +415,11 @@ impl EngineSession {
             .ok_or_else(|| "Engine session missing wallet name".to_string())?;
 
         let password_z = Zeroizing::new(password.as_bytes().to_vec());
+        // Every stake asks for the password, so every stake checks it, a
+        // wrong one refusing with the wallet still open. The wallet RPC
+        // checks it only when it must reopen; here the card always asks,
+        // and a field that accepted any text would say something untrue.
+        self.verify_password(&password_z).await?;
 
         let (needs_intent_open, slot) = {
             let g = shared.read().await;

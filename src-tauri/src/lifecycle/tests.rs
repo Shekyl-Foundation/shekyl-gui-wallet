@@ -236,6 +236,33 @@ async fn the_node_s_manager_hears_of_an_open_and_of_a_close() {
     assert_eq!(node.open_wallet().await, None);
 }
 
+/// **A stake checks the password it asks for.** The Stake card always asks
+/// for the wallet's password, so every stake checks it: a wrong one refuses
+/// with the wallet still open, before anything is built or the wallet is
+/// closed for a reopen. Red edit: drop the `verify_password` call from
+/// `EngineSession::stake`, and the wrong password goes on to the reopen.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_stake_with_a_wrong_password_refuses_with_the_wallet_open() {
+    let (_dir, state, node) = offline("stake-password").await;
+    let password = engine_session::test_password();
+    let mut eng = state.engine.lock().await;
+    let daemon = EngineNode::of(&state, &node).await;
+    let wallet_dir = state.wallet_dir().await.unwrap();
+    eng.create(&wallet_dir, "w", &password, NetworkType::Testnet, &daemon)
+        .await
+        .expect("a wallet made offline");
+    let wrong = format!("{password}-not");
+    let refused = eng
+        .stake(&wrong, shekyl_units::AtomicUnits::from_raw(1))
+        .await
+        .expect_err("a wrong password refuses");
+    assert_eq!(refused, "incorrect password");
+    eng.primary_address()
+        .await
+        .expect("the wallet is still open after the refusal");
+    eng.close().await.expect("it closes");
+}
+
 /// **An open reads its network and that network's folder in one go.**
 /// A wallet made in testnet's folder is opened while the state is on
 /// mainnet, and the network is switched to testnet while the open waits

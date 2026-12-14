@@ -177,6 +177,47 @@ describe("Staking (the stake card)", () => {
     });
     expect(await screen.findByText(/Stake sent \(slot 0/)).toBeInTheDocument();
   });
+
+  // A second stake is a new funding send, not a refusal, so a double click
+  // must send once: the first click disables the button before the second
+  // arrives. Red edit: drop `!staking` from `canStake`.
+  it("sends one stake for a double click", async () => {
+    const user = userEvent.setup();
+    let stakes = 0;
+    let answer: (value: unknown) => void = () => {};
+    vi.mocked(invoke).mockImplementation((cmd: string) => {
+      if (cmd === "list_shards") {
+        return Promise.resolve(NO_SHARDS);
+      }
+      if (cmd === "get_staker_status") {
+        return Promise.resolve({
+          staking_enabled: false,
+          has_stake_engine: false,
+          bonded_slot_count: 0,
+          has_pscan: false,
+        });
+      }
+      if (cmd === "get_staking_view") {
+        return Promise.resolve(notStakingView());
+      }
+      if (cmd === "stake") {
+        stakes += 1;
+        // Held open, as a funding send is while it is built and sent.
+        return new Promise((resolve) => {
+          answer = resolve;
+        });
+      }
+      return Promise.resolve(null);
+    });
+    renderStaking({ phase: "ready", walletName: "alice" });
+    await user.type(await screen.findByLabelText("Amount to stake (SKL)"), "2.5");
+    await user.type(screen.getByPlaceholderText("Wallet password"), "pw");
+    await user.dblClick(screen.getByRole("button", { name: "Stake" }));
+    expect(stakes).toBe(1);
+    answer({ slot: 0, funding_tx: "ab".repeat(32), state: "pending_dispatch" });
+    expect(await screen.findByText(/Stake sent \(slot 0/)).toBeInTheDocument();
+    expect(stakes).toBe(1);
+  });
 });
 
 /** A chain health whose only varying field is the one the page polls on. */
