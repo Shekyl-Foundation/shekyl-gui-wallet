@@ -4804,6 +4804,7 @@ dependencies = [
  "shekyl-service-install",
  "shekyl-win-sec",
  "toml 1.2.1+spec-1.1.0",
+ "zeroize",
 ]
 
 [[package]]
@@ -5436,6 +5437,7 @@ dependencies = [
  "shekyl-network",
  "shekyl-os-account",
  "shekyl-win-sec",
+ "socket2",
 ]
 
 [[package]]
