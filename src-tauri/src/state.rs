@@ -121,6 +121,10 @@ pub struct AppState {
     /// hears of opens and closes in the order they happened. Lock order:
     /// this guard, then the fields above, then the manager.
     pub engine: tokio::sync::Mutex<engine_session::EngineSession>,
+    /// The Tor a stake's serving host runs, which the session reads at
+    /// each open. Set once when the app starts, before the window opens, so
+    /// no open reads it unset; unset is core's discovery.
+    pub tor_file: engine_session::TorFileCell,
 }
 
 /// The network the wallet is on, and the node on another computer the
@@ -164,6 +168,7 @@ impl AppState {
             .as_ref()
             .and_then(|kept| crate::remote_node::restore(kept, &root, net.network()));
         let resolved = gui_config::resolve_wallet_dir(saved);
+        let tor_file = engine_session::TorFileCell::default();
         Self {
             pointing: RwLock::new(Pointing {
                 network: net,
@@ -177,7 +182,10 @@ impl AppState {
             wallet_dir_warning: RwLock::new(resolved.fallback_from),
             wallet_open: RwLock::new(false),
             wallet_name: RwLock::new(None),
-            engine: tokio::sync::Mutex::new(engine_session::EngineSession::new()),
+            engine: tokio::sync::Mutex::new(engine_session::EngineSession::with_tor_file(
+                tor_file.clone(),
+            )),
+            tor_file,
         }
     }
 

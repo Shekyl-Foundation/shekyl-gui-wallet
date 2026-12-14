@@ -15,16 +15,16 @@
 //! `{name}.wallet` + `{name}.wallet.keys` under the configured wallet dir.
 
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use crate::engine_daemon::{make_daemon, EngineNode};
 use crate::engine_errors::{map_open_err, map_stake_err, open_refusal, OpenRefusal};
 use shekyl_crypto_pq::wallet_envelope::KdfParams;
 use shekyl_engine_core::{
-    BalanceView, Capability, CapabilityInput, Credentials, DaemonClient, DrainBalanceReadError,
-    Engine, EngineCreateParams, Network, OpenedEngine, PScanHandle, SoloSigner, StakeFacade,
-    StakePosture,
+    BalanceView, CadenceHandle, Capability, CapabilityInput, Credentials, DaemonClient,
+    DrainBalanceReadError, Engine, EngineCreateParams, Network, OpenedEngine, PScanHandle,
+    ServingStartError, SoloSigner, StakeFacade, StakePosture, TorFile,
 };
 use shekyl_engine_file::paths::keys_path_from;
 use shekyl_engine_file::SafetyOverrides;
@@ -45,10 +45,58 @@ mod stake_reopen;
 /// Shared Engine handle (same shape as wallet-rpc `SharedEngine`).
 pub type SharedEngine = Arc<RwLock<Engine<SoloSigner>>>;
 
+/// The Tor a stake's serving host runs, named once when the app starts:
+/// the bundled one, or none, and then core discovers one (`TorFile`).
+pub(crate) type TorFileCell = Arc<OnceLock<TorFile>>;
+
+/// Name the bundled Tor for every serving host this run starts. With none
+/// bundled the cell stays unset and core discovers one, as the node does.
+/// The launcher names only a bundled file it found, so core refuses one
+/// only if it went in between; that is said, and discovery stands.
+pub(crate) fn name_serving_tor(cell: &TorFileCell, bundled: Option<PathBuf>) {
+    let Some(path) = bundled else {
+        return;
+    };
+    match TorFile::from_option(Some(path)) {
+        Ok(tor_file) => {
+            if cell.set(tor_file).is_err() {
+                warn!("the serving host's Tor was already named; the first stands");
+            }
+        }
+        Err(refused) => warn!(%refused, "the bundled Tor is not named for serving"),
+    }
+}
+
+/// The open wallet's background tasks, the same pair as wallet-rpc's.
+///
+/// The cadence driver is core's (`ENGINE_CADENCE_DRIVER.md`): it posts a
+/// stopped stake's release once its cooldown ends, carries the serving host,
+/// and runs the submit and pending-outcome legs. The persona scan is the
+/// staker's. Dropping a handle only cancels its task; [`Self::shutdown`]
+/// waits for each to exit, the driver first, so serving is down before the
+/// engine is taken back.
+#[derive(Default)]
+struct OpenTasks {
+    cadence: Option<CadenceHandle>,
+    pscan: Option<PScanHandle>,
+}
+
+impl OpenTasks {
+    async fn shutdown(self) {
+        if let Some(cadence) = self.cadence {
+            cadence.shutdown().await;
+        }
+        if let Some(pscan) = self.pscan {
+            pscan.shutdown().await;
+        }
+    }
+}
+
 /// In-process Engine session for the desktop wallet.
 pub struct EngineSession {
     engine: Option<SharedEngine>,
-    pscan: Option<PScanHandle>,
+    tasks: OpenTasks,
+    tor_file: TorFileCell,
     name: Option<String>,
     /// Engine file base (`…/{name}.wallet`) for credentialed reopen.
     base_path: Option<PathBuf>,
@@ -70,9 +118,16 @@ pub(crate) fn test_password() -> String {
 
 impl EngineSession {
     pub fn new() -> Self {
+        Self::with_tor_file(TorFileCell::default())
+    }
+
+    /// A session whose serving host runs the Tor `tor_file` is set to when
+    /// the app starts, before any wallet opens.
+    pub(crate) fn with_tor_file(tor_file: TorFileCell) -> Self {
         Self {
             engine: None,
-            pscan: None,
+            tasks: OpenTasks::default(),
+            tor_file,
             name: None,
             base_path: None,
             network: None,
@@ -135,19 +190,21 @@ impl EngineSession {
         network: Network,
         daemon_node: &EngineNode,
         shared: SharedEngine,
-        pscan: Option<PScanHandle>,
+        tasks: OpenTasks,
     ) {
         self.engine = Some(shared);
-        self.pscan = pscan;
+        self.tasks = tasks;
         self.name = Some(name.to_owned());
         self.base_path = Some(base);
         self.network = Some(network);
         self.daemon_node = Some(daemon_node.clone());
     }
 
+    /// Every caller has shut the tasks down first, waiting for them to
+    /// exit. The reset here is for a session that held none.
     fn clear_open(&mut self) {
         self.engine = None;
-        self.pscan = None;
+        self.tasks = OpenTasks::default();
         self.name = None;
         self.base_path = None;
         self.network = None;
@@ -263,8 +320,8 @@ impl EngineSession {
         drop(seed);
         drop(password);
         let capability = engine.capability();
-        let (shared, pscan) = wrap_and_start_pscan(engine).await?;
-        self.remember_open(&name, base, network, &daemon_node, shared, pscan);
+        let (shared, tasks) = wrap_and_start_tasks(engine, &self.tor_file()).await?;
+        self.remember_open(&name, base, network, &daemon_node, shared, tasks);
         // Same as open: the page returns now. Waiting here is the freeze
         // on a long chain, and the window thread cannot close through it.
         self.begin_catch_up().await;
@@ -326,8 +383,8 @@ impl EngineSession {
         };
         let facts = WalletFacts::opened(engine.capability(), ledger);
 
-        let (shared, pscan) = wrap_and_start_pscan(engine).await?;
-        self.remember_open(name, base, engine_net, daemon_node, shared, pscan);
+        let (shared, tasks) = wrap_and_start_tasks(engine, &self.tor_file()).await?;
+        self.remember_open(name, base, engine_net, daemon_node, shared, tasks);
         // The page opens now. The scan keeps going, and the header says
         // syncing while the node, or this wallet, is still catching up.
         // Waiting here held the session lock for the whole scan, and the
@@ -350,9 +407,7 @@ impl EngineSession {
             self.clear_open();
             return Ok(());
         };
-        if let Some(handle) = self.pscan.take() {
-            handle.shutdown().await;
-        }
+        std::mem::take(&mut self.tasks).shutdown().await;
         let lock = Arc::try_unwrap(shared)
             .map_err(|_| "cannot close: wallet engine still in use by another task".to_string())?;
         let engine = lock.into_inner();
@@ -379,7 +434,7 @@ impl EngineSession {
             staking_enabled: staking.staking_enabled,
             has_stake_engine: g.has_stake_engine(),
             bonded_slot_count,
-            has_pscan: self.pscan.is_some(),
+            has_pscan: self.tasks.pscan.is_some(),
         })
     }
 
@@ -467,7 +522,21 @@ impl EngineSession {
         let Some(shared) = self.engine.as_ref() else {
             return false;
         };
-        shared.read().await.has_stake_engine() && self.pscan.is_some()
+        shared.read().await.has_stake_engine() && self.tasks.pscan.is_some()
+    }
+
+    /// Whether the open wallet's cadence driver is running.
+    #[cfg(test)]
+    pub(crate) fn cadence_armed(&self) -> bool {
+        self.tasks.cadence.is_some()
+    }
+
+    /// The Tor named when the app started, else discovery.
+    fn tor_file(&self) -> TorFile {
+        self.tor_file
+            .get()
+            .cloned()
+            .unwrap_or_else(TorFile::discover)
     }
 
     /// Start the catch-up and return. The scan runs on [`Self::catch_up`].
@@ -747,39 +816,103 @@ pub struct CreatedSession {
     pub facts: WalletFacts,
 }
 
-/// Wrap the engine and start its staking scan, or abort the open.
+/// Wrap the engine with core's cadence driver ([`Engine::into_shared`]),
+/// then start a staker's persona scan and serving host, or abort the open.
+/// The same choreography as wallet-rpc's `wrap_and_start_tasks`.
 ///
-/// The scan reads through the engine's own daemon: a stake is signed when
-/// it comes due, and signing fills the shards the bond owes from it
-/// (RT-W12). The stores are released, so the aborted open can be retried.
-async fn wrap_and_start_pscan(
+/// The driver runs for every wallet: it posts a stopped stake's release
+/// once its cooldown ends, so without it the collateral stays bonded and
+/// `collect_unstaked` finds nothing to collect. The scan reads through the
+/// engine's own daemon: a stake is signed when it comes due, and signing
+/// fills the shards the bond owes from it (RT-W12). A staker whose scan
+/// cannot load, or whose serving host cannot be configured, does not open
+/// (fail-closed: holdings not served accrue misses toward a slash). The
+/// tasks are shut down and the stores released, so the aborted open can be
+/// retried.
+async fn wrap_and_start_tasks(
     engine: Engine<SoloSigner>,
-) -> Result<(SharedEngine, Option<PScanHandle>), String> {
-    let shared: SharedEngine = Arc::new(RwLock::new(engine));
-    match arm_staker_scan(&shared).await {
-        Ok(handle) => Ok((shared, handle)),
+    tor_file: &TorFile,
+) -> Result<(SharedEngine, OpenTasks), String> {
+    let (shared, cadence) = engine.into_shared(tor_file);
+    let pscan = match arm_staker_scan(&shared).await {
+        Ok(handle) => handle,
         Err(e) => {
             warn!(
                 error = %e,
                 "staker P-scan failed to start; aborting open (fail-closed)"
             );
-            release_uninstalled(shared).await;
-            Err(format!(
+            let tasks = OpenTasks {
+                cadence: Some(cadence),
+                pscan: None,
+            };
+            release_uninstalled(shared, tasks).await;
+            return Err(format!(
                 "staker P-scan failed to load; open aborted (fail-closed): {e}"
-            ))
+            ));
+        }
+    };
+    match StakeFacade::start_serving_if_staker(shared.clone(), tor_file).await {
+        Ok(Some(handle)) => cadence.adopt_serving(handle),
+        // `None`: nothing to serve. `AlreadyRunning`: the driver's first
+        // tick started it and parked the handle itself.
+        Ok(None) | Err(ServingStartError::AlreadyRunning) => {}
+        Err(e) => {
+            warn!(
+                error = %e,
+                "the stake's serving host could not start; aborting open (fail-closed)"
+            );
+            let tasks = OpenTasks {
+                cadence: Some(cadence),
+                pscan,
+            };
+            release_uninstalled(shared, tasks).await;
+            return Err(format!(
+                "the stake's serving host could not start; open aborted (fail-closed): {e}"
+            ));
         }
     }
+    let tasks = OpenTasks {
+        cadence: Some(cadence),
+        pscan,
+    };
+    Ok((shared, tasks))
 }
 
-/// Re-arm the scan after a close that did not finish. A scan that cannot
-/// start leaves the wallet open with no scan.
-async fn restart_pscan(shared: &SharedEngine) -> Option<PScanHandle> {
-    match arm_staker_scan(shared).await {
+/// Re-arm the tasks after a close that did not finish. The wallet stays
+/// open whatever starts: the cadence driver always does
+/// ([`Engine::start_cadence`]), and a scan or serving host that cannot
+/// start is logged, the driver's serving leg trying again at the next block.
+async fn restart_tasks(shared: &SharedEngine, tor_file: &TorFile) -> OpenTasks {
+    let cadence = Engine::start_cadence(shared, tor_file).await;
+    let pscan = match arm_staker_scan(shared).await {
         Ok(handle) => handle,
         Err(e) => {
             warn!(error = %e, "failed to re-arm P-scan while restoring open wallet");
             None
         }
+    };
+    serve_or_leave_it_to_the_driver(shared, &cadence, tor_file).await;
+    OpenTasks {
+        cadence: Some(cadence),
+        pscan,
+    }
+}
+
+/// Start a staker's serving host where a failure must not close the
+/// wallet: the driver's serving leg tries again at the next block.
+async fn serve_or_leave_it_to_the_driver(
+    shared: &SharedEngine,
+    cadence: &CadenceHandle,
+    tor_file: &TorFile,
+) {
+    match StakeFacade::start_serving_if_staker(shared.clone(), tor_file).await {
+        Ok(Some(handle)) => cadence.adopt_serving(handle),
+        Ok(None) | Err(ServingStartError::AlreadyRunning) => {}
+        Err(e) => warn!(
+            error = %e,
+            "the stake's serving host did not start; the cadence driver tries again at the \
+             next block"
+        ),
     }
 }
 
@@ -806,13 +939,14 @@ async fn arm_intent_scan(shared: &SharedEngine) -> Result<PScanHandle, String> {
         .map_err(|e| e.to_string())
 }
 
-/// Release an engine this session is not keeping. Awaited so a later open
-/// is not refused as locked.
-async fn release_uninstalled(shared: SharedEngine) {
+/// Release an engine this session is not keeping, after its tasks have
+/// exited. Awaited so a later open is not refused as locked.
+async fn release_uninstalled(shared: SharedEngine, tasks: OpenTasks) {
+    tasks.shutdown().await;
     match Arc::try_unwrap(shared) {
         Ok(lock) => lock.into_inner().release().await,
         Err(still_shared) => {
-            warn!("engine still shared after a scan failed to arm; dropping it without waiting");
+            warn!("engine still shared after its open was aborted; dropping it without waiting");
             drop(still_shared);
         }
     }
@@ -821,6 +955,28 @@ async fn release_uninstalled(shared: SharedEngine) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The serving host's Tor is the bundled file when there is one, and
+    /// discovery otherwise. A path core refuses names nothing.
+    #[test]
+    fn the_serving_tor_is_the_bundled_file_or_discovery() {
+        let none = TorFileCell::default();
+        name_serving_tor(&none, None);
+        assert!(none.get().is_none(), "no bundled Tor is discovery");
+
+        let refused = TorFileCell::default();
+        name_serving_tor(&refused, Some(PathBuf::from("tor")));
+        assert!(refused.get().is_none(), "a relative path names nothing");
+
+        let bundled = TorFileCell::default();
+        let file = std::env::current_exe().expect("the test binary is a file");
+        name_serving_tor(&bundled, Some(file.clone()));
+        let named = format!("{:?}", bundled.get().expect("the bundled file is named"));
+        assert!(
+            named.contains(&*file.to_string_lossy()),
+            "the named Tor is the bundled file: {named}"
+        );
+    }
 
     #[test]
     fn engine_wallet_base_appends_wallet_suffix() {

@@ -149,7 +149,6 @@ pub fn run() {
         .manage(state::AppState::on(startup_network, settings, root))
         .manage(clipboard::ClipboardOwner::new())
         .setup(move |app| {
-            main_window::open(app, webview_dir.clone())?;
             let resource_dir = app.path().resource_dir();
             if let Err(e) = &resource_dir {
                 // Without the resource directory the wallet cannot name its
@@ -158,6 +157,13 @@ pub fn run() {
                 tracing::warn!("no resource directory for the bundled Tor: {e}");
             }
             let env = daemon_manager::LaunchEnv::bundled(resource_dir.ok().as_deref());
+            // A stake's serving host runs the same Tor as the node, named
+            // before the window opens, so no wallet opens before it is.
+            engine_session::name_serving_tor(
+                &app.state::<state::AppState>().tor_file,
+                env.tor_file.clone(),
+            );
+            main_window::open(app, webview_dir.clone())?;
             let dm = daemon_manager::DaemonManager::new(config_dir, env);
             app.manage(dm.clone());
 
