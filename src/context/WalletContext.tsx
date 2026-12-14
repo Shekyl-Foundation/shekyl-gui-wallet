@@ -1,13 +1,11 @@
 import { useEffect, useRef, useState, useCallback, type ReactNode } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import {
-  asOpenRefusal,
   createdWalletFromWire,
   type WalletPhase,
   type WalletFileInfo,
   type OpenedWallet,
   type CreatedWalletWire,
-  type WalletNetwork,
 } from "../types/wallet";
 import type { WalletStatus } from "../types/daemon";
 import { WalletContext, type LockOutcome, type WalletDirResponse } from "./walletState";
@@ -17,32 +15,6 @@ function phaseFor(files: WalletFileInfo[]): WalletPhase {
   if (files.length === 0) return "no_wallet";
   if (files.length === 1) return "unlock";
   return "select_wallet";
-}
-
-/** The wallet this process already has open, if the status read says so. */
-async function openWalletNow(): Promise<OpenedWallet["wallet"] | null> {
-  try {
-    const status = await invoke<WalletStatus>("get_wallet_status");
-    if (!status?.wallet_open || !status.wallet_name) return null;
-    return {
-      name: status.wallet_name,
-      capability: "FULL",
-      network: walletNetwork(status.network),
-    };
-  } catch {
-    return null;
-  }
-}
-
-function walletNetwork(name: string): WalletNetwork {
-  switch (name.toUpperCase()) {
-    case "TESTNET":
-      return "TESTNET";
-    case "STAGENET":
-      return "STAGENET";
-    default:
-      return "MAINNET";
-  }
 }
 
 export function WalletProvider({ children }: { children: ReactNode }) {
@@ -166,27 +138,17 @@ export function WalletProvider({ children }: { children: ReactNode }) {
   const openWallet = useCallback(
     async (filename: string, password: string) => {
       setError(null);
-      try {
-        const opened = await invoke<OpenedWallet>("open_wallet", {
-          filename,
-          password,
-        });
-        setWalletName(opened.wallet.name);
-        setPhase("ready");
-        return opened;
-      } catch (e) {
-        // The wallet is already open in this process: the page was reloaded,
-        // or Unlock was used again. Go to that wallet instead of refusing.
-        if (asOpenRefusal(e).message === "A wallet is already open") {
-          const resumed = await openWalletNow();
-          if (resumed) {
-            setWalletName(resumed.name);
-            setPhase("ready");
-            return { wallet: resumed };
-          }
-        }
-        throw e;
-      }
+      // The backend answers an open of the wallet already open itself,
+      // behind that wallet's password. Any other open while a wallet is open
+      // is refused, and the refusal is the answer: the wallet already open
+      // is never handed to an unlock that did not give its password.
+      const opened = await invoke<OpenedWallet>("open_wallet", {
+        filename,
+        password,
+      });
+      setWalletName(opened.wallet.name);
+      setPhase("ready");
+      return opened;
     },
     [],
   );

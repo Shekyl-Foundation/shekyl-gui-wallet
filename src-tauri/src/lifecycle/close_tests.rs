@@ -80,6 +80,51 @@ async fn a_close_another_task_holds_leaves_the_wallet_open_as_it_was() {
     assert!(close_wallet_in(&state, &node).await.expect("it closes"));
 }
 
+/// **A close whose save cannot land leaves the wallet open, as it was.**
+/// The state file is written whole and renamed into place; a directory
+/// standing where it goes refuses that rename, for any account, root
+/// included. The close is refused with the wallet open and its driver
+/// running; once the way is clear the close saves, finishes, and the
+/// wallet opens again at once. Red edit: drop the reinstate on the save's
+/// refusal, and the session is left with no wallet.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_close_whose_save_cannot_land_leaves_the_wallet_open_as_it_was() {
+    let (_dir, state, node) = offline("close-save").await;
+    let password = engine_session::test_password();
+    let mut eng = state.engine.lock().await;
+    let daemon = EngineNode::of(&state, &node).await;
+    let wallet_dir = state.wallet_dir().await.unwrap();
+    eng.create(&wallet_dir, "w", &password, NetworkType::Testnet, &daemon)
+        .await
+        .expect("a wallet made offline");
+
+    let state_file = engine_session::engine_wallet_base(&wallet_dir, "w");
+    assert!(state_file.is_file(), "the subject: the wallet's state file");
+    std::fs::remove_file(&state_file).unwrap();
+    std::fs::create_dir(&state_file).unwrap();
+    std::fs::write(state_file.join("in-the-way"), b"").unwrap();
+
+    let refused = eng
+        .close()
+        .await
+        .expect_err("a save that cannot land refuses the close");
+    assert!(refused.contains("it is still open"), "{refused}");
+    assert!(eng.is_open(), "the refused close keeps the wallet");
+    assert!(
+        eng.cadence_armed(),
+        "the refused close starts the driver again"
+    );
+
+    std::fs::remove_dir_all(&state_file).unwrap();
+    eng.close()
+        .await
+        .expect("the save lands once the way is clear");
+    eng.open(&wallet_dir, "w", &password, NetworkType::Testnet, &daemon)
+        .await
+        .expect("the stores were released: it opens again at once");
+    eng.close().await.expect("it closes");
+}
+
 /// **A stake whose close another task holds keeps the wallet open, as it
 /// was.** The stake's reopen closes the wallet the way every close does,
 /// so a held engine refuses the stake with the wallet still open, its

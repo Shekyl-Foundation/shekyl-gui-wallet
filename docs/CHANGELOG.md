@@ -18,8 +18,10 @@
   - **A stake closes and reopens the wallet with the same steps.**
   - **Quitting the app always saves and closes the wallet.** This includes
     quitting while a send is outstanding.
-  - **The open wallet asks for its own password again.** Unlocking it
-    again, for example after a page reload, is refused for a wrong one.
+  - **An unlock never opens a wallet without its password.** Unlocking the
+    wallet that is already open checks its password and refuses a wrong
+    one. Unlocking a different wallet while one is open is refused, and
+    the wallet already open is not shown instead.
 
 - **The wallet finds "this computer"'s service the way core does, and a
   service's leftover record no longer stops it.** The wallet now asks
