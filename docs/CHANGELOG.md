@@ -2,6 +2,12 @@
 
 ## [Unreleased]
 
+- **Every command the wallet shows a node's operator names the wallet's
+  network.** The enrollment command, the command that adds a missing
+  grant, and the refusals that ask for enrollment again now read
+  `shekyl-cli --network <network> ...`. Before, they named no network, so
+  on testnet or stagenet the operator who ran one enrolled the wallet on
+  mainnet's node instead.
 - **Opening, closing and quitting always leave the wallet in one known
   state.**
   - **Every open runs core's background driver.** The driver posts a

@@ -265,7 +265,10 @@ mod tests {
     #[test]
     fn a_stake_channel_fault_keeps_its_enrollment_remedy() {
         let not_enrolled = map_stake_err(StakeError::Daemon(DaemonFault::Channel(
-            shekyl_rpc_client::WalletChannelFault::NotEnrolled([7; 32]),
+            shekyl_rpc_client::WalletChannelFault::NotEnrolled {
+                network: shekyl_rpc_client::Network::Testnet,
+                fingerprint: [7; 32],
+            },
         )));
         assert!(
             not_enrolled.contains("rpc client add"),

@@ -292,12 +292,12 @@ pub struct NodeAccess {
 /// # Errors
 ///
 /// The key file could not be read or made, in core's words.
-pub fn key_access(key_file: &Path) -> Result<NodeAccess, String> {
+pub fn key_access(network: Network, key_file: &Path) -> Result<NodeAccess, String> {
     let (key, _origin) = load_or_create_client_key(key_file)?;
-    let fingerprint = *key.public().fingerprint().as_bytes();
+    let fingerprint = fingerprint_hex(key.public());
     Ok(NodeAccess {
-        fingerprint: fingerprint_hex(key.public()),
-        command: shekyl_rpc_client::enrollment_command(&fingerprint),
+        command: shekyl_rpc_client::enrollment_command(network, &fingerprint),
+        fingerprint,
     })
 }
 
@@ -446,7 +446,10 @@ mod tests {
         else {
             panic!("a remote node is a channel");
         };
-        assert!(core.bundle().is_ok(), "the kept copy outlives the source");
+        assert!(
+            core.bundle(Network::Testnet).is_ok(),
+            "the kept copy outlives the source"
+        );
         assert_eq!(
             key_file,
             Some(shekyl_rpc_transport::channel::key_file_in(
@@ -536,11 +539,13 @@ mod tests {
     fn the_account_key_is_made_once_and_read_after() {
         let dir = scratch("key");
         let key = dir.0.join("client.key");
-        let first = key_access(&key).unwrap();
-        let again = key_access(&key).unwrap();
+        let first = key_access(Network::Testnet, &key).unwrap();
+        let again = key_access(Network::Testnet, &key).unwrap();
         assert_eq!(first, again);
         assert_eq!(first.fingerprint.len(), 64);
         assert!(first.command.contains(&first.fingerprint), "{first:?}");
-        assert!(first.command.starts_with("shekyl-cli rpc client add "));
+        assert!(first
+            .command
+            .starts_with("shekyl-cli --network testnet rpc client add "));
     }
 }

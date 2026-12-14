@@ -249,7 +249,7 @@ pub async fn node_access(
 ) -> Result<NodeAccess, String> {
     let net = NetworkType::from_name(&network)
         .ok_or("Invalid network: must be mainnet, testnet, or stagenet")?;
-    crate::remote_node::key_access(&state.root.client_key_file(net.network())?)
+    crate::remote_node::key_access(net.network(), &state.root.client_key_file(net.network())?)
 }
 
 /// Connect to the node again, so the next read asks it anew. How an
