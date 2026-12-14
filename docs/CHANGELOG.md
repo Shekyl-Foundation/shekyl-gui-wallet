@@ -4,7 +4,8 @@
 
 - **Every command the wallet shows a node's operator names the wallet's
   network.** The enrollment command, the command that adds a missing
-  grant, and the refusals that ask for enrollment again now read
+  grant, the refusals that ask for enrollment again, and the bundle export
+  a missing or unreadable bundle asks for now read
   `shekyl-cli --network <network> ...`. Before, they named no network, so
   on testnet or stagenet the operator who ran one enrolled the wallet on
   mainnet's node instead.
