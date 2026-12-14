@@ -236,30 +236,55 @@ async fn the_node_s_manager_hears_of_an_open_and_of_a_close() {
     assert_eq!(node.open_wallet().await, None);
 }
 
-/// **A stake checks the password it asks for.** The Stake card always asks
-/// for the wallet's password, so every stake checks it: a wrong one refuses
-/// with the wallet still open, before anything is built or the wallet is
-/// closed for a reopen. Red edit: drop the `verify_password` call from
-/// `EngineSession::stake`, and the wrong password goes on to the reopen.
+/// **A stake checks the password it asks for, with or without the stake
+/// engine running.** The Stake card always asks for the wallet's password,
+/// so every stake checks it and a wrong one refuses with the wallet still
+/// open. First before any stake, when the stake would reopen the wallet
+/// for the stake engine; then after a stake with the right password has
+/// left the engine running, when the stake goes straight to it (the case
+/// the old code accepted any text in). Red edit: drop the
+/// `verify_password` call from `EngineSession::stake`, and the second
+/// wrong password is not refused for the password.
 #[tokio::test(flavor = "multi_thread")]
-async fn a_stake_with_a_wrong_password_refuses_with_the_wallet_open() {
+async fn a_stake_with_a_wrong_password_refuses_with_the_engine_running_or_not() {
     let (_dir, state, node) = offline("stake-password").await;
     let password = engine_session::test_password();
+    let wrong = format!("{password}-not");
+    let amount = shekyl_units::AtomicUnits::from_raw(1);
     let mut eng = state.engine.lock().await;
     let daemon = EngineNode::of(&state, &node).await;
     let wallet_dir = state.wallet_dir().await.unwrap();
     eng.create(&wallet_dir, "w", &password, NetworkType::Testnet, &daemon)
         .await
         .expect("a wallet made offline");
-    let wrong = format!("{password}-not");
+
+    assert!(!eng.stake_engine_resident().await);
     let refused = eng
-        .stake(&wrong, shekyl_units::AtomicUnits::from_raw(1))
+        .stake(&wrong, amount)
         .await
-        .expect_err("a wrong password refuses");
+        .expect_err("a wrong password refuses before the reopen");
     assert_eq!(refused, "incorrect password");
     eng.primary_address()
         .await
         .expect("the wallet is still open after the refusal");
+
+    // The right password reopens the wallet with its stake engine. What the
+    // stake itself then answers, with no node to answer it, is not this
+    // test's subject.
+    let first = eng.stake(&password, amount).await;
+    assert!(
+        eng.stake_engine_resident().await,
+        "a stake with the right password leaves the stake engine running; it answered {first:?}"
+    );
+    let refused = eng
+        .stake(&wrong, amount)
+        .await
+        .expect_err("a wrong password refuses with the engine running");
+    assert_eq!(refused, "incorrect password");
+    assert!(
+        eng.stake_engine_resident().await,
+        "the refusal leaves the engine running"
+    );
     eng.close().await.expect("it closes");
 }
 

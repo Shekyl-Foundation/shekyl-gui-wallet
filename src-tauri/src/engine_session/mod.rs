@@ -421,7 +421,7 @@ impl EngineSession {
         // and a field that accepted any text would say something untrue.
         self.verify_password(&password_z).await?;
 
-        let (needs_intent_open, slot) = {
+        let slot = {
             let g = shared.read().await;
             if g.capability() != Capability::Full {
                 return Err("staking requires a full-capability wallet".into());
@@ -429,9 +429,9 @@ impl EngineSession {
             // Always the monotone cursor: a stake funds a new persona, even
             // while an earlier one serves or cools down (SV-Q6).
             let slot = g.ledger().staking.monotone_current_slot_from_record();
-            let has_scan = self.pscan.is_some();
-            (!g.has_stake_engine() || !has_scan, slot)
+            slot
         };
+        let needs_intent_open = !self.stake_engine_resident().await;
 
         let shared = if needs_intent_open {
             drop(shared);
@@ -458,6 +458,16 @@ impl EngineSession {
             .map_err(map_stake_err)?;
 
         Ok(StakeOutcome::from(outcome))
+    }
+
+    /// Whether a stake goes straight to the stake engine: the wallet is
+    /// open with its stake engine and its persona scan running. Otherwise
+    /// [`Self::stake`] reopens the wallet with the stake intent first.
+    pub(crate) async fn stake_engine_resident(&self) -> bool {
+        let Some(shared) = self.engine.as_ref() else {
+            return false;
+        };
+        shared.read().await.has_stake_engine() && self.pscan.is_some()
     }
 
     /// Start the catch-up and return. The scan runs on [`Self::catch_up`].
