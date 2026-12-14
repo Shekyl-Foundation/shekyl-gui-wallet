@@ -2,6 +2,12 @@
 
 ## [Unreleased]
 
+- **ML-DSA comes from fips204 0.5.1 on crates.io, as shekyl-core's does.**
+  The wallet drops its `[patch]` of the Shekyl fork of fips204 0.5.0: the
+  0.5.1 release carries the fork's fixes (no conditional branch on a secret
+  coefficient with overflow checks on, GHSA-76g4-mq38-7mcv; `inv_ntt`
+  reduces its own input, GHSA-qm6h-6xvj-x26r), and the fork is retired
+  (shekyl-core #1838).
 - **A configured node folder keeps each network in its own subfolder,
   mainnet included.** When you choose where the wallet's node keeps its
   data, mainnet's chain is now in a `mainnet` folder inside it, as testnet's
