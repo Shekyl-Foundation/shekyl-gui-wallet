@@ -14,19 +14,19 @@
 //! (in-flight post) principal, and received-unspent rewards. Each of those
 //! amounts, and each staked output's amount, is
 //! [`AtomicUnitsString`] (a decimal string). Heights, slots, and
-//! gindexes stay raw integers. `in_flight` and `outcomes` use the same
-//! open-string spellings as `staking_info` (WR-Q1, WR-Q2); the sentences
+//! gindexes stay raw integers. `in_flight` and `outcomes` take their
+//! keywords from `shekyl-wallet-contract`, the owner `staking_info` reads
+//! them from too (WR-Q1, WR-Q2); the sentences
 //! come from the engine, and nothing here names a staking identity.
 //! A corrupt or version-mismatched seal is an `Err(String)` from the
 //! session method, never an empty view.
 
 use serde::Serialize;
-use shekyl_engine_core::{
-    InFlightRecord, InFlightState, ReportedOutcome, StakedOutput, StakingReadView,
-};
-use shekyl_engine_state::pending_post_block::{OutcomeKind, RecordKind};
-
+use shekyl_engine_core::{InFlightRecord, ReportedOutcome, StakedOutput, StakingReadView};
 use shekyl_units::AtomicUnitsString;
+use shekyl_wallet_contract::{
+    StakingOutcome, StakingOutcomeFunds, StakingRecordKind, StakingRecordState,
+};
 
 /// Wire projection of core [`StakingReadView`] (WI-RPC-1; GUI-PR3b).
 ///
@@ -143,64 +143,25 @@ impl From<StakingReadView> for StakingView {
     }
 }
 
-/// The wire name of a record kind. A release is `exit`, the word the user
-/// sees, matching `staking_info`.
-fn kind_wire(kind: RecordKind) -> &'static str {
-    match kind {
-        RecordKind::Post => "stake",
-        RecordKind::Claim => "claim",
-        RecordKind::Drain => "drain",
-        RecordKind::Release => "exit",
-    }
-}
-
 fn in_flight_view(record: &InFlightRecord) -> InFlightView {
-    let (state, funds_return_at) = match record.state {
-        // A stake not yet signed is `pending`; while it is due and waits,
-        // `reason` says why (core's `InFlightState::reason`).
-        InFlightState::Planned { .. } | InFlightState::Pending => ("pending", None),
-        InFlightState::Dispatched => ("dispatched", None),
-        InFlightState::Refused {
-            funds_return_at, ..
-        } => ("refused", Some(funds_return_at)),
-        InFlightState::Expired {
-            funds_return_at, ..
-        } => ("expired", Some(funds_return_at)),
-        InFlightState::Held => ("held", None),
-    };
     InFlightView {
-        kind: kind_wire(record.kind).to_owned(),
-        state: state.to_owned(),
+        kind: StakingRecordKind::from(record.kind).as_str().to_owned(),
+        state: StakingRecordState::from(record.state).as_str().to_owned(),
         dispatched_at_height: record.sends.map(|sends| sends.first_at_height.to_raw()),
         attempts: record.sends.map_or(0, |sends| sends.attempts),
-        funds_return_at: funds_return_at.map(|height| height.to_raw()),
+        funds_return_at: record.state.funds_return_at().map(|height| height.to_raw()),
         reason: record.state.reason(),
         reserved: record.reserved.map(AtomicUnitsString::from),
     }
 }
 
 fn outcome_view(outcome: &ReportedOutcome) -> StakingOutcomeView {
-    let name = match outcome.outcome {
-        OutcomeKind::Rejected(_) => "rejected",
-        OutcomeKind::Expired => "expired",
-        OutcomeKind::EndedUnconfirmed(_) => "ended_unconfirmed",
-        OutcomeKind::SpentElsewhere => "spent_elsewhere",
-        OutcomeKind::Withdrawn => "withdrawn",
-        OutcomeKind::Unbondable => "unbondable",
-        OutcomeKind::WaitedOut => "waited_out",
-        OutcomeKind::Unfunded => "unfunded",
-    };
     StakingOutcomeView {
-        kind: kind_wire(outcome.kind).to_owned(),
-        outcome: name.to_owned(),
+        kind: StakingRecordKind::from(outcome.kind).as_str().to_owned(),
+        outcome: StakingOutcome::from(outcome.outcome).as_str().to_owned(),
         reason: outcome.reason(),
         at_height: outcome.at_height.to_raw(),
-        funds: if outcome.returned_funds() {
-            "returned"
-        } else {
-            "none_held"
-        }
-        .to_owned(),
+        funds: StakingOutcomeFunds::from(outcome).as_str().to_owned(),
     }
 }
 

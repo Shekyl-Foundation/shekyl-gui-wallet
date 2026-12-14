@@ -29,6 +29,7 @@ use shekyl_engine_core::{
 use shekyl_engine_file::paths::keys_path_from;
 use shekyl_engine_file::SafetyOverrides;
 use shekyl_units::AtomicUnits;
+use shekyl_wallet_contract::StakingRecordState;
 use tokio::sync::RwLock;
 use tracing::warn;
 use zeroize::Zeroizing;
@@ -711,7 +712,7 @@ impl From<shekyl_engine_core::StakeOutcome> for StakeOutcome {
         Self {
             slot: o.p_slot,
             funding_tx: o.funding_tx.to_string(),
-            state: "pending",
+            state: StakingRecordState::Pending.as_str(),
         }
     }
 }
