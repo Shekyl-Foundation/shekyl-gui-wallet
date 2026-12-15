@@ -724,7 +724,7 @@ async fn a_read_from_before_a_switch_to_this_computer_holds_nothing() {
 #[tokio::test(flavor = "multi_thread")]
 async fn a_kept_node_whose_bundle_is_gone_is_said_and_never_read_around() {
     use crate::daemon_connection::import_for;
-    use crate::remote_node::{bundle_path, NO_BUNDLE};
+    use crate::remote_node::{bundle_path, no_bundle};
     use shekyl_rpc_client::wire::DaemonStatus;
     use shekyl_rpc_types::kinds::NoParams;
 
@@ -769,7 +769,7 @@ async fn a_kept_node_whose_bundle_is_gone_is_said_and_never_read_around() {
         crate::daemon_rpc::node_call::<DaemonStatus>(&state, &node, NoParams, "the status")
             .await
             .unwrap_err(),
-        NO_BUNDLE
+        no_bundle(shekyl_engine_core::Network::Testnet)
     );
     {
         let mut eng = state.engine.lock().await;
@@ -784,7 +784,11 @@ async fn a_kept_node_whose_bundle_is_gone_is_said_and_never_read_around() {
             )
             .await
             .err();
-        assert_eq!(refused.as_deref(), Some(NO_BUNDLE), "no wallet is made");
+        assert_eq!(
+            refused,
+            Some(no_bundle(shekyl_engine_core::Network::Testnet)),
+            "no wallet is made"
+        );
     }
 
     let applied = import_for(&state, &node, NetworkType::Testnet, &operator_copy)

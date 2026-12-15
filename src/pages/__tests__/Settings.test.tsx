@@ -19,7 +19,7 @@ const OPERATOR_WARNING =
 /** This account's key, as `node_access` reads it. */
 const ACCESS: NodeAccess = {
   fingerprint: "ab".repeat(32),
-  command: `shekyl-cli rpc client add ${"ab".repeat(32)} wallet`,
+  command: `shekyl-cli --network testnet rpc client add ${"ab".repeat(32)} wallet`,
 };
 
 /** A connection of the backend's shape. */

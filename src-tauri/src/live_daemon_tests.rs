@@ -338,7 +338,8 @@ async fn a_node_on_another_computer_is_read_over_its_channel_once_enrolled() {
     let d = start().await;
     let root = AccountRoot::Ready(d.dir.join("root"));
     let remote = d.named_in(&root).await;
-    let access = crate::remote_node::key_access(remote.key_file().unwrap()).unwrap();
+    let access =
+        crate::remote_node::key_access(Network::Regtest, remote.key_file().unwrap()).unwrap();
     let door = Pointed {
         door: Door::Remote(remote, Network::Regtest),
         generation: 0,
@@ -397,7 +398,8 @@ async fn a_missing_mining_grant_names_itself_and_the_command_that_adds_it() {
     let d = start().await;
     let root = AccountRoot::Ready(d.dir.join("root"));
     let remote = d.named_in(&root).await;
-    let access = crate::remote_node::key_access(remote.key_file().unwrap()).unwrap();
+    let access =
+        crate::remote_node::key_access(Network::Regtest, remote.key_file().unwrap()).unwrap();
     let door = Pointed {
         door: Door::Remote(remote, Network::Regtest),
         generation: 0,
@@ -412,7 +414,11 @@ async fn a_missing_mining_grant_names_itself_and_the_command_that_adds_it() {
         .expect_err("mine_status is outside the wallet preset");
     let missing = refused.missing.expect("the grant is named");
     assert_eq!(missing.grant, "mining-control");
-    let prefix = format!("shekyl-cli rpc client set {} ", access.fingerprint);
+    let prefix = format!(
+        "shekyl-cli --network {} rpc client set {} ",
+        Network::Regtest,
+        access.fingerprint
+    );
     let words: Vec<CeilingWord> = missing
         .command
         .strip_prefix(&prefix)

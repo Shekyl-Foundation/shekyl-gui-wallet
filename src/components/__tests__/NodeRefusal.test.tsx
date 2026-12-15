@@ -20,7 +20,7 @@ import { useDaemon } from "../../context/useDaemon";
 /** The backend's words for a key the node has not enrolled. */
 const NOT_ENROLLED =
   "This node has not enrolled this wallet yet. On the node's computer, its operator runs: " +
-  `shekyl-cli rpc client add ${"ab".repeat(32)} wallet`;
+  `shekyl-cli --network testnet rpc client add ${"ab".repeat(32)} wallet`;
 
 /** The backend's words for a runtime that has gone. */
 const RUNTIME_GONE =

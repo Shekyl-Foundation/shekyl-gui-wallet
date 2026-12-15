@@ -67,6 +67,14 @@ impl Door {
         }
     }
 
+    /// The network this door's node runs: the one every command shown for
+    /// its operator names.
+    pub(crate) fn network(&self) -> Network {
+        match self {
+            Self::Remote(_, network) | Self::Service(network, _) => *network,
+        }
+    }
+
     /// The account key this door presents, where the account has one.
     pub(crate) fn key_file(&self) -> Option<&std::path::Path> {
         match self {
@@ -373,11 +381,12 @@ fn missing_grant(e: &RpcError, rpc: &DaemonTransport, door: &Door) -> Option<Mis
         return None;
     };
     let (ceiling, _) = channel.granted()?;
-    let access = crate::remote_node::key_access(door.key_file()?).ok()?;
+    let access = crate::remote_node::key_access(door.network(), door.key_file()?).ok()?;
     let fingerprint = hex_fingerprint(&access.fingerprint)?;
     Some(MissingGrant {
         grant: grant.name(),
         command: shekyl_rpc_client::ceiling_command(
+            door.network(),
             &fingerprint,
             ceiling.union(GrantSet::of(&[grant])),
         ),
@@ -393,14 +402,20 @@ fn hex_fingerprint(text: &str) -> Option<[u8; 32]> {
 /// is said here.
 pub(crate) fn channel_words(fault: WalletChannelFault) -> String {
     match fault {
-        WalletChannelFault::NotEnrolled(fingerprint) => format!(
+        WalletChannelFault::NotEnrolled {
+            network,
+            fingerprint,
+        } => format!(
             "This node has not enrolled this wallet yet. On the node's computer, its operator \
              runs: {}",
-            enrollment_command(&fingerprint)
+            enrollment_command(network, &hex::encode(fingerprint))
         ),
-        WalletChannelFault::Revoked(fingerprint) => format!(
+        WalletChannelFault::Revoked {
+            network,
+            fingerprint,
+        } => format!(
             "This node no longer admits this wallet. To admit it again, its operator runs: {}",
-            enrollment_command(&fingerprint)
+            enrollment_command(network, &hex::encode(fingerprint))
         ),
         WalletChannelFault::NotTheDaemon => "The node at this address did not prove it is the \
              node whose bundle you imported. Check the address, and import the bundle again \
@@ -460,8 +475,14 @@ mod tests {
     fn a_refusal_every_read_meets_names_what_ends_it() {
         let channel = |fault| RpcError::Channel(fault, String::new());
         for acted_on in [
-            WalletChannelFault::NotEnrolled([7; 32]),
-            WalletChannelFault::Revoked([7; 32]),
+            WalletChannelFault::NotEnrolled {
+                network: Network::Testnet,
+                fingerprint: [7; 32],
+            },
+            WalletChannelFault::Revoked {
+                network: Network::Testnet,
+                fingerprint: [7; 32],
+            },
             WalletChannelFault::NotTheDaemon,
             WalletChannelFault::NotRecognised,
             WalletChannelFault::Local,
@@ -537,16 +558,33 @@ mod tests {
     #[test]
     fn channel_faults_are_said_without_option_names() {
         let fingerprint = [7u8; 32];
-        let command = enrollment_command(&fingerprint);
+        let network = Network::Testnet;
+        let command = enrollment_command(network, &hex::encode(fingerprint));
+        assert!(
+            command.starts_with("shekyl-cli --network testnet "),
+            "{command}"
+        );
         for fault in [
-            WalletChannelFault::NotEnrolled(fingerprint),
-            WalletChannelFault::Revoked(fingerprint),
+            WalletChannelFault::NotEnrolled {
+                network,
+                fingerprint,
+            },
+            WalletChannelFault::Revoked {
+                network,
+                fingerprint,
+            },
         ] {
             assert!(channel_words(fault).ends_with(&command), "{fault:?}");
         }
         for fault in [
-            WalletChannelFault::NotEnrolled(fingerprint),
-            WalletChannelFault::Revoked(fingerprint),
+            WalletChannelFault::NotEnrolled {
+                network,
+                fingerprint,
+            },
+            WalletChannelFault::Revoked {
+                network,
+                fingerprint,
+            },
             WalletChannelFault::NotTheDaemon,
             WalletChannelFault::NotRecognised,
             WalletChannelFault::Unreachable,

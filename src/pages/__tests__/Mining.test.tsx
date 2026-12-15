@@ -248,7 +248,7 @@ describe("Mining", () => {
   it("names a missing grant and its command, and never asks again on its own", async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     try {
-      const command = `shekyl-cli rpc client set ${"cd".repeat(32)} --ceiling wallet mining-control`;
+      const command = `shekyl-cli --network testnet rpc client set ${"cd".repeat(32)} --ceiling wallet mining-control`;
       let enrolled = false;
       vi.mocked(invoke).mockImplementation(answering((cmd: string) => {
         if (cmd === "get_mining_status") {
@@ -300,7 +300,7 @@ describe("Mining", () => {
   it("keeps a missing grant when an older read fails after it", async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     try {
-      const command = `shekyl-cli rpc client set ${"ef".repeat(32)} --ceiling wallet mining-control`;
+      const command = `shekyl-cli --network testnet rpc client set ${"ef".repeat(32)} --ceiling wallet mining-control`;
       let failFirst: (why: string) => void = () => {};
       const first = new Promise((_, reject) => {
         failFirst = reject;
@@ -338,7 +338,7 @@ describe("Mining", () => {
   it("keeps a missing grant when an older read answers after it", async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     try {
-      const command = `shekyl-cli rpc client set ${"ab".repeat(32)} --ceiling wallet mining-control`;
+      const command = `shekyl-cli --network testnet rpc client set ${"ab".repeat(32)} --ceiling wallet mining-control`;
       let answerFirst: (status: unknown) => void = () => {};
       const first = new Promise((answer) => {
         answerFirst = answer;
@@ -379,7 +379,7 @@ describe("Mining", () => {
   it("sends no read after an action's read finds the grant missing", async () => {
     vi.useFakeTimers({ shouldAdvanceTime: false });
     try {
-      const command = `shekyl-cli rpc client set ${"12".repeat(32)} --ceiling wallet mining-control`;
+      const command = `shekyl-cli --network testnet rpc client set ${"12".repeat(32)} --ceiling wallet mining-control`;
       let reads = 0;
       vi.mocked(invoke).mockImplementation(answering((cmd: string) => {
         if (cmd === "start_mining_cmd") return true;
@@ -428,7 +428,7 @@ describe("Mining", () => {
   it("shows a slow node's answers, its status and then a missing grant", async () => {
     vi.useFakeTimers({ shouldAdvanceTime: false });
     try {
-      const command = `shekyl-cli rpc client set ${"ab".repeat(32)} --ceiling wallet mining-control`;
+      const command = `shekyl-cli --network testnet rpc client set ${"ab".repeat(32)} --ceiling wallet mining-control`;
       let reads = 0;
       vi.mocked(invoke).mockImplementation(answering((cmd: string) => {
         if (cmd !== "get_mining_status") return null;
@@ -470,7 +470,7 @@ describe("Mining", () => {
   it("says a failed read after connecting again, and polls again", async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     try {
-      const command = `shekyl-cli rpc client set ${"cd".repeat(32)} --ceiling wallet mining-control`;
+      const command = `shekyl-cli --network testnet rpc client set ${"cd".repeat(32)} --ceiling wallet mining-control`;
       const unreachable = "The node did not answer at this address.";
       let answers = true;
       vi.mocked(invoke).mockImplementation(answering((cmd: string) => {
