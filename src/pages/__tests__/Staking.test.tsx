@@ -163,7 +163,7 @@ describe("Staking (the stake card)", () => {
         return {
           slot: 0,
           funding_tx: "ab".repeat(32),
-          state: "pending_dispatch",
+          state: "pending",
         };
       }
       return null;
@@ -214,7 +214,7 @@ describe("Staking (the stake card)", () => {
     await user.type(screen.getByPlaceholderText("Wallet password"), "pw");
     await user.dblClick(screen.getByRole("button", { name: "Stake" }));
     expect(stakes).toBe(1);
-    answer({ slot: 0, funding_tx: "ab".repeat(32), state: "pending_dispatch" });
+    answer({ slot: 0, funding_tx: "ab".repeat(32), state: "pending" });
     expect(await screen.findByText(/Stake sent \(slot 0/)).toBeInTheDocument();
     expect(stakes).toBe(1);
   });
