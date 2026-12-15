@@ -152,7 +152,7 @@ cargo test              # 10 tests
 npm run lint                              # ESLint
 npm run typecheck                         # TypeScript
 cd src-tauri && cargo fmt --check         # Rustfmt
-cd src-tauri && cargo clippy -- -D warnings  # Clippy
+cd src-tauri && cargo clippy --all-targets -- -D warnings  # Clippy
 ```
 
 ## CI/CD
@@ -164,8 +164,8 @@ The project uses GitHub Actions with two workflows:
 - **Release** (`.github/workflows/release.yml`) — a `v*` tag push builds
   the wallet for Linux (`.deb`, `.rpm`, `.AppImage`), Windows (NSIS installer) and
   macOS ARM64, each with a `shekyld` sidecar built from the paired
-  shekyl-core tag (`SHEKYL_CORE_REF`), and publishes them as a GitHub
-  pre-release for an alpha, beta or rc tag. A manual dispatch is the dry
+  shekyl-core tag (`scripts/release/core-release-ref`), and publishes them
+  as a GitHub pre-release for an alpha, beta or rc tag. A manual dispatch is the dry
   run: the same builds, kept as run artifacts, with no release created.
   Dispatch it on the release branch before tagging, naming the core release
   commit as `core_ref` if the core tag does not exist yet:
@@ -226,9 +226,11 @@ shekyl-gui-wallet/
     src/
       lib.rs                # Tauri app builder, state management, command registration
       commands.rs           # Daemon + mining + wallet + staking + security commands
-      daemon_rpc.rs         # JSON-RPC + HTTP client for shekyld (chain, mining, curve tree)
+      daemon_rpc.rs         # Typed daemon calls for shekyld (chain, mining, curve tree)
+      node_link.rs          # The one held channel to a node on another computer or a service
+      remote_node.rs        # A node on another computer: address, SOCKS, bundle, account key
       engine_session.rs     # In-process Engine session: lifecycle, refresh, P-scan, staking
-      state.rs              # App state (daemon URL, network, HTTP client)
+      state.rs              # App state (node on another computer, network, held channel)
       main.rs               # Entry point
     tauri.conf.json         # App metadata, window config, bundle settings
     capabilities/           # Tauri 2 permission system

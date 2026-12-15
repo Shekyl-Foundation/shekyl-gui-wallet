@@ -1,5 +1,6 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
+import { useLatestRead } from "../hooks/useLatestRead";
 import { describeError } from "../lib/errors";
 import { atomicAmount, blocksAsTime, formatSkl } from "../lib/format";
 import { useChainConstants } from "../hooks/useChainConstants";
@@ -8,6 +9,13 @@ import type { Balance } from "../types/daemon";
 /** Shown in place of a staking figure the engine could not read (absent on the wire). */
 const STAKING_UNAVAILABLE =
   "The wallet's staking state could not be read, so this figure is unavailable — it is not zero. Your spendable balance is unaffected.";
+
+/**
+ * How often to re-read the balance. Every figure moves as blocks arrive and
+ * as the wallet catches up: syncing and incoming money becomes spendable,
+ * a send leaves outgoing. The transaction history reads on the same beat.
+ */
+const REFRESH_MS = 15_000;
 
 type BalanceRead = { kind: "loading" } | { kind: "ready"; balance: Balance } | { kind: "fault"; message: string };
 
@@ -25,38 +33,42 @@ function figure(atomic: string | undefined, read: BalanceRead, precision: 6 | 9 
 
 /**
  * The contract's `get_balance` at a glance. The headline is `balance`
- * (spendable + incoming); the grid shows each leg once, with the
+ * (spendable + syncing + incoming); the grid shows each leg once, money still
+ * syncing under Spendable when there is any, with the
  * staking figures beside them, and outgoing sends below. The incoming wait
- * is shown as a time, its blocks times core's block spacing (rule 81). A
- * failed read is shown with a retry, not swallowed into zeros.
+ * is shown as a time, its blocks times core's block spacing (rule 81). The
+ * card re-reads on a beat and when the window regains focus, so money still
+ * syncing moves to Spendable without leaving the page. A failed read is
+ * shown with a retry, not swallowed into zeros.
  */
 export default function BalanceCard() {
   const [read, setRead] = useState<BalanceRead>({ kind: "loading" });
   const constants = useChainConstants();
-  /** Monotonic generation so a late response cannot overwrite a retry. */
-  const gen = useRef(0);
-
-  const readBalance = useCallback(() => {
-    const mine = ++gen.current;
-    setRead({ kind: "loading" });
-    invoke<Balance>("get_balance")
-      .then((balance) => {
-        if (mine === gen.current) setRead({ kind: "ready", balance });
-      })
-      .catch((err: unknown) => {
-        if (mine === gen.current) setRead({ kind: "fault", message: describeError(err) });
-      });
+  /** Reads once, and shows the answer only while it is the latest read. */
+  const readBalance = useCallback(async (current: () => boolean) => {
+    try {
+      const balance = await invoke<Balance>("get_balance");
+      if (current()) setRead({ kind: "ready", balance });
+    } catch (err: unknown) {
+      if (current()) setRead({ kind: "fault", message: describeError(err) });
+    }
   }, []);
+  const readNow = useLatestRead(readBalance, REFRESH_MS);
+
+  /** A retry says it is reading again, then reads. */
+  const retryBalance = useCallback(() => {
+    setRead({ kind: "loading" });
+    readNow();
+  }, [readNow]);
 
   useEffect(() => {
-    readBalance();
-    return () => {
-      gen.current += 1;
-    };
-  }, [readBalance]);
+    window.addEventListener("focus", readNow);
+    return () => window.removeEventListener("focus", readNow);
+  }, [readNow]);
 
   const balance = read.kind === "ready" ? read.balance : undefined;
   const stakingRead = balance?.staked !== undefined;
+  const syncing = balance && atomicAmount(balance.syncing) > 0n ? balance.syncing : undefined;
   const unspendable = balance && atomicAmount(balance.unspendable) > 0n ? balance.unspendable : undefined;
   const outgoing = balance && atomicAmount(balance.outgoing) > 0n ? balance.outgoing : undefined;
 
@@ -76,6 +88,15 @@ export default function BalanceCard() {
             Spendable
           </p>
           <p className="text-sm font-semibold text-white">{figure(balance?.spendable, read)}</p>
+          {syncing && (
+            <p
+              className="text-[11px] text-purple-300"
+              title="In your balance, but not spendable yet: the wallet is still syncing. It becomes spendable once the wallet has caught up."
+              data-testid="syncing"
+            >
+              + {figure(syncing, read)} still syncing
+            </p>
+          )}
         </div>
         <div>
           <p
@@ -143,7 +164,7 @@ export default function BalanceCard() {
           <p className="text-xs text-red-200">Balance could not be read: {read.message}</p>
           <button
             type="button"
-            onClick={readBalance}
+            onClick={retryBalance}
             className="text-xs font-medium text-purple-200 underline underline-offset-2 hover:text-white"
           >
             Try again

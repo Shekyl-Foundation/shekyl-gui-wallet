@@ -60,7 +60,7 @@ pub async fn verify_message(
     message: String,
     signature: String,
 ) -> Result<VerifyMessageOut, ContractError> {
-    let network = map_network(*state.network.read().await);
+    let network = map_network(state.network().await);
     tokio::task::spawn_blocking(move || {
         engine_signing::verify_message(network, &address, message.as_bytes(), &signature)
     })

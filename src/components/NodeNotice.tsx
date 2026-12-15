@@ -1,5 +1,6 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
+import { useLatestRead } from "../hooks/useLatestRead";
 import { AlertTriangle, Loader2, ShieldAlert } from "lucide-react";
 import type { NodeStatus } from "../types/node";
 
@@ -19,8 +20,11 @@ const STARTING_QUIET_MS = 10000;
  * only the acts.
  *
  * - `service`: this computer's node on the network runs as a service. The
- *   wallet starts no node beside it, says so in core's words, and offers
- *   "Use the service's node" when the service has a view listener.
+ *   wallet starts no node beside it and reads the service over its own
+ *   channel, with this account's key; Settings shows the command that
+ *   enrolls the key. "Check again" is offered: it is a start, which checks
+ *   the address again and starts the wallet's own node only if the service
+ *   is no longer there.
  * - `found`: a node of this account already runs on the network. The wallet
  *   does not use it, and offers to stop it and start its own.
  * - `stopping`: a node is stopping; the wallet's own starts when it is gone.
@@ -32,8 +36,16 @@ const STARTING_QUIET_MS = 10000;
  * - `idle` with words: a person ended such a wait. The words, and Retry.
  * - `failed`: the node did not start, or stopped. Its own words, and a start.
  * - `refused`: something that is not this account's node answers at the
- *   node's local address. A security failure: said whole, with no act.
+ *   node's local address. A security failure, said whole. A start is
+ *   offered: it checks the address once more, and starts nothing while the
+ *   check still fails (Rick, 2026-12-10). Nothing checks again by itself.
  * - `unavailable`: this build carries no node.
+ *
+ * A latched refusal (`refused`, `service`) is said ahead of every state,
+ * a start under way included: a person's Start may launch the node, or
+ * wait out a held data directory, while the latch stands. That start keeps
+ * its acts: "Stop waiting" while there is a wait to end, and Force stop
+ * while the wallet's own node is held.
  *
  * - `starting`: said only where there is an act to offer. The start that
  *   follows a found node's stop can be ended ("Stop waiting", as while
@@ -51,9 +63,11 @@ export default function NodeNotice() {
   const startingSince = useRef<number | null>(null);
   const [longStart, setLongStart] = useState(false);
 
-  const load = useCallback(async () => {
+  /** Reads the status once, and shows it only while it is the latest read. */
+  const readStatus = useCallback(async (current: () => boolean) => {
     try {
       const now = await invoke<NodeStatus>("daemon_status");
+      if (!current()) return;
       setStatus(now);
       if (now?.state === "starting") {
         startingSince.current ??= Date.now();
@@ -66,12 +80,9 @@ export default function NodeNotice() {
       // The command is the app's own; a failure here has nothing to say.
     }
   }, []);
-
-  useEffect(() => {
-    load();
-    const timer = setInterval(load, NODE_STATUS_POLL_MS);
-    return () => clearInterval(timer);
-  }, [load]);
+  // An action's read is the latest: the beat waits for it, and never numbers
+  // it out (a failed beat read would leave the pre-action controls showing).
+  const readNow = useLatestRead(readStatus, NODE_STATUS_POLL_MS);
 
   // Each act names its command as a literal: the command-surface gate
   // reads the names from the source.
@@ -84,14 +95,13 @@ export default function NodeNotice() {
       setError(String(e));
     } finally {
       setActing(false);
-      load();
+      readNow();
     }
   }
   const replaceFound = () => act(() => invoke("replace_found_node"));
   const startNode = () => act(() => invoke("start_node"));
   const forceStop = () => act(() => invoke("force_stop_node"));
   const stopWaiting = () => act(() => invoke("stop_waiting_for_node"));
-  const useService = () => act(() => invoke("use_service_node"));
 
   if (!status) return null;
   const { state, message } = status;
@@ -116,6 +126,7 @@ export default function NodeNotice() {
   const busy = state === "stopping" || state === "waiting" || state === "starting";
 
   const security = state === "refused";
+  const latched = security || state === "service";
   const Icon = security ? ShieldAlert : busy ? Loader2 : AlertTriangle;
 
   return (
@@ -140,25 +151,25 @@ export default function NodeNotice() {
           <button
             className="rounded bg-amber-500/30 px-3 py-1 font-semibold hover:bg-amber-500/40 disabled:opacity-50"
             disabled={acting}
-            onClick={replaceFound}
+            onClick={() => void replaceFound()}
           >
             Stop it and start the wallet’s own
           </button>
         )}
-        {state === "service" && status.service_view && (
+        {state === "service" && (
           <button
             className="rounded bg-amber-500/30 px-3 py-1 font-semibold hover:bg-amber-500/40 disabled:opacity-50"
             disabled={acting}
-            onClick={useService}
+            onClick={() => void startNode()}
           >
-            Use the service’s node
+            Check again
           </button>
         )}
-        {state === "failed" && (
+        {(state === "failed" || state === "refused") && (
           <button
             className="rounded bg-amber-500/30 px-3 py-1 font-semibold hover:bg-amber-500/40 disabled:opacity-50"
             disabled={acting}
-            onClick={startNode}
+            onClick={() => void startNode()}
           >
             Start the node
           </button>
@@ -167,24 +178,24 @@ export default function NodeNotice() {
           <button
             className="rounded bg-amber-500/30 px-3 py-1 font-semibold hover:bg-amber-500/40 disabled:opacity-50"
             disabled={acting}
-            onClick={startNode}
+            onClick={() => void startNode()}
           >
             Retry
           </button>
         )}
-        {busy && status.can_stop_waiting && (
+        {(busy || latched) && status.can_stop_waiting && (
           // Never disabled: the act it ends is the one that is running.
           <button
             className="rounded bg-amber-500/30 px-3 py-1 font-semibold hover:bg-amber-500/40"
-            onClick={stopWaiting}
+            onClick={() => void stopWaiting()}
           >
             Stop waiting
           </button>
         )}
-        {(state === "stopping" || state === "starting") && status.can_force_stop && (
+        {(state === "stopping" || state === "starting" || latched) && status.can_force_stop && (
           <button
             className="rounded bg-red-500/30 px-3 py-1 font-semibold text-red-100 hover:bg-red-500/40"
-            onClick={forceStop}
+            onClick={() => void forceStop()}
           >
             Force stop
           </button>

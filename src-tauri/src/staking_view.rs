@@ -14,19 +14,19 @@
 //! (in-flight post) principal, and received-unspent rewards. Each of those
 //! amounts, and each staked output's amount, is
 //! [`AtomicUnitsString`] (a decimal string). Heights, slots, and
-//! gindexes stay raw integers. `in_flight` and `outcomes` use the same
-//! open-string spellings as `staking_info` (WR-Q1, WR-Q2); the sentences
+//! gindexes stay raw integers. `in_flight` and `outcomes` take their
+//! keywords from `shekyl-wallet-contract`, the owner `staking_info` reads
+//! them from too (WR-Q1, WR-Q2); the sentences
 //! come from the engine, and nothing here names a staking identity.
 //! A corrupt or version-mismatched seal is an `Err(String)` from the
 //! session method, never an empty view.
 
 use serde::Serialize;
-use shekyl_engine_core::{
-    InFlightRecord, InFlightState, ReportedOutcome, StakedOutput, StakingReadView,
-};
-use shekyl_engine_state::pending_post_block::{OutcomeKind, RecordKind};
-
+use shekyl_engine_core::{InFlightRecord, ReportedOutcome, StakedOutput, StakingReadView};
 use shekyl_units::AtomicUnitsString;
+use shekyl_wallet_contract::{
+    StakingOutcome, StakingOutcomeFunds, StakingRecordKind, StakingRecordState,
+};
 
 /// Wire projection of core [`StakingReadView`] (WI-RPC-1; GUI-PR3b).
 ///
@@ -59,7 +59,8 @@ pub struct StakingView {
 /// One outstanding staking record. `kind` and `state` are open strings:
 /// `stake` / `claim` / `drain` / `exit`, and `pending` / `dispatched` /
 /// `refused` / `expired` / `held`. An unknown value is shown as itself.
-#[derive(Debug, PartialEq, Eq, Serialize)]
+/// Its `Debug` redacts `reserved`, as core's `InFlightRecord` does.
+#[derive(PartialEq, Eq, Serialize)]
 pub struct InFlightView {
     pub kind: String,
     pub state: String,
@@ -72,10 +73,34 @@ pub struct InFlightView {
     pub funds_return_at: Option<u64>,
     /// The engine's user sentence, when this state has one.
     pub reason: Option<String>,
+    /// What the record still holds (WR-Q6): the unspent amounts of its
+    /// reserved inputs, `"0"` when it holds nothing (a zero-fee reward
+    /// claim). `None` before the staking scan has run, when what it holds
+    /// cannot be read.
+    pub reserved: Option<AtomicUnitsString>,
+}
+
+impl std::fmt::Debug for InFlightView {
+    /// Redacts `reserved`: the amount ties a persona's funding to its
+    /// staking work, and core redacts the same field
+    /// (`shekyl_engine_core::InFlightRecord`). It reaches the page only
+    /// through the wire serialization, never through a log or a panic.
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("InFlightView")
+            .field("kind", &self.kind)
+            .field("state", &self.state)
+            .field("dispatched_at_height", &self.dispatched_at_height)
+            .field("attempts", &self.attempts)
+            .field("funds_return_at", &self.funds_return_at)
+            .field("reason", &self.reason)
+            .field("reserved", &"<redacted>")
+            .finish()
+    }
 }
 
 /// How one kind of staking action last ended (WR-Q2). `outcome` is an open
-/// string: `rejected`, `expired`, `ended_unconfirmed`, or `spent_elsewhere`.
+/// string: `rejected`, `expired`, `ended_unconfirmed`, `spent_elsewhere`,
+/// `withdrawn`, `unbondable`, `waited_out`, or `unfunded`.
 #[derive(Debug, PartialEq, Eq, Serialize)]
 pub struct StakingOutcomeView {
     pub kind: String,
@@ -118,57 +143,25 @@ impl From<StakingReadView> for StakingView {
     }
 }
 
-/// The wire name of a record kind. A release is `exit`, the word the user
-/// sees, matching `staking_info`.
-fn kind_wire(kind: RecordKind) -> &'static str {
-    match kind {
-        RecordKind::Post => "stake",
-        RecordKind::Claim => "claim",
-        RecordKind::Drain => "drain",
-        RecordKind::Release => "exit",
-    }
-}
-
 fn in_flight_view(record: &InFlightRecord) -> InFlightView {
-    let (state, funds_return_at) = match record.state {
-        InFlightState::Pending => ("pending", None),
-        InFlightState::Dispatched => ("dispatched", None),
-        InFlightState::Refused {
-            funds_return_at, ..
-        } => ("refused", Some(funds_return_at)),
-        InFlightState::Expired {
-            funds_return_at, ..
-        } => ("expired", Some(funds_return_at)),
-        InFlightState::Held => ("held", None),
-    };
     InFlightView {
-        kind: kind_wire(record.kind).to_owned(),
-        state: state.to_owned(),
+        kind: StakingRecordKind::from(record.kind).as_str().to_owned(),
+        state: StakingRecordState::from(record.state).as_str().to_owned(),
         dispatched_at_height: record.sends.map(|sends| sends.first_at_height.to_raw()),
         attempts: record.sends.map_or(0, |sends| sends.attempts),
-        funds_return_at: funds_return_at.map(|height| height.to_raw()),
+        funds_return_at: record.state.funds_return_at().map(|height| height.to_raw()),
         reason: record.state.reason(),
+        reserved: record.reserved.map(AtomicUnitsString::from),
     }
 }
 
 fn outcome_view(outcome: &ReportedOutcome) -> StakingOutcomeView {
-    let name = match outcome.outcome {
-        OutcomeKind::Rejected(_) => "rejected",
-        OutcomeKind::Expired => "expired",
-        OutcomeKind::EndedUnconfirmed(_) => "ended_unconfirmed",
-        OutcomeKind::SpentElsewhere => "spent_elsewhere",
-    };
     StakingOutcomeView {
-        kind: kind_wire(outcome.kind).to_owned(),
-        outcome: name.to_owned(),
+        kind: StakingRecordKind::from(outcome.kind).as_str().to_owned(),
+        outcome: StakingOutcome::from(outcome.outcome).as_str().to_owned(),
         reason: outcome.reason(),
         at_height: outcome.at_height.to_raw(),
-        funds: if outcome.returned_funds() {
-            "returned"
-        } else {
-            "none_held"
-        }
-        .to_owned(),
+        funds: StakingOutcomeFunds::from(outcome).as_str().to_owned(),
     }
 }
 
@@ -190,7 +183,9 @@ mod tests {
 
     use shekyl_engine_core::engine::staking_outcomes::Sends;
     use shekyl_engine_core::{InFlightRecord, InFlightState, ReportedOutcome, StakedBalance};
-    use shekyl_engine_state::pending_post_block::{OutcomeKind, RecordKind, TerminalCause};
+    use shekyl_engine_state::pending_post_block::{
+        OutcomeKind, PlanWait, RecordKind, TerminalCause,
+    };
     use shekyl_types::{BlockHeight, GlobalOutputIndex, PSlot};
     use shekyl_units::AtomicUnits;
 
@@ -307,6 +302,27 @@ mod tests {
         assert!(StakingView::from(view).recovery_pending_reopen);
     }
 
+    /// A record's `Debug` never prints what it holds, as core's does not:
+    /// the amount ties a persona's funding to its staking work. The wire
+    /// keeps it. Red edit: derive `Debug` on `InFlightView`.
+    #[test]
+    fn a_record_s_debug_redacts_what_it_holds() {
+        let view = InFlightView {
+            kind: "stake".to_owned(),
+            state: "pending".to_owned(),
+            dispatched_at_height: None,
+            attempts: 0,
+            funds_return_at: None,
+            reason: None,
+            reserved: Some(AtomicUnits::from_raw(2_500_000_000).into()),
+        };
+        let printed = format!("{view:?}");
+        assert!(!printed.contains("2500000000"), "{printed}");
+        assert!(printed.contains("<redacted>"), "{printed}");
+        let wire = serde_json::to_value(&view).expect("the view encodes");
+        assert_eq!(wire["reserved"], "2500000000");
+    }
+
     /// Dropping `in_flight` or `outcomes` from `From` is how the panel would
     /// show a stake that is still outstanding, or one that ended, as if
     /// nothing had happened (WR-Q1, WR-Q2). The sentences are the engine's.
@@ -360,6 +376,7 @@ mod tests {
                 attempts: 2,
                 funds_return_at: Some(5_100),
                 reason: refused.state.reason(),
+                reserved: Some(AtomicUnits::from_raw(2_500_000_000).into()),
             }]
         );
         assert_eq!(
@@ -381,5 +398,74 @@ mod tests {
                 },
             ]
         );
+    }
+
+    /// A stake that has not been signed is `pending` (WR-Q1). While it waits,
+    /// the wire carries the engine's sentence. Dropping `reason` is how a due
+    /// stake would show as merely not sent.
+    #[test]
+    fn a_planned_stake_is_pending_with_the_engines_reason() {
+        let waiting = InFlightRecord {
+            kind: RecordKind::Post,
+            state: InFlightState::Planned {
+                wait: Some(PlanWait::NodeUnreachable),
+            },
+            sends: None,
+            reserved: None,
+        };
+        let view = in_flight_view(&waiting);
+        assert_eq!(view.state, "pending");
+        assert_eq!(view.funds_return_at, None);
+        assert_eq!(view.reason, waiting.state.reason());
+        assert!(view.reason.is_some());
+
+        let not_yet_due = InFlightRecord {
+            state: InFlightState::Planned { wait: None },
+            ..waiting
+        };
+        let quiet = in_flight_view(&not_yet_due);
+        assert_eq!(quiet.state, "pending");
+        assert_eq!(quiet.reason, None);
+    }
+
+    /// A plan's endings keep the spellings `staking_info` uses. The panel
+    /// shows the engine's sentence; a renamed arm here would disagree with it.
+    #[test]
+    fn a_plans_endings_keep_their_wire_spellings() {
+        let endings = [
+            (OutcomeKind::Withdrawn, "withdrawn"),
+            (OutcomeKind::Unbondable, "unbondable"),
+            (OutcomeKind::WaitedOut, "waited_out"),
+        ];
+        for (outcome, spelling) in endings {
+            let reported = ReportedOutcome {
+                kind: RecordKind::Post,
+                outcome,
+                at_height: BlockHeight::from_raw(9),
+                sent: false,
+            };
+            let view = outcome_view(&reported);
+            assert_eq!(view.kind, "stake");
+            assert_eq!(view.outcome, spelling);
+            assert_eq!(view.reason, reported.reason());
+            assert_eq!(view.funds, "returned");
+            assert_eq!(view.at_height, 9);
+        }
+    }
+
+    /// A stake whose funding never landed (`SINGLE_STAKE_ENTRY.md` SV-Q2)
+    /// held nothing at the persona, so the panel says nothing was set aside.
+    #[test]
+    fn an_unfunded_stake_reports_that_nothing_was_held() {
+        let reported = ReportedOutcome {
+            kind: RecordKind::Post,
+            outcome: OutcomeKind::Unfunded,
+            at_height: BlockHeight::from_raw(9),
+            sent: false,
+        };
+        let view = outcome_view(&reported);
+        assert_eq!(view.outcome, "unfunded");
+        assert_eq!(view.funds, "none_held");
+        assert_eq!(view.reason, reported.reason());
     }
 }

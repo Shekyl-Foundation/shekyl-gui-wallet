@@ -30,7 +30,7 @@ let cached: Promise<FeatureGateState> | null = null;
 
 function readFeatureFlags(value: unknown): FeatureFlags | null {
   if (typeof value !== "object" || value === null) return null;
-  const multisig = Reflect.get(value, "multisig");
+  const multisig: unknown = Reflect.get(value, "multisig");
   if (typeof multisig !== "boolean") return null;
   return { multisig };
 }

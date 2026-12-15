@@ -11,8 +11,16 @@ const FEEDBACK_MS = 2000;
  * silent rejection leaves the person unsure whether anything was copied,
  * so the failure is a state the button shows, not a swallowed promise.
  */
-export function useCopyFeedback(): { state: CopyState; copy: (text: string) => void } {
+export function useCopyFeedback(): {
+  state: CopyState;
+  /** Stays set after a failed copy, until a later copy succeeds. The
+   * button's "failed" state clears on a timer; this does not, so the full
+   * value can still be selected. */
+  held: boolean;
+  copy: (text: string) => void;
+} {
   const [state, setState] = useState<CopyState>("idle");
+  const [held, setHeld] = useState(false);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   useEffect(() => {
@@ -23,6 +31,8 @@ export function useCopyFeedback(): { state: CopyState; copy: (text: string) => v
 
   function show(next: CopyState) {
     setState(next);
+    if (next === "failed") setHeld(true);
+    if (next === "copied") setHeld(false);
     if (timer.current) clearTimeout(timer.current);
     timer.current = setTimeout(() => setState("idle"), FEEDBACK_MS);
   }
@@ -39,5 +49,5 @@ export function useCopyFeedback(): { state: CopyState; copy: (text: string) => v
     );
   }
 
-  return { state, copy };
+  return { state, held, copy };
 }

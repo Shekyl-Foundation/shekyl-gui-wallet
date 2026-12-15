@@ -1,0 +1,75 @@
+---
+description: The front end's TypeScript, ESLint and test gates, as the repository enforces them. Read before changing src/, the tsconfig files or eslint.config.js.
+globs:
+  - src/**
+  - tsconfig*.json
+  - eslint.config.js
+  - vite.config.ts
+  - vitest.config.ts
+scope: gui
+---
+
+# TypeScript and React
+
+This rule states what the repository already enforces for the front end's
+code. Each line names what holds it. A change to one of these is a change to
+that gate or file, made in the same pull request.
+
+## The compiler
+
+`tsconfig.app.json` (the app) and `tsconfig.node.json` (the build config) set
+`strict`, `noUnusedLocals`, `noUnusedParameters`,
+`noFallthroughCasesInSwitch`, `noUncheckedSideEffectImports`,
+`erasableSyntaxOnly` and `verbatimModuleSyntax`. `ci.yml` runs
+`npm run typecheck` (`tsc -b --noEmit`), so a file that fails any of them
+fails the pull request.
+
+## The linter
+
+`eslint.config.js` applies the recommended sets of `@eslint/js`,
+`eslint-plugin-react-hooks` and `eslint-plugin-react-refresh` (its Vite
+set), and `typescript-eslint`'s type-checked set (`recommendedTypeChecked`,
+read through the project service), to every `.ts` and `.tsx` file outside
+`dist` and `src-tauri`. `ci.yml` runs `npm run lint`.
+
+The type-checked set and two more of its rules are on (ruled 2026-11-30):
+
+- `@typescript-eslint/switch-exhaustiveness-check`: a `switch` over a union
+  names every member, or the lint fails, whatever the function returns.
+- `@typescript-eslint/no-floating-promises`, with `no-misused-promises`
+  from the set: a promise is awaited, returned, or marked `void` where its
+  failure is already handled. A handler given to `onClick` or `onSubmit`
+  catches its own failure and says it.
+- In tests, a command fails as `invoke` delivers it, with the command's own
+  value (a string or an object, never an `Error`): `rejected(...)` in
+  `src/test/tauri.ts`. `@typescript-eslint/prefer-promise-reject-errors`
+  is off for that file alone, because that value is not an `Error`.
+
+Every rule of the hooks set is on (ruled 2026-11-30), these two among them:
+
+- `react-hooks/set-state-in-effect`: an effect never sets state as it
+  starts. A read sets state in its promise's callbacks; a retry sets
+  "loading" in its click handler; state that follows a prop is reset
+  during render or derived, never by an effect. A transaction history of
+  another query shows as loading. A shard frame shows the answer for this
+  shard and attempt. The staking page drops its drainable figure when
+  staking turns on or off.
+- `react-hooks/purity`: render calls nothing impure. The time is state
+  ticked by an interval, and a random draw is made in the handler that
+  needs it.
+
+## The build and the tests
+
+`ci.yml` runs `npm run build` (`tsc -b && vite build`) and `npm test`
+(`vitest run`) on every pull request, after `npm ci`.
+
+## The repository's own gates
+
+These also hold `src/`, and each has its own rule:
+
+- the file-size ratchet, `scripts/ci/check_file_size_ratchet.sh`, which
+  counts the `.ts` and `.tsx` files under `src/` beside the Rust sources
+  (rule 227);
+- the command-surface gate, `scripts/ci/check_command_surface.sh`, whose
+  consumer leg requires a caller in `src/` for every registered command
+  (rule 228).

@@ -1,4 +1,4 @@
-import { render, screen } from "@testing-library/react";
+import { fireEvent, render, screen } from "@testing-library/react";
 import { MemoryRouter } from "react-router";
 import { describe, it, expect, vi } from "vitest";
 import SecurityBadge from "../SecurityBadge";
@@ -52,6 +52,16 @@ describe("SecurityBadge", () => {
 
     expect(screen.getByText(/3-layer/)).toBeInTheDocument();
     expect(screen.getByText(/142\.8K outputs/)).toBeInTheDocument();
+    expect(screen.queryByRole("tooltip")).not.toBeInTheDocument();
+    const badge = screen.getByText(/3-layer/);
+    fireEvent.mouseEnter(badge.closest("span")!);
+    const tip = screen.getByRole("tooltip");
+    expect(tip).toHaveTextContent("Membership proof");
+    expect(tip).toHaveTextContent("hidden among every output");
+    expect(tip).toHaveTextContent("Spend authorization");
+    expect(tip).toHaveTextContent("quantum computer cannot forge");
+    expect(tip).toHaveTextContent("Amount privacy");
+    expect(tip).toHaveTextContent("The amount is hidden");
   });
 
   it("falls back to PQC badge when no security data", () => {

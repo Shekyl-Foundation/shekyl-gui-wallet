@@ -126,7 +126,7 @@ pub async fn check_tx_proof(
     message: Option<String>,
 ) -> Result<TxCheckOut, ContractError> {
     let txid = contract_error::require_tx_hash(&txid, TXID_FIELD)?;
-    let network = map_network(*state.network.read().await);
+    let network = map_network(state.network().await);
     let decoded = proof_address(&address, network)?;
     let daemon = proof_daemon(&state, &node, network).await?;
     let checked = proofs::check_tx_proof(
@@ -149,7 +149,7 @@ pub async fn check_reserve_proof(
     proof: String,
     message: Option<String>,
 ) -> Result<ReserveCheckOut, ContractError> {
-    let network = map_network(*state.network.read().await);
+    let network = map_network(state.network().await);
     let decoded = proof_address(&address, network)?;
     let daemon = proof_daemon(&state, &node, network).await?;
     let checked =

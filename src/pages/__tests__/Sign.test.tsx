@@ -3,6 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { invoke } from "@tauri-apps/api/core";
 import Sign from "../Sign";
+import { rejected } from "../../test/tauri";
 
 beforeEach(() => {
   vi.mocked(invoke).mockReset();
@@ -12,7 +13,7 @@ describe("Sign", () => {
   it("shows a failed verification as a fault, not a success", async () => {
     vi.mocked(invoke).mockImplementation((cmd) => {
       if (cmd === "verify_message") {
-        return Promise.reject({ message: "signature does not verify" });
+        return rejected({ message: "signature does not verify" });
       }
       return Promise.reject(new Error(`unrouted invoke ${String(cmd)}`));
     });

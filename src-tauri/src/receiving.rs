@@ -5,7 +5,7 @@
 
 //! Receiving — payment requests and the `shekyl:` URI, under the wallet
 //! contract's own names (WI-RPC-1): `create_payment_request`,
-//! `list_payment_requests`, `parse_uri`. A feature module (rule 27) over
+//! `list_payment_requests`, `parse_uri`. A feature module (rule 227) over
 //! the same Engine calls as wallet-rpc.
 //!
 //! The contract also names `make_uri`, the freeform composer wallet-rpc and

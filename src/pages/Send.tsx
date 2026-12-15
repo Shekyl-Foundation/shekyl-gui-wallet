@@ -364,7 +364,7 @@ export default function Send() {
           </button>
         </div>
       ) : (
-        <form onSubmit={handleReview} className="card space-y-5">
+        <form onSubmit={(e) => void handleReview(e)} className="card space-y-5">
           <div className="space-y-2">
             <label className="text-sm font-medium text-purple-200">Recipient Address</label>
             <input
@@ -443,13 +443,13 @@ export default function Send() {
 
           {phase === "review" && (
             <div className="flex gap-2">
-              <button type="button" className="btn btn-ghost flex-1" onClick={handleCancel} disabled={releasing}>
+              <button type="button" className="btn btn-ghost flex-1" onClick={() => void handleCancel()} disabled={releasing}>
                 Cancel
               </button>
               <button
                 type="button"
                 className="btn btn-primary flex-1"
-                onClick={handleConfirm}
+                onClick={() => void handleConfirm()}
                 disabled={releasing || !maySubmit(now)}
               >
                 <SendIcon className="h-4 w-4" />

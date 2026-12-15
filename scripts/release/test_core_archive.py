@@ -61,23 +61,30 @@ class RunTests(unittest.TestCase):
     def test_a_passed_gitian_run_is_usable(self):
         ca.check_run(self.good(), 1)
 
-    def test_an_archive_names_the_build_after_gitian_s_tag_input(self):
+    def test_an_archive_is_named_with_the_build_core_s_xtask_gives_it(self):
         self.assertEqual(
-            ca.archive_suffix("shekyl-x86_64-linux-gnu-df9910ecb.tar.bz2", "x86_64-linux-gnu"),
-            "df9910ecb",
+            ca.archive_suffix("shekyl-x86_64-linux-gnu-3.1.0-989107dc1.tar.bz2", "x86_64-linux-gnu"),
+            "3.1.0-989107dc1",
         )
         self.assertEqual(
-            ca.archive_suffix("shekyl-x86_64-w64-mingw32-v3.1.0-alpha.12.zip", "x86_64-w64-mingw32"),
-            "v3.1.0-alpha.12",
+            ca.archive_suffix("shekyl-x86_64-w64-mingw32-v3.1.0-alpha.13.zip", "x86_64-w64-mingw32"),
+            "v3.1.0-alpha.13",
         )
         with self.assertRaisesRegex(ca.Refused, "not an archive for"):
             ca.archive_suffix("shekyl-x86_64-linux-gnu-.tar.bz2", "x86_64-linux-gnu")
 
-    def test_the_daemon_reports_the_commit_it_was_built_from(self):
-        line = "Shekyl 'Shekyl NG' (v3.1.0-df9910ecb, protocol 3)\n"
-        self.assertEqual(ca.version_commit(line), "df9910ecb")
-        with self.assertRaisesRegex(ca.Refused, "reports no commit"):
-            ca.version_commit("Shekyl 'Shekyl NG' (v3.1.0, protocol 3)")
+    def test_the_daemon_reports_the_build_its_archive_is_named_with(self):
+        self.assertEqual(
+            ca.daemon_build("Shekyl 'Shekyl NG' (v3.1.0-989107dc1, protocol 3)\nOS: linux x86_64\n"),
+            "3.1.0-989107dc1",
+        )
+        self.assertEqual(
+            ca.daemon_build("Shekyl 'Shekyl NG' (v3.1.0-alpha.13-release, protocol 3)\n"),
+            "v3.1.0-alpha.13",
+        )
+        with self.assertRaisesRegex(ca.Refused, "reports no build"):
+            ca.daemon_build("shekyld: unknown option --version")
+
 
     def test_another_workflow_is_refused(self):
         run = dict(self.good(), path=".github/workflows/ci.yml")
@@ -93,6 +100,63 @@ class RunTests(unittest.TestCase):
         with self.assertRaisesRegex(ca.Refused, "no sha256 digest"):
             ca.artifact_digest({"name": "gitian-Linux", "digest": None})
         self.assertEqual(ca.artifact_digest({"digest": "sha256:" + "a" * 64}), "a" * 64)
+
+
+class ResolveSuffixTests(unittest.TestCase):
+    """The name of a build resolved to its core commit, with gh stubbed."""
+
+    COMMIT = "989107dc17" + "0" * 30
+
+    def setUp(self):
+        self.asked = []
+        self.real = ca.gh_json
+
+    def tearDown(self):
+        ca.gh_json = self.real
+
+    def answer(self, table):
+        def gh_json(path):
+            self.asked.append(path)
+            if path not in table:
+                raise ca.Refused(f"`gh api {path}` failed: gh: Not Found (HTTP 404)")
+            return table[path]
+        ca.gh_json = gh_json
+
+    def test_a_commit_build_resolves_through_its_nine_hex_digits(self):
+        self.answer({f"repos/{ca.CORE_REPO}/commits/989107dc1": {"sha": self.COMMIT}})
+        self.assertEqual(ca.resolve_suffix("3.1.0-989107dc1"), self.COMMIT)
+        self.assertEqual(self.asked, [f"repos/{ca.CORE_REPO}/commits/989107dc1"])
+
+    def test_a_prerelease_commit_build_resolves_through_its_nine_hex_digits(self):
+        self.answer({f"repos/{ca.CORE_REPO}/commits/989107dc1": {"sha": self.COMMIT}})
+        self.assertEqual(ca.resolve_suffix("3.1.0-alpha.13-989107dc1"), self.COMMIT)
+        self.assertEqual(self.asked, [f"repos/{ca.CORE_REPO}/commits/989107dc1"])
+
+    def test_a_release_resolves_through_its_annotated_tag(self):
+        self.answer({
+            f"repos/{ca.CORE_REPO}/git/ref/tags/v3.1.0-alpha.13": {"object": {"type": "tag", "sha": "t" * 40}},
+            f"repos/{ca.CORE_REPO}/git/tags/{'t' * 40}": {"object": {"type": "commit", "sha": self.COMMIT}},
+        })
+        self.assertEqual(ca.resolve_suffix("v3.1.0-alpha.13"), self.COMMIT)
+
+    def test_a_commit_core_does_not_have_is_refused(self):
+        self.answer({f"repos/{ca.CORE_REPO}/commits/989107dc1": {"sha": "f" * 40}})
+        with self.assertRaisesRegex(ca.Refused, "names no core commit"):
+            ca.resolve_suffix("3.1.0-989107dc1")
+
+    def test_a_name_core_s_xtask_never_gives_is_refused_without_asking(self):
+        self.answer({})
+        for name in (
+            "989107dc1", "main", "3.1.0", "v3.1", "v03.1.0",
+            "3.1.0-989107DC1", "3.1.0-989107dc",
+            # A commit build's version is one a release tag could carry.
+            "main-989107dc1", "03.1.0-989107dc1", "3.1-989107dc1",
+            "3.1.0.0-989107dc1", "3.1.0--989107dc1", "3.1.0-alpha_1-989107dc1",
+            "-989107dc1",
+        ):
+            with self.assertRaisesRegex(ca.Refused, "not a name core's xtask gives a build"):
+                ca.resolve_suffix(name)
+        self.assertEqual(self.asked, [])
 
 
 class ManifestTests(TmpCase):
@@ -206,6 +270,29 @@ class LaunchEnvTests(unittest.TestCase):
     def test_macos_takes_nothing_from_the_parent(self):
         env = ca.launch_env(Path("/b/tor/tor"), Path("/t/blank"), "darwin", self.PARENT)
         self.assertEqual(env, {"OPENSSL_CONF": "/t/blank"})
+
+
+class DaemonScratchTests(unittest.TestCase):
+    """The scratch data directory `check-installed` gives the daemon has no
+    directory above it that another account can write: the daemon refuses
+    one, sticky or not (core's `config.data-dir.ancestor-writable`). Red
+    edit: make it under the system temporary directory, and on Linux `/tmp`
+    is found here."""
+
+    @unittest.skipIf(os.name == "nt", "the daemon's ancestor rule is POSIX's")
+    def test_no_directory_above_the_scratch_is_writable_by_another_account(self):
+        with tempfile.TemporaryDirectory(prefix="core-archive-", dir=ca.daemon_scratch_parent()) as d:
+            me = os.geteuid()
+            for dir_ in [Path(d), *Path(d).parents]:
+                st = os.stat(dir_)
+                # The daemon's own predicate (shekyl-daemon-config's
+                # `Entry::writer`): an owner other than root or this account
+                # can write, because an owner can change the mode.
+                others_write = bool(st.st_mode & 0o022) or st.st_uid not in (0, me)
+                self.assertFalse(others_write, f"{dir_}: mode {st.st_mode & 0o7777:04o} uid {st.st_uid}")
+
+    def test_windows_keeps_the_account_s_own_temporary_directory(self):
+        self.assertIsNone(ca.daemon_scratch_parent("nt"))
 
 
 class ElfTests(unittest.TestCase):

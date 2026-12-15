@@ -62,8 +62,9 @@ export default function ShardCard({
 }) {
   const frameRef = useRef<HTMLDivElement>(null);
   const [visible, setVisible] = useState(false);
-  const [frame, setFrame] = useState<ShardFrame>({ kind: "idle" });
   const [attempt, setAttempt] = useState(0);
+  /** The last answer, with the request it answers (shard and attempt). */
+  const [answer, setAnswer] = useState<{ request: string; frame: ShardFrame } | null>(null);
 
   useEffect(() => {
     const el = frameRef.current;
@@ -83,13 +84,23 @@ export default function ShardCard({
   }, []);
 
   const shouldFetch = visible || selected;
+  const request = `${row.shard_id}:${attempt}`;
+  // An answer to another request (another shard, an earlier attempt) is
+  // never shown: until this one answers, the frame is fetching.
+  const frame: ShardFrame =
+    answer?.request === request
+      ? answer.frame
+      : shouldFetch
+        ? { kind: "fetching" }
+        : { kind: "idle" };
 
   useEffect(() => {
     if (!shouldFetch) {
       return;
     }
     let cancelled = false;
-    setFrame({ kind: "fetching" });
+    const asked = `${row.shard_id}:${attempt}`;
+    const setFrame = (frame: ShardFrame) => setAnswer({ request: asked, frame });
     invoke<ShardViewRender>("get_shard_view", {
       shardId: row.shard_id,
       size: RENDER_SIZE,

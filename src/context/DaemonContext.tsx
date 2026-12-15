@@ -30,8 +30,18 @@ export function DaemonProvider({ children }: { children: ReactNode }) {
   // directly during render is flagged).
   const [startedAt] = useState(() => Date.now());
   const hasEverConnectedRef = useRef(false);
+  // While the wallet's own scan is running the poll stays fast, so a scan
+  // that refuses the node is seen within a couple of seconds.
+  const catchingUpRef = useRef(false);
+  // Each read is numbered; an answer older than the latest read begun is
+  // dropped, so a poll begun before "Connect again" never paints its
+  // refusal over the read that follows the reconnect (Bugbot on #110). The
+  // poll waits for its own read before the next, so only a refresh begins
+  // one beside it. Not state: never drawn.
+  const generation = useRef(0);
 
   const fetchData = useCallback(async () => {
+    const mine = ++generation.current;
     // Cheap probe first — in production this Tauri command never throws; it
     // reports `connected: false` on daemon unreachable. In tests `invoke`
     // is mocked and may resolve to undefined, so we defend against that too.
@@ -40,6 +50,7 @@ export function DaemonProvider({ children }: { children: ReactNode }) {
       const raw = await invoke<WalletStatus | undefined>("get_wallet_status");
       nextStatus = raw ?? null;
     } catch (e) {
+      if (mine !== generation.current) return;
       // Only happens if the Tauri bridge itself is broken, not on daemon
       // outages. Treat as hard error.
       setError(String(e));
@@ -48,8 +59,10 @@ export function DaemonProvider({ children }: { children: ReactNode }) {
       return;
     }
 
+    if (mine !== generation.current) return;
     setStatus(nextStatus);
     setConnected(nextStatus?.connected ?? false);
+    catchingUpRef.current = nextStatus?.catching_up === true;
 
     if (!nextStatus?.connected) {
       // Don't spam the daemon with the heavier RPCs while it's offline.
@@ -65,6 +78,7 @@ export function DaemonProvider({ children }: { children: ReactNode }) {
       invoke<PqcStatus>("get_pqc_status"),
       invoke<SecurityStatus>("get_security_status"),
     ]);
+    if (mine !== generation.current) return;
 
     if (healthRes.status === "fulfilled") setHealth(healthRes.value);
     if (pqcRes.status === "fulfilled") setPqc(pqcRes.value);
@@ -87,7 +101,8 @@ export function DaemonProvider({ children }: { children: ReactNode }) {
       if (cancelled) return;
       await fetchData();
       if (cancelled) return;
-      const delay = hasEverConnectedRef.current ? SLOW_POLL_MS : FAST_POLL_MS;
+      const delay =
+        !hasEverConnectedRef.current || catchingUpRef.current ? FAST_POLL_MS : SLOW_POLL_MS;
       timer = setTimeout(tick, delay);
     };
 
@@ -110,6 +125,11 @@ export function DaemonProvider({ children }: { children: ReactNode }) {
     return () => clearInterval(id);
   }, [hasEverConnected, startedAt]);
 
+  // The context's refresh returns nothing; fetchData catches its own failure.
+  const askRefresh = useCallback(() => {
+    void fetchData();
+  }, [fetchData]);
+
   return (
     <DaemonContext.Provider
       value={{
@@ -122,7 +142,7 @@ export function DaemonProvider({ children }: { children: ReactNode }) {
         waitingSeconds,
         loading,
         error,
-        refresh: fetchData,
+        refresh: askRefresh,
       }}
     >
       {children}

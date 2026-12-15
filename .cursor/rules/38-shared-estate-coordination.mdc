@@ -1,16 +1,11 @@
 ---
-description: Foundation hosts are shared by concurrent agents. Claim a host in shekyl-dev's usage ledger before using it, probe it before trusting the ledger, and never disturb another agent's claimed work — a long-running test is a quiet claim. Copy of shekyl-core's rule 38, which is canonical.
+description: Foundation hosts are shared by concurrent agents. Claim a host in shekyl-dev's usage ledger before using it, probe it before trusting the ledger, and never disturb another agent's claimed work — a long-running test is a quiet claim.
 alwaysApply: true
+scope: estate
+repos: [core, gui, prism]
 ---
 
 # Shared-estate coordination
-
-**This is a copy.** The canonical rule is `shekyl-core`'s
-`.cursor/rules/38-shared-estate-coordination.mdc`, and where the two differ
-that one wins. The copy exists because an agent working in this repository
-loads this repository's rules, not `shekyl-core`'s. Its text is the canonical
-text verbatim, except that rule 37 is named rather than linked: this
-repository has no copy of it.
 
 The Foundation's machines — build and measurement boxes, miners, stakers, the
 floor device, seeds — are used by several agents at once, each in its own
@@ -19,7 +14,7 @@ agent's install, restart or background load lands in the middle of another
 agent's 24-hour measurement. Nothing fails and nothing alerts; the data is just
 wrong. This rule is the shared record's contract.
 
-It is a sibling of `shekyl-core`'s `37-internal-information-boundary`:
+It is a sibling of [`37-internal-information-boundary`](37-internal-information-boundary.mdc):
 which hosts exist, their addresses and what they run are internal, so the
 record lives in the private `shekyl-dev` repository, not here.
 

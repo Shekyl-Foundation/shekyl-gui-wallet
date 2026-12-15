@@ -66,6 +66,24 @@ pub struct GuiConfig {
     /// start is mainnet (Rick, 2026-11-13, 2026-11-17).
     #[serde(default)]
     pub network: Option<String>,
+
+    /// The node on another computer the wallet reads, with the network it
+    /// was named for: used at launch only on that network. It stays the node
+    /// when it can no longer be read (its bundle gone): each read says why,
+    /// and the wallet never reads this computer's node in its place.
+    /// `None`: this computer's node.
+    #[serde(default)]
+    pub remote_node: Option<KeptRemote>,
+}
+
+/// The node on another computer as the settings file keeps it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct KeptRemote {
+    /// The network's name.
+    pub network: String,
+    /// What the person typed.
+    #[serde(flatten)]
+    pub input: crate::remote_node::RemoteInput,
 }
 
 impl GuiConfig {
@@ -89,6 +107,7 @@ impl Default for GuiConfig {
             schema_version: SCHEMA_VERSION,
             wallet_dir_override: None,
             network: None,
+            remote_node: None,
         }
     }
 }
@@ -155,11 +174,19 @@ impl Store {
         }
     }
 
-    /// Keep `network` as the network the wallet's node starts on next
-    /// time, leaving the rest of the file as it is.
-    pub fn save_network(&self, network: crate::state::NetworkType) {
+    /// Keep `network` and the node the wallet reads on it, `None` for this
+    /// computer's, leaving the rest of the file as it is.
+    pub fn save_connection(
+        &self,
+        network: crate::state::NetworkType,
+        remote: Option<&crate::remote_node::RemoteInput>,
+    ) {
         let mut cfg = self.load();
         cfg.network = Some(network.as_str().to_owned());
+        cfg.remote_node = remote.map(|input| KeptRemote {
+            network: network.as_str().to_owned(),
+            input: input.clone(),
+        });
         self.save(&cfg);
     }
 }
@@ -227,15 +254,15 @@ fn save_to_path(cfg: &GuiConfig, path: &Path) {
     }
 }
 
-/// Result of resolving the wallet directory at startup, including any
+/// The person's wallet directory as the start found it, including any
 /// soft-warning the UI should surface to the user.
 #[derive(Debug, Clone)]
 pub struct ResolvedWalletDir {
-    /// The effective wallet directory after override + reachability
-    /// checks: a reachable override, else the default, which a command
-    /// makes when it first needs it. `None` when neither exists: the
-    /// account has no home and the override is unset or unreachable.
-    pub dir: Option<PathBuf>,
+    /// The directory the person chose, when it is reachable. `None` when
+    /// they chose none or it is unreachable: the wallet then uses the
+    /// network's default (`AccountRoot::default_wallet_dir`), read when it
+    /// is needed, since the network can change while the app runs.
+    pub choice: Option<PathBuf>,
     /// `Some(path)` when an override existed but was unreachable. The
     /// UI shows this as "your custom location is unavailable; falling
     /// back to default." `None` means either no override was set or
@@ -243,30 +270,29 @@ pub struct ResolvedWalletDir {
     pub fallback_from: Option<PathBuf>,
 }
 
-/// Resolve the effective wallet directory: prefer the persisted
-/// override, fall back to `default_dir` if the override is missing or
-/// unreachable.
+/// Resolve the person's wallet directory: the persisted override when it
+/// is reachable, else none, with the unreachable override reported.
 ///
 /// "Unreachable" here means "we couldn't create or even probe it" —
 /// permission denied, target-is-a-file, or any other
 /// [`std::fs::create_dir_all`] failure. A reachable-but-empty
 /// directory is considered usable (a fresh override is a valid
 /// override).
-pub fn resolve_wallet_dir(cfg: GuiConfig, default_dir: Option<PathBuf>) -> ResolvedWalletDir {
+pub fn resolve_wallet_dir(cfg: GuiConfig) -> ResolvedWalletDir {
     let Some(override_path) = cfg.wallet_dir_override else {
         return ResolvedWalletDir {
-            dir: default_dir,
+            choice: None,
             fallback_from: None,
         };
     };
 
     match probe_dir(&override_path) {
         Ok(()) => ResolvedWalletDir {
-            dir: Some(override_path),
+            choice: Some(override_path),
             fallback_from: None,
         },
         Err(_) => ResolvedWalletDir {
-            dir: default_dir,
+            choice: None,
             fallback_from: Some(override_path),
         },
     }
@@ -313,8 +339,8 @@ mod tests {
     }
 
     /// [`resolve_wallet_dir`] over a test's own config file.
-    fn resolve_wallet_dir_in(base: &Path, default_dir: PathBuf) -> ResolvedWalletDir {
-        resolve_wallet_dir(load_from_path(&test_config_path(base)), Some(default_dir))
+    fn resolve_wallet_dir_in(base: &Path) -> ResolvedWalletDir {
+        resolve_wallet_dir(load_from_path(&test_config_path(base)))
     }
 
     #[test]
@@ -349,6 +375,7 @@ mod tests {
             schema_version: SCHEMA_VERSION,
             wallet_dir_override: Some(custom.clone()),
             network: None,
+            remote_node: None,
         };
         save_to_path(&cfg, &path);
         let loaded = load_from_path(&path);
@@ -366,6 +393,7 @@ mod tests {
             schema_version: SCHEMA_VERSION,
             wallet_dir_override: Some(base.join("x")),
             network: None,
+            remote_node: None,
         };
         save_to_path(&cfg, &path);
         assert!(parent.is_dir(), "save_to_path must create the parent dir");
@@ -393,13 +421,15 @@ mod tests {
         let _ = std::fs::remove_dir_all(&base);
     }
 
+    /// With no override there is no choice: the network's default is
+    /// read when it is needed (`AppState::wallet_dir`), never fixed at the
+    /// start. Red edit: resolving a default here fixes it to the network
+    /// the app started on.
     #[test]
-    fn resolve_wallet_dir_uses_default_when_no_override() {
+    fn resolve_wallet_dir_has_no_choice_when_no_override() {
         let base = fresh_test_dir("resolve_default");
-        let default = base.join("default");
-        std::fs::create_dir_all(&default).unwrap();
-        let resolved = resolve_wallet_dir_in(&base, default.clone());
-        assert_eq!(resolved.dir, Some(default));
+        let resolved = resolve_wallet_dir_in(&base);
+        assert_eq!(resolved.choice, None);
         assert!(resolved.fallback_from.is_none());
         let _ = std::fs::remove_dir_all(&base);
     }
@@ -408,20 +438,19 @@ mod tests {
     fn resolve_wallet_dir_uses_override_when_reachable() {
         let base = fresh_test_dir("resolve_override");
         let path = test_config_path(&base);
-        let default = base.join("default");
-        std::fs::create_dir_all(&default).unwrap();
         let override_dir = base.join("override");
         save_to_path(
             &GuiConfig {
                 schema_version: SCHEMA_VERSION,
                 wallet_dir_override: Some(override_dir.clone()),
                 network: None,
+                remote_node: None,
             },
             &path,
         );
 
-        let resolved = resolve_wallet_dir_in(&base, default.clone());
-        assert_eq!(resolved.dir, Some(override_dir));
+        let resolved = resolve_wallet_dir_in(&base);
+        assert_eq!(resolved.choice, Some(override_dir));
         assert!(resolved.fallback_from.is_none());
         let _ = std::fs::remove_dir_all(&base);
     }
@@ -430,8 +459,6 @@ mod tests {
     fn resolve_wallet_dir_falls_back_when_override_is_a_file() {
         let base = fresh_test_dir("resolve_fallback");
         let path = test_config_path(&base);
-        let default = base.join("default");
-        std::fs::create_dir_all(&default).unwrap();
         let override_path = base.join("override_as_file");
         // Write a regular file at the override path — probe_dir must
         // detect this and trigger the fallback.
@@ -441,15 +468,15 @@ mod tests {
                 schema_version: SCHEMA_VERSION,
                 wallet_dir_override: Some(override_path.clone()),
                 network: None,
+                remote_node: None,
             },
             &path,
         );
 
-        let resolved = resolve_wallet_dir_in(&base, default.clone());
+        let resolved = resolve_wallet_dir_in(&base);
         assert_eq!(
-            resolved.dir,
-            Some(default),
-            "fallback must use the platform default"
+            resolved.choice, None,
+            "an unreachable override is no choice: the network's default is used"
         );
         assert_eq!(
             resolved.fallback_from,
@@ -459,16 +486,16 @@ mod tests {
         let _ = std::fs::remove_dir_all(&base);
     }
 
-    /// An account with no home has no default wallet directory (rule 83
-    /// IG-13): with no override, or an unreachable one, there is none, and
-    /// an unreachable override is still reported. Red edit: a `"."`
-    /// fallback (the old default) puts wallets in the working directory.
+    /// No override, or an unreachable one, is no choice and never a
+    /// directory of its own: an unreachable override is still reported.
+    /// Red edit: a `"."` fallback (the old default) puts wallets in the
+    /// working directory.
     #[test]
-    fn no_home_and_no_reachable_override_is_no_wallet_dir() {
+    fn no_reachable_override_is_no_wallet_dir_choice() {
         let base = fresh_test_dir("resolve_no_home");
         let path = test_config_path(&base);
-        let resolved = resolve_wallet_dir(load_from_path(&path), None);
-        assert_eq!(resolved.dir, None);
+        let resolved = resolve_wallet_dir(load_from_path(&path));
+        assert_eq!(resolved.choice, None);
         assert_eq!(resolved.fallback_from, None);
 
         let override_path = base.join("override_as_file");
@@ -478,11 +505,12 @@ mod tests {
                 schema_version: SCHEMA_VERSION,
                 wallet_dir_override: Some(override_path.clone()),
                 network: None,
+                remote_node: None,
             },
             &path,
         );
-        let resolved = resolve_wallet_dir(load_from_path(&path), None);
-        assert_eq!(resolved.dir, None);
+        let resolved = resolve_wallet_dir(load_from_path(&path));
+        assert_eq!(resolved.choice, None);
         assert_eq!(resolved.fallback_from, Some(override_path));
         let _ = std::fs::remove_dir_all(&base);
     }

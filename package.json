@@ -1,7 +1,7 @@
 {
   "name": "shekyl-gui-wallet",
   "private": true,
-  "version": "3.1.0+alpha.12",
+  "version": "3.1.0+alpha.13",
   "type": "module",
   "scripts": {
     "dev": "vite",
@@ -18,7 +18,7 @@
     "version:bump": "npm version --no-git-tag-version"
   },
   "engines": {
-    "node": "^22.22.2 || ^24.15.0 || >=26.0.0"
+    "node": "^24.15.0"
   },
   "dependencies": {
     "@tauri-apps/api": "^2.12.5",

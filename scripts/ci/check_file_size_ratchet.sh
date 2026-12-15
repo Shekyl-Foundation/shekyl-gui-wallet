@@ -13,7 +13,7 @@
 # Template: shekyl-core scripts/ci/check_engine_decomposition.sh
 # (bidirectional FILE ceilings + NEW_FILE_CAP + BAND slack).
 #
-# Policy: .cursor/rules/27-composition-decomposition.mdc
+# Policy: .cursor/rules/227-composition-decomposition.mdc
 # Baselines: scripts/ci/file_size_ratchet.conf
 #
 # Exit 0 = clean. Non-zero = at least one of:
@@ -101,7 +101,7 @@ for path in "${FILES[@]}"; do
     if [ "${lines}" -gt "${ceil}" ]; then
       echo "FAIL: ${rel} is ${lines} lines (ceiling ${ceil}) — regression."
       note "Split by workflow / panel / projection module instead of growing the god-file."
-      note "See .cursor/rules/27-composition-decomposition.mdc"
+      note "See .cursor/rules/227-composition-decomposition.mdc"
       fail=1
     elif [ "${lines}" -lt "$(( ceil - BAND ))" ]; then
       echo "FAIL: ${rel} is ${lines} lines, >${BAND} under ceiling ${ceil} — tighten it."
@@ -111,7 +111,7 @@ for path in "${FILES[@]}"; do
   elif [ "${lines}" -gt "${NEW_FILE_CAP}" ]; then
     echo "FAIL: ${rel} is ${lines} lines (>${NEW_FILE_CAP}) and is not baselined — new god-file."
     note "Carve it first, or add a reviewed FILE baseline in scripts/ci/file_size_ratchet.conf."
-    note "See .cursor/rules/27-composition-decomposition.mdc"
+    note "See .cursor/rules/227-composition-decomposition.mdc"
     fail=1
   fi
 done

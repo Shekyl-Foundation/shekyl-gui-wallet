@@ -1,6 +1,8 @@
 ---
 description: Deletion vs. deferral decisions, and the lifecycle of migration code.
 alwaysApply: true
+scope: estate
+repos: [core, gui, prism]
 ---
 
 # When to delete, when to defer
@@ -10,6 +12,14 @@ alwaysApply: true
 Code with no live caller, code that handles state that doesn't exist, code
 marked `[[deprecated]]` for more than one release cycle — all of it goes. Dead
 code is audit surface, attack surface, and review fatigue.
+
+## What each disposition leaves behind
+
+Choosing between delete and defer is this rule's subject. **What each choice
+leaves visible — symbols, FOLLOWUPS rows, contract entries — is
+`23-disposition-visibility.mdc`'s**, which defines REJECTED / DEFERRED /
+STAGED / RESERVED by their grep surfaces. Consult it when recording a decision;
+it is not restated here.
 
 ## When to use `[[deprecated]]`
 
@@ -36,8 +46,10 @@ a transitional policy.
 ## FOLLOWUPS.md is not a graveyard
 
 Items in `docs/FOLLOWUPS.md` have a `Target:` of **pre-genesis**,
-**post-genesis**, or **V4**. Items without one get one within 30 days or
-get closed as "won't fix." `V3.1` / `V3.2` / `V3.x` are not targets.
+**post-genesis**, or **V4** (see
+[`95-documentation-lifecycle.mdc`](95-documentation-lifecycle.mdc)).
+Items without one get one within 30 days or get closed as "won't fix."
+`V3.1` / `V3.2` / `V3.x` are not targets.
 
 ## "While we're here" is the enemy
 
@@ -49,7 +61,7 @@ outside scope, write it down in `FOLLOWUPS.md` and keep going.
 However, this does not preclude disciplined "the file I'm editing for
 substantive reasons should be left in good shape after my edit." It's entirely
 appropriate and responsible to fix mechanical formatting errors in a file that 
-already being modified.
+is already being modified.
 
 ## Three work-item targets (not a V3.x train)
 

@@ -273,7 +273,7 @@ scripts/ci/command_surface.conf (SHELL | RENAME <method> | COMPOSITE
 every invoked name is registered; no registered command's tail is a
 refusal. Fix the surface — wire the caller, delete the command, or name
 what it is — rather than the gate.
-Policy: .cursor/rules/28-command-surface.mdc
+Policy: .cursor/rules/228-command-surface.mdc
 EOF
   exit 1
 fi

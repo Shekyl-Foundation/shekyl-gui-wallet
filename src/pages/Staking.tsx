@@ -10,10 +10,11 @@ import {
 } from "lucide-react";
 import { useDaemon } from "../context/useDaemon";
 import { useWallet } from "../context/useWallet";
-import { formatSklCompact, formatPercent } from "../lib/format";
+import { describeError } from "../lib/errors";
+import { formatSklCompact, formatPercent, parseSkl } from "../lib/format";
 import type { DrainBalance } from "../types/daemon";
 import EmissionGauge from "../components/EmissionGauge";
-import ShardIdentityPreview from "../components/staking/ShardIdentityPreview";
+import ShardCoverageGallery from "../components/shards/ShardCoverageGallery";
 import YourStakePanel from "../components/staking/YourStakePanel";
 import StakeActions from "../components/staking/StakeActions";
 
@@ -27,16 +28,16 @@ interface StakerStatusInfo {
 /** The contract's `StakeResult`. */
 interface StakeResult {
   slot: number;
-  swept_inputs: number;
-  resumed: boolean;
+  funding_tx: string;
   state: string;
 }
 
 /**
- * Staking page — archival participation (GUI-PR0 honesty + GUI-PR3
- * activation + GUI-PR3b staked-balance/outputs read panel).
+ * Staking page — archival participation (GUI-PR0 honesty, the one-verb
+ * stake of `SINGLE_STAKE_ENTRY.md` SV-Q1, GUI-PR3b staked-balance/outputs
+ * read panel).
  *
- * Page owns activation, funding, return, release, and collect. Personal
+ * Page owns the stake, return, unstake, and collect. Personal
  * stake read lives in [`YourStakePanel`], mounted for any open wallet: a
  * wallet that is not staking can still have a first stake outstanding, or
  * the ending of one that never landed.
@@ -48,18 +49,28 @@ export default function Staking() {
 
   const [status, setStatus] = useState<StakerStatusInfo | null>(null);
   const [drain, setDrain] = useState<DrainBalance | null>(null);
+  const [stakeAmount, setStakeAmount] = useState("");
   const [password, setPassword] = useState("");
-  const [activating, setActivating] = useState(false);
+  const [staking, setStaking] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [lastOutcome, setLastOutcome] = useState<StakeResult | null>(
     null,
   );
 
+  // The stored drainable figure belongs to this staking state. Turning
+  // staking on or off drops it during render, so the next period cannot
+  // show the previous figure and the effect does not set state as it
+  // starts. WalletGate unmounts this page when the wallet closes, so the
+  // state here is one open wallet.
+  const stakingOn = status?.staking_enabled === true;
+  const [drainFor, setDrainFor] = useState(stakingOn);
+  if (drainFor !== stakingOn) {
+    setDrainFor(stakingOn);
+    setDrain(null);
+  }
+
   const refreshStatus = useCallback(() => {
-    if (!walletOpen) {
-      setStatus(null);
-      return;
-    }
+    if (!walletOpen) return;
     invoke<StakerStatusInfo>("get_staker_status")
       .then(setStatus)
       .catch(() => setStatus(null));
@@ -71,17 +82,15 @@ export default function Staking() {
 
   // Drainable (P) is a staker-only figure; poll it alongside status, but only
   // once the wallet is an active staker (a non-staker's core read is a plain
-  // Ok(0) — no point showing it outside the active panel). A fault or a closed
-  // wallet resets to null → the panel renders "—", never a fabricated zero; the
-  // transient "syncing" arm is the only non-value render (DS-PR-3, rule 82).
-  // The `cancelled` guard (matching ShardCoverageGallery) drops a late-resolving read if
-  // the wallet closes / staking is disabled / the component unmounts first, so
-  // a stale in-flight value can never re-populate `drain` after the reset.
+  // Ok(0) — no point showing it outside the active panel). A fault, or staking
+  // turning off, leaves it null (the reset above) → the panel renders "—",
+  // never a fabricated zero; the transient "syncing" arm is the only non-value
+  // render (DS-PR-3, rule 82).
+  // The `cancelled` guard drops a late-resolving read if staking turns off or
+  // the component unmounts first, so a stale in-flight value can never
+  // re-populate `drain` after the reset.
   useEffect(() => {
-    if (!walletOpen || !status?.staking_enabled) {
-      setDrain(null);
-      return;
-    }
+    if (!stakingOn) return;
     let cancelled = false;
     invoke<DrainBalance>("get_drain_balance")
       .then((d) => {
@@ -93,31 +102,48 @@ export default function Staking() {
     return () => {
       cancelled = true;
     };
-  }, [walletOpen, status?.staking_enabled, health]);
+  }, [stakingOn, health]);
 
   const emSharePct = health ? (health.stake_share / 1_000_000) * 100 : 0;
 
-  const canActivate =
+  // A new stake is open to any open wallet: an earlier stake serving or
+  // cooling down does not block it (SV-Q6); the engine refuses what does.
+  const canStake =
     walletOpen &&
-    status &&
-    !status.staking_enabled &&
+    status !== null &&
+    stakeAmount.length > 0 &&
     password.length > 0 &&
-    !activating;
+    !staking;
 
-  const onActivate = async () => {
-    if (!canActivate) return;
-    setActivating(true);
+  const onStake = async () => {
+    if (!canStake) return;
     setError(null);
     setLastOutcome(null);
+    let atomic: bigint;
     try {
-      const result = await invoke<StakeResult>("stake", { password });
+      atomic = parseSkl(stakeAmount);
+    } catch (e) {
+      setError(describeError(e));
+      return;
+    }
+    if (atomic === 0n) {
+      setError("The amount must be greater than zero.");
+      return;
+    }
+    setStaking(true);
+    try {
+      const result = await invoke<StakeResult>("stake", {
+        amount: atomic.toString(),
+        password,
+      });
       setLastOutcome(result);
+      setStakeAmount("");
       setPassword("");
       refreshStatus();
     } catch (e) {
       setError(String(e));
     } finally {
-      setActivating(false);
+      setStaking(false);
     }
   };
 
@@ -136,10 +162,10 @@ export default function Staking() {
               Archival staking
             </p>
             <p className="mt-1 text-xs leading-relaxed text-emerald-200/80">
-              Staking means becoming an archival participant: your wallet
-              activates a staker persona, posts a bond (broadcast is scheduled,
-              not instant), and can fund that stake, return funds, release the
-              bond, or collect released collateral.
+              Staking means becoming an archival participant: one step sends
+              the amount you stake and plans its bond, which is posted once
+              that send confirms. You can return funds, unstake, or collect
+              released collateral.
             </p>
           </div>
         </div>
@@ -150,13 +176,13 @@ export default function Staking() {
         <div className="flex items-center gap-2">
           <KeyRound className="h-4 w-4 text-gold-400" />
           <h2 className="text-sm font-semibold text-purple-200">
-            Become a staker
+            Stake
           </h2>
         </div>
 
         {!walletOpen && (
           <p className="text-xs text-purple-300">
-            Open an Engine wallet to activate staking.
+            Open an Engine wallet to stake.
           </p>
         )}
 
@@ -194,46 +220,58 @@ export default function Staking() {
           </div>
         )}
 
-        {walletOpen && status && !status.staking_enabled && (
+        {walletOpen && status && (
           <>
             <p className="text-xs text-purple-300">
-              Re-enter your wallet password to activate. This re-materializes
-              keys for the first bond post. Nothing is broadcast on this step —
-              the post is sealed for scheduled dispatch.
+              Enter the amount to stake and your wallet password. The amount is
+              sent now as an ordinary send from this wallet; a small extra is
+              added for privacy and stays yours inside the stake. The bond is
+              posted once the send confirms.
             </p>
+            <label className="text-xs font-medium text-purple-200" htmlFor="stake-amount">
+              Amount to stake (SKL)
+            </label>
+            <input
+              id="stake-amount"
+              className="input"
+              inputMode="decimal"
+              placeholder="Amount (SKL)"
+              value={stakeAmount}
+              onChange={(e) => setStakeAmount(e.target.value)}
+              disabled={staking}
+            />
             <input
               type="password"
               className="input"
               placeholder="Wallet password"
               value={password}
               onChange={(e) => setPassword(e.target.value)}
-              disabled={activating}
+              disabled={staking}
               autoComplete="current-password"
             />
             {error && <p className="text-xs text-red-300">{error}</p>}
             {lastOutcome && (
               <p className="text-xs text-emerald-200">
-                Activation sealed: slot {lastOutcome.slot},{" "}
-                {lastOutcome.swept_inputs} funding input(s)
-                {lastOutcome.resumed ? " (resumed)" : ""}, state{" "}
-                <span className="font-mono">{lastOutcome.state}</span>
+                Stake sent (slot {lastOutcome.slot}, funding{" "}
+                <span className="font-mono">{lastOutcome.funding_tx}</span>).
+                Its bond is posted once the send confirms.
               </p>
             )}
             <button
               type="button"
               className="btn btn-primary w-full"
-              disabled={!canActivate}
-              onClick={() => void onActivate()}
+              disabled={!canStake}
+              onClick={() => void onStake()}
             >
-              {activating ? (
+              {staking ? (
                 <>
                   <Loader2 className="h-4 w-4 animate-spin" />
-                  Activating…
+                  Staking…
                 </>
               ) : (
                 <>
                   <Lock className="h-4 w-4" />
-                  Activate staker
+                  Stake
                 </>
               )}
             </button>
@@ -251,7 +289,7 @@ export default function Staking() {
         />
       )}
 
-      <ShardIdentityPreview />
+      <ShardCoverageGallery asSection />
 
       {/* Network stats */}
       {health && (
@@ -289,7 +327,7 @@ export default function Staking() {
               Operator notes
             </p>
             <p className="mt-1 text-xs leading-relaxed text-purple-200/80">
-              Do not batch activations on a shared schedule. Collateral release
+              Do not batch stakes on a shared schedule. Collateral release
               uses a multi-epoch cooldown. Full guidance: shekyl-core{" "}
               <span className="font-mono text-purple-100">
                 STAKER_OPERATOR_GUIDE.md

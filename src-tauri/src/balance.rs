@@ -21,15 +21,19 @@ use shekyl_engine_core::BalanceView;
 
 use shekyl_units::AtomicUnitsString;
 
-/// The contract's `GetBalanceResult` (0.19.0): the balance and each leg
-/// once. `balance` = `spendable` + `incoming`; `outgoing` and
+/// The contract's `GetBalanceResult`: the balance and each leg once.
+/// `balance` = `spendable` + `syncing` + `incoming`; `outgoing` and
 /// `unspendable` sit beside it, never in it.
 #[derive(Debug, Serialize)]
 pub struct Balance {
-    /// `spendable + incoming`.
+    /// `spendable + syncing + incoming`.
     pub balance: AtomicUnitsString,
     /// What a send could use now.
     pub spendable: AtomicUnitsString,
+    /// Spendable by the rule and not yet: the wallet is still syncing what it
+    /// needs to spend it (`CA-7`). In the balance, so spendable money never
+    /// leaves the balance silently while it syncs.
+    pub syncing: AtomicUnitsString,
     /// Received and not yet spendable, plus in-flight sends' change.
     pub incoming: AtomicUnitsString,
     /// Blocks until the soonest on-chain incoming output is spendable;
@@ -56,6 +60,7 @@ impl From<BalanceView> for Balance {
         Self {
             balance: legs.balance().into(),
             spendable: legs.spendable.into(),
+            syncing: legs.syncing.into(),
             incoming: legs.incoming.into(),
             incoming_wait: legs.incoming_wait.map(|w| w.to_raw()),
             outgoing: legs.outgoing.into(),
@@ -77,6 +82,7 @@ mod tests {
         BalanceView {
             legs: BalanceSummary {
                 spendable: AtomicUnits::from_raw(40),
+                syncing: AtomicUnits::from_raw(3),
                 incoming: AtomicUnits::from_raw(9),
                 incoming_wait: None,
                 outgoing: AtomicUnits::from_raw(5),
@@ -96,7 +102,7 @@ mod tests {
         assert_eq!(
             present,
             serde_json::json!({
-                "balance": "49", "spendable": "40", "incoming": "9",
+                "balance": "52", "spendable": "40", "syncing": "3", "incoming": "9",
                 "outgoing": "5", "unspendable": "7",
                 "staked": "9007199254740993", "claimable_rewards": "1234"
             })

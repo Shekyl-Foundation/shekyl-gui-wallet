@@ -1,6 +1,7 @@
 ---
 description: Greenfield composition and decomposition discipline for the desktop wallet. Thin shells, one wire DTO, panels own fetch, file-size ratchet.
 alwaysApply: true
+scope: gui
 ---
 
 # Composition and decomposition (GUI wallet)

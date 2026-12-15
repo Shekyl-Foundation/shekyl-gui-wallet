@@ -3,6 +3,7 @@ import { invoke } from "@tauri-apps/api/core";
 import NodeNotice from "./NodeNotice";
 import NodeAddress from "./NodeAddress";
 import type { DaemonConnection } from "../types/node";
+import { useWallet } from "../context/useWallet";
 
 /** The networks a person can choose before a wallet is open. */
 const NETWORKS = ["mainnet", "testnet", "stagenet"] as const;
@@ -14,17 +15,19 @@ const CONNECTION_POLL_MS = 2000;
  * The wallet's node, before a wallet is open: its notice (a node of yours
  * found, a failed start, a held data directory, a failed check, a service)
  * with the acts it offers; the network, which a person can change here;
- * and the node address, for a person who reads another node than this
- * computer's. A wallet is created, opened or restored on that network
- * against that node, so none of them may wait for a wallet to be open
- * (Settings is reached only with one): a service with no view listener,
- * above all, refuses every open until another node is named.
+ * and the node on another computer, for a person who reads one, with this
+ * account's key and the command that lets it in. A wallet is created,
+ * opened or restored on that network against that node, so none of them
+ * may wait for a wallet to be open (Settings is reached only with one): a
+ * node that has not enrolled this account, above all, refuses every open
+ * until its operator runs the command.
  */
 export default function PreWalletNode() {
   const [connection, setConnection] = useState<DaemonConnection | null>(null);
   const [switching, setSwitching] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [editingNode, setEditingNode] = useState(false);
+  const { networkChanged } = useWallet();
 
   // Each read of the connection is numbered, as Settings numbers its own,
   // and a change of network or node numbers out every read in flight: a
@@ -70,9 +73,10 @@ export default function PreWalletNode() {
     };
   }, [load]);
 
-  // No address rides the switch: a typed address names a node of one
+  // No node rides the switch: a node on another computer is a node of one
   // network, so the wallet is pointed back at this computer's node, which
-  // follows the network.
+  // follows the network. Each network keeps its wallets in its own folder,
+  // so the list under the bar is read again for the new one.
   async function choose(net: string) {
     setSwitching(true);
     setError(null);
@@ -80,6 +84,7 @@ export default function PreWalletNode() {
       applied(
         await invoke<DaemonConnection>("set_daemon_connection", { network: net }),
       );
+      await networkChanged();
     } catch (e) {
       setError(String(e));
     } finally {
@@ -97,7 +102,7 @@ export default function PreWalletNode() {
           <button
             key={n}
             type="button"
-            onClick={() => choose(n)}
+            onClick={() => void choose(n)}
             disabled={switching || network === n}
             aria-pressed={network === n}
             className={`rounded border px-2 py-0.5 font-semibold uppercase tracking-wider ${
@@ -110,7 +115,9 @@ export default function PreWalletNode() {
           </button>
         ))}
         <span className="ml-auto">
-          {connection?.url ? `Node: ${connection.url}` : "Node: this computer’s"}
+          {connection?.remote
+            ? `Node: ${connection.remote.endpoint}`
+            : "Node: this computer’s"}
         </span>
         <button
           type="button"

@@ -15,23 +15,21 @@
 //! `{name}.wallet` + `{name}.wallet.keys` under the configured wallet dir.
 
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use crate::engine_daemon::{make_daemon, EngineNode};
-use crate::engine_errors::{
-    is_identity_refusal, map_first_stake_err, map_open_err, map_refresh_err, open_refusal,
-    OpenRefusal,
-};
+use crate::engine_errors::{map_open_err, map_stake_err, open_refusal, OpenRefusal};
 use shekyl_crypto_pq::wallet_envelope::KdfParams;
 use shekyl_engine_core::{
     BalanceView, Capability, CapabilityInput, Credentials, DaemonClient, DrainBalanceReadError,
-    Engine, EngineCreateParams, FirstStakeOutcome, Network, OpenedEngine, PScanHandle,
-    RefreshError, RefreshOptions, SoloSigner, StakeFacade, StakePosture,
+    Engine, EngineCreateParams, Network, OpenedEngine, SoloSigner, StakeFacade, StakePosture,
+    TorFile,
 };
 use shekyl_engine_file::paths::keys_path_from;
 use shekyl_engine_file::SafetyOverrides;
-use shekyl_engine_prefs::WalletPrefs;
+use shekyl_units::AtomicUnits;
+use shekyl_wallet_contract::StakingRecordState;
 use tokio::sync::RwLock;
 use tracing::warn;
 use zeroize::Zeroizing;
@@ -42,18 +40,50 @@ use crate::staking_view::StakingView;
 use crate::state::NetworkType;
 use crate::transfer_history::{self, IncomingFact, TransferRow};
 
+mod catch_up;
+mod close;
+mod stake_reopen;
+mod tasks;
+
+use tasks::{wrap_and_start_tasks, OpenTasks};
+
 /// Shared Engine handle (same shape as wallet-rpc `SharedEngine`).
 pub type SharedEngine = Arc<RwLock<Engine<SoloSigner>>>;
+
+/// The Tor a stake's serving host runs, named once when the app starts:
+/// the bundled one, or none, and then core discovers one (`TorFile`).
+pub(crate) type TorFileCell = Arc<OnceLock<TorFile>>;
+
+/// Name the bundled Tor for every serving host this run starts. With none
+/// bundled the cell stays unset and core discovers one, as the node does.
+/// The launcher names only a bundled file it found, so core refuses one
+/// only if it went in between; that is said, and discovery stands.
+pub(crate) fn name_serving_tor(cell: &TorFileCell, bundled: Option<PathBuf>) {
+    let Some(path) = bundled else {
+        return;
+    };
+    match TorFile::from_option(Some(path)) {
+        Ok(tor_file) => {
+            if cell.set(tor_file).is_err() {
+                warn!("the serving host's Tor was already named; the first stands");
+            }
+        }
+        Err(refused) => warn!(%refused, "the bundled Tor is not named for serving"),
+    }
+}
 
 /// In-process Engine session for the desktop wallet.
 pub struct EngineSession {
     engine: Option<SharedEngine>,
-    pscan: Option<PScanHandle>,
+    tasks: OpenTasks,
+    tor_file: TorFileCell,
     name: Option<String>,
     /// Engine file base (`…/{name}.wallet`) for credentialed reopen.
     base_path: Option<PathBuf>,
     network: Option<Network>,
     daemon_node: Option<EngineNode>,
+    /// Chain scan started when the wallet opened.
+    catch_up: catch_up::CatchUp,
 }
 
 /// A password for a test's throwaway wallet, drawn fresh for each one and
@@ -68,13 +98,21 @@ pub(crate) fn test_password() -> String {
 
 impl EngineSession {
     pub fn new() -> Self {
+        Self::with_tor_file(TorFileCell::default())
+    }
+
+    /// A session whose serving host runs the Tor `tor_file` is set to when
+    /// the app starts, before any wallet opens.
+    pub(crate) fn with_tor_file(tor_file: TorFileCell) -> Self {
         Self {
             engine: None,
-            pscan: None,
+            tasks: OpenTasks::default(),
+            tor_file,
             name: None,
             base_path: None,
             network: None,
             daemon_node: None,
+            catch_up: catch_up::CatchUp::new(),
         }
     }
 
@@ -94,6 +132,28 @@ impl EngineSession {
         self.engine.is_some()
     }
 
+    /// Whether the open wallet reads a node on another computer on
+    /// `network`, the node that network's bundle names.
+    pub(crate) fn reads_bundle_of(&self, network: Network) -> bool {
+        matches!(
+            &self.daemon_node,
+            Some(EngineNode::Channel {
+                pointed: crate::node_link::Pointed {
+                    door: crate::node_link::Door::Remote(_, on),
+                    ..
+                },
+                ..
+            }) if *on == network
+        )
+    }
+
+    /// Whether the open wallet's engine reads over the held channel. It
+    /// holds a clone of it, fixed when it opened, which only
+    /// [`crate::node_link::NodeLink::reopen`] moves.
+    pub(crate) fn reads_channel(&self) -> bool {
+        matches!(&self.daemon_node, Some(EngineNode::Channel { .. }))
+    }
+
     /// Create, restore, and open share this refusal so the wording stays one sentence.
     fn reject_if_open(&self) -> Result<(), String> {
         if self.is_open() {
@@ -110,19 +170,21 @@ impl EngineSession {
         network: Network,
         daemon_node: &EngineNode,
         shared: SharedEngine,
-        pscan: Option<PScanHandle>,
+        tasks: OpenTasks,
     ) {
         self.engine = Some(shared);
-        self.pscan = pscan;
+        self.tasks = tasks;
         self.name = Some(name.to_owned());
         self.base_path = Some(base);
         self.network = Some(network);
         self.daemon_node = Some(daemon_node.clone());
     }
 
+    /// Every caller has shut the tasks down first, waiting for them to
+    /// exit. The reset here is for a session that held none.
     fn clear_open(&mut self) {
         self.engine = None;
-        self.pscan = None;
+        self.tasks = OpenTasks::default();
         self.name = None;
         self.base_path = None;
         self.network = None;
@@ -162,7 +224,8 @@ impl EngineSession {
             })
             .await?;
         // The backup goes out once, in the create response. The session
-        // keeps no copy. A catch-up refusal drops it with this `Err`.
+        // keeps no copy. The daemon was asked before the seed was drawn.
+        // The scan continues after this returns.
         Ok(CreatedSession {
             backup,
             facts: WalletFacts::created(capability),
@@ -230,7 +293,6 @@ impl EngineSession {
                 restore_height_hint: restore_height,
                 kdf: KdfParams::default(),
                 overrides: SafetyOverrides::none(),
-                prefs: WalletPrefs::default(),
             };
             tokio::task::block_in_place(|| Engine::<SoloSigner>::create(create_params, daemon))
                 .map_err(map_open_err)?
@@ -238,9 +300,11 @@ impl EngineSession {
         drop(seed);
         drop(password);
         let capability = engine.capability();
-        let (shared, pscan) = wrap_and_start_pscan(engine).await?;
-        self.remember_open(&name, base, network, &daemon_node, shared, pscan);
-        self.catch_up_after_open().await?;
+        let (shared, tasks) = wrap_and_start_tasks(engine, &self.tor_file()).await?;
+        self.remember_open(&name, base, network, &daemon_node, shared, tasks);
+        // Same as open: the page returns now. Waiting here is the freeze
+        // on a long chain, and the window thread cannot close through it.
+        self.begin_catch_up().await;
         Ok(capability)
     }
 
@@ -255,6 +319,25 @@ impl EngineSession {
         network: NetworkType,
         daemon_node: &EngineNode,
     ) -> Result<WalletFacts, OpenRefusal> {
+        // The page was reloaded, or Unlock was clicked again, while this
+        // wallet is already open. Opening it again is that wallet, behind
+        // the same password an open of it asks for: a close that could not
+        // finish leaves the wallet open, and the unlock form is the next
+        // thing the person sees, so this is an unlock and it is checked as
+        // one.
+        if self.name.as_deref() == Some(name) {
+            if let Some(shared) = self.engine.clone() {
+                let password = Zeroizing::new(password.as_bytes().to_vec());
+                self.verify_password(&password)
+                    .await
+                    .map_err(|refused| refused.to_open_refusal())?;
+                let engine = shared.read().await;
+                return Ok(WalletFacts::opened(
+                    engine.capability(),
+                    OpenedLedger::Loaded,
+                ));
+            }
+        }
         self.reject_if_open()?;
 
         let base = engine_wallet_base(wallet_dir, name);
@@ -288,31 +371,36 @@ impl EngineSession {
         };
         let facts = WalletFacts::opened(engine.capability(), ledger);
 
-        let (shared, pscan) = wrap_and_start_pscan(engine).await?;
-        self.remember_open(name, base, engine_net, daemon_node, shared, pscan);
-
-        self.catch_up_after_open().await?;
+        let (shared, tasks) = wrap_and_start_tasks(engine, &self.tor_file()).await?;
+        self.remember_open(name, base, engine_net, daemon_node, shared, tasks);
+        // The page opens now. The scan keeps going, and the header says
+        // syncing while the node, or this wallet, is still catching up.
+        // Waiting here held the session lock for the whole scan, and the
+        // window's close runs on the UI thread and waits for that lock, so
+        // the desktop reported the wallet as not responding.
+        self.begin_catch_up().await;
         Ok(facts)
     }
 
-    /// Persist and close the open Engine wallet. Returns once the wallet's
-    /// stores have closed their files, so the wallet can be reopened at
-    /// once (shekyl-core `CURVE_TREE_CLIENT.md` §11).
-    pub async fn close(&mut self) -> Result<(), String> {
-        let Some(shared) = self.engine.take() else {
-            self.clear_open();
-            return Ok(());
+    /// The open wallet's password check: `password` against the sealed keys
+    /// of the handle that is already open, a wrong one refusing with the
+    /// wallet still open.
+    async fn verify_password(&self, password: &[u8]) -> Result<(), PasswordRefused> {
+        // The check reads a snapshot of the sealed bytes from the handle
+        // that is already open — no second file read, no lock to take — and
+        // the read guard is released before the verify, because verifying
+        // runs the full Argon2id KDF and a reopen after it needs sole
+        // ownership of the engine. Same shape as `shekyl-wallet-rpc`'s
+        // stake choreography.
+        let envelope = {
+            let shared = self.engine.as_ref().ok_or(PasswordRefused::NotOpen)?;
+            let engine = shared.read().await;
+            engine.file().sealed_keys_envelope()
         };
-        if let Some(handle) = self.pscan.take() {
-            handle.shutdown().await;
-        }
-        let lock = Arc::try_unwrap(shared)
-            .map_err(|_| "cannot close: wallet engine still in use by another task".to_string())?;
-        let engine = lock.into_inner();
-        tokio::task::block_in_place(|| engine.persist_for_close()).map_err(map_open_err)?;
-        engine.release().await;
-        self.clear_open();
-        Ok(())
+        tokio::task::block_in_place(|| envelope.verify_password(password)).map_err(|e| match e {
+            shekyl_engine_file::WalletFileError::Envelope(_) => PasswordRefused::Wrong,
+            other => PasswordRefused::Unchecked(other.to_string()),
+        })
     }
 
     /// Archival staker status for the Staking page.
@@ -323,20 +411,31 @@ impl EngineSession {
             .ok_or_else(|| "No wallet is open".to_string())?;
         let g = shared.read().await;
         let staking = &g.ledger().staking;
+        // The count comes from the wallet file, so it is converted, never
+        // truncated (rule 44).
+        let bonded_slot_count = u32::try_from(staking.bonded_slots.len()).map_err(|_| {
+            "The wallet holds more bonded slots than this view can count".to_string()
+        })?;
         Ok(StakerStatus {
             staking_enabled: staking.staking_enabled,
             has_stake_engine: g.has_stake_engine(),
-            bonded_slot_count: staking.bonded_slots.len() as u32,
-            has_pscan: self.pscan.is_some(),
+            bonded_slot_count,
+            has_pscan: self.tasks.pscan.is_some(),
         })
     }
 
-    /// The contract's `stake { password }`: credentialed first-stake
-    /// activation (GUI-PR3). Verify password → optional intent reopen →
-    /// [`StakeFacade::first_stake`]. No broadcast on this path
-    /// (`state: pending_dispatch`). Posture is always `Market`; the desktop
-    /// wallet offers no path to name `SupportCompleteTree`.
-    pub async fn stake(&mut self, password: &str) -> Result<StakeOutcome, String> {
+    /// The contract's `stake { amount, password }` (`SINGLE_STAKE_ENTRY.md`
+    /// SV-Q1): optional credentialed intent reopen →
+    /// [`StakeFacade::stake`], which funds the cursor persona, plans
+    /// its bond and sends the funding. The bond post is sent at its due
+    /// block (`state: pending`, the keyword `staking_info` uses). Posture
+    /// is always `Market`; the desktop wallet offers no path to name
+    /// `SupportCompleteTree`.
+    pub async fn stake(
+        &mut self,
+        password: &str,
+        amount: AtomicUnits,
+    ) -> Result<StakeOutcome, String> {
         let shared = self
             .engine
             .clone()
@@ -358,37 +457,30 @@ impl EngineSession {
             .ok_or_else(|| "Engine session missing wallet name".to_string())?;
 
         let password_z = Zeroizing::new(password.as_bytes().to_vec());
+        // Every stake asks for the password, so every stake checks it, a
+        // wrong one refusing with the wallet still open. The wallet RPC
+        // checks it only when it must reopen; here the card always asks,
+        // and a field that accepted any text would say something untrue.
+        self.verify_password(&password_z)
+            .await
+            .map_err(|refused| refused.to_stake_error())?;
 
-        let (needs_intent_open, slot) = {
+        let slot = {
             let g = shared.read().await;
             if g.capability() != Capability::Full {
                 return Err("staking requires a full-capability wallet".into());
             }
-            let staking = &g.ledger().staking;
-            let slot = if staking.staking_enabled {
-                staking
-                    .bonded_slots
-                    .first()
-                    .copied()
-                    .unwrap_or_else(|| staking.monotone_current_slot_from_record())
-            } else {
-                staking.monotone_current_slot_from_record()
-            };
-            let has_scan = self.pscan.is_some();
-            (!g.has_stake_engine() || !has_scan, slot)
+            // Always the monotone cursor: a stake funds a new persona, even
+            // while an earlier one serves or cools down (SV-Q6).
+            let slot = g.ledger().staking.monotone_current_slot_from_record();
+            slot
         };
+        let needs_intent_open = !self.stake_engine_resident().await;
 
         let shared = if needs_intent_open {
             drop(shared);
-            self.reopen_with_first_stake_intent(
-                &base,
-                network,
-                &daemon_base,
-                &name,
-                password_z,
-                slot,
-            )
-            .await?
+            self.reopen_with_stake_intent(&base, network, &daemon_base, &name, password_z, slot)
+                .await?
         } else {
             drop(password_z);
             shared
@@ -400,186 +492,62 @@ impl EngineSession {
         // unbounded-storage obligation that engine-core documents as never
         // a default and never reachable without a caller naming it — there
         // is no acknowledgment path here for a caller to name it through.
-        let outcome = StakeFacade::first_stake(shared, slot, StakePosture::Market)
+        // Core fills the persona body store from the engine's own daemon
+        // before it posts (WSS-Q4, RT-W12), through the client the wallet
+        // opened with. Its first call is the fee snapshot, before any bond
+        // record is written: a peer check latched since refuses it without
+        // a dial.
+        let outcome = StakeFacade::stake(shared, slot, amount, StakePosture::Market)
             .await
-            .map_err(map_first_stake_err)?;
+            .map_err(map_stake_err)?;
 
         Ok(StakeOutcome::from(outcome))
     }
 
-    /// SA-R1-a: verify password, close, reopen with first-stake intent, start P-scan.
-    async fn reopen_with_first_stake_intent(
-        &mut self,
-        base: &Path,
-        network: Network,
-        daemon_node: &EngineNode,
-        name: &str,
-        password: Zeroizing<Vec<u8>>,
-        slot: u32,
-    ) -> Result<SharedEngine, String> {
-        // Verify-then-close: a wrong password refuses with the wallet still
-        // open, so a typo can never log the operator out. The check reads a
-        // snapshot of the sealed bytes from the handle that is already open
-        // — no second file read, no lock to take — and the read guard is
-        // released before the verify, because verifying runs the full
-        // Argon2id KDF and `Arc::try_unwrap` below needs sole ownership.
-        // Same shape as `shekyl-wallet-rpc`'s first-stake choreography.
-        let envelope = {
-            let shared = self
-                .engine
-                .as_ref()
-                .ok_or_else(|| "No wallet is open".to_string())?;
-            let engine = shared.read().await;
-            engine.file().sealed_keys_envelope()
+    /// Whether a stake goes straight to the stake engine: the wallet is
+    /// open with its stake engine and its persona scan running. Otherwise
+    /// [`Self::stake`] reopens the wallet with the stake intent first.
+    pub(crate) async fn stake_engine_resident(&self) -> bool {
+        let Some(shared) = self.engine.as_ref() else {
+            return false;
         };
-        tokio::task::block_in_place(|| envelope.verify_password(password.as_slice())).map_err(
-            |e| match e {
-                shekyl_engine_file::WalletFileError::Envelope(_) => {
-                    "incorrect password".to_string()
-                }
-                other => format!("password verification failed: {other}"),
-            },
-        )?;
-
-        let daemon = make_daemon(daemon_node, network).await?;
-
-        // Close current session (persist + scan shutdown).
-        let shared = self
-            .engine
-            .take()
-            .ok_or_else(|| "No wallet is open".to_string())?;
-        if let Some(handle) = self.pscan.take() {
-            handle.shutdown().await;
-        }
-        let lock = Arc::try_unwrap(shared).map_err(|_| {
-            "cannot re-open for staking: wallet engine still in use by another task".to_string()
-        })?;
-        let engine = lock.into_inner();
-        if let Err(e) = tokio::task::block_in_place(|| engine.persist_for_close()) {
-            // Restore open without intent.
-            let shared = Arc::new(RwLock::new(engine));
-            let pscan = restart_pscan(&shared).await;
-            self.remember_open(
-                name,
-                base.to_path_buf(),
-                network,
-                daemon_node,
-                shared,
-                pscan,
-            );
-            return Err(format!("could not close for stake activation: {e}"));
-        }
-        // Awaited, not dropped: the reopen below opens the same stores, and
-        // a store still held is refused, not waited on.
-        engine.release().await;
-
-        let reopened = tokio::task::block_in_place(|| {
-            let creds = Credentials::password_only(password.as_slice());
-            Engine::<SoloSigner>::open_full_with_first_stake_intent(
-                base,
-                &creds,
-                network,
-                daemon,
-                SafetyOverrides::none(),
-                slot,
-            )
-        });
-
-        let engine = match reopened {
-            Ok(OpenedEngine::Loaded(w)) | Ok(OpenedEngine::Restored { wallet: w, .. }) => w,
-            Err(e) => {
-                // Best-effort plain reopen so the user is not logged out.
-                let restore = async {
-                    let pw = Zeroizing::new(password.as_slice().to_vec());
-                    let daemon = make_daemon(daemon_node, network).await?;
-                    let creds = Credentials::password_only(pw.as_slice());
-                    let opened = tokio::task::block_in_place(|| {
-                        Engine::<SoloSigner>::open_full(
-                            base,
-                            &creds,
-                            network,
-                            daemon,
-                            SafetyOverrides::none(),
-                        )
-                    })
-                    .map_err(map_open_err)?;
-                    Ok::<_, String>(match opened {
-                        OpenedEngine::Loaded(w) | OpenedEngine::Restored { wallet: w, .. } => w,
-                    })
-                }
-                .await;
-                match restore {
-                    Ok(w) => {
-                        let (shared, pscan) = wrap_and_start_pscan(w).await?;
-                        self.remember_open(
-                            name,
-                            base.to_path_buf(),
-                            network,
-                            daemon_node,
-                            shared,
-                            pscan,
-                        );
-                        return Err(format!(
-                            "stake activation reopen failed ({e}); wallet remains open — retry"
-                        ));
-                    }
-                    Err(restore_err) => {
-                        self.clear_open();
-                        return Err(format!(
-                            "stake activation reopen failed ({e}) and restore failed ({restore_err}); \
-                             open the wallet again"
-                        ));
-                    }
-                }
-            }
-        };
-
-        // On-demand P-scan under intent (fail-closed if dark).
-        let shared: SharedEngine = Arc::new(RwLock::new(engine));
-        match Engine::start_pscan(shared.clone()).await {
-            Ok(handle) => {
-                self.remember_open(
-                    name,
-                    base.to_path_buf(),
-                    network,
-                    daemon_node,
-                    shared.clone(),
-                    Some(handle),
-                );
-                Ok(shared)
-            }
-            Err(e) => {
-                warn!(
-                    error = %e,
-                    "first-stake intent reopen: P-scan failed; wallet open without scan"
-                );
-                self.remember_open(name, base.to_path_buf(), network, daemon_node, shared, None);
-                Err(format!(
-                    "persona scan failed to start ({e}); wallet remains open — retry activation"
-                ))
-            }
-        }
+        shared.read().await.has_stake_engine() && self.tasks.pscan.is_some()
     }
 
-    /// Catch the newly opened wallet up. A daemon that refuses on identity
-    /// closes the wallet again — it must not be read from — while any other
-    /// failure leaves it open for the next refresh to retry.
-    async fn catch_up_after_open(&mut self) -> Result<(), String> {
-        let Some(shared) = self.engine.clone() else {
-            warn!("engine refresh after open skipped: no wallet is open");
-            return Ok(());
-        };
-        match run_refresh(shared).await {
-            Err(e) if is_identity_refusal(&e) => {
-                let _ = self.close().await;
-                Err(map_refresh_err(e))
-            }
-            Err(e) => {
-                warn!(error = %e, "engine refresh after open failed");
-                Ok(())
-            }
-            Ok(()) => Ok(()),
-        }
+    /// Whether the open wallet's cadence driver is running.
+    #[cfg(test)]
+    pub(crate) fn cadence_armed(&self) -> bool {
+        self.tasks.cadence.is_some()
+    }
+
+    /// The Tor named when the app started, else discovery.
+    fn tor_file(&self) -> TorFile {
+        self.tor_file
+            .get()
+            .cloned()
+            .unwrap_or_else(TorFile::discover)
+    }
+
+    /// Start the catch-up and return. The scan runs on [`Self::catch_up`].
+    async fn begin_catch_up(&mut self) {
+        self.catch_up.begin(self.engine.clone()).await;
+    }
+
+    /// Cancel the catch-up, if one is running, and wait until its task
+    /// has released the engine.
+    pub(crate) async fn finish_catch_up(&mut self) {
+        self.catch_up.finish().await;
+    }
+
+    /// The wallet's own scan is still running.
+    pub(crate) fn is_catching_up(&self) -> bool {
+        self.catch_up.is_running()
+    }
+
+    /// The scan finished by refusing the node. The status read then closes
+    /// the wallet the same way a lock does.
+    pub(crate) async fn catch_up_refused_identity(&mut self) -> bool {
+        self.catch_up.refused_identity().await
     }
 
     pub async fn primary_address(&self) -> Result<String, String> {
@@ -697,22 +665,54 @@ pub struct StakerStatus {
     pub has_pscan: bool,
 }
 
-/// Outcome of `stake` (bond sealed, not yet broadcast).
-#[derive(Debug, Clone)]
+/// Why the open wallet's password check did not pass.
+#[derive(Debug, PartialEq, Eq)]
+enum PasswordRefused {
+    /// No wallet was open to check against.
+    NotOpen,
+    /// The password does not open the wallet.
+    Wrong,
+    /// The check itself could not run; the password was neither accepted
+    /// nor refused.
+    Unchecked(String),
+}
+
+impl PasswordRefused {
+    /// The stake's words for the refusal.
+    fn to_stake_error(&self) -> String {
+        match self {
+            Self::NotOpen => "No wallet is open".to_owned(),
+            Self::Wrong => "incorrect password".to_owned(),
+            Self::Unchecked(why) => format!("password verification failed: {why}"),
+        }
+    }
+
+    /// The open's refusal, with its kind: a wrong password is the same
+    /// refusal an open of a closed wallet gives.
+    fn to_open_refusal(&self) -> OpenRefusal {
+        match self {
+            Self::Wrong => OpenRefusal::wrong_password(),
+            other => OpenRefusal::other(other.to_stake_error()),
+        }
+    }
+}
+
+/// The contract's `StakeResult`: the funding was sent and the bond is
+/// planned; its post is sent at its due block.
+#[derive(Debug, Clone, serde::Serialize)]
 pub struct StakeOutcome {
     pub slot: u32,
-    pub swept_inputs: usize,
-    pub resumed: bool,
+    /// The funding send's transaction id, hex.
+    pub funding_tx: String,
     pub state: &'static str,
 }
 
-impl From<FirstStakeOutcome> for StakeOutcome {
-    fn from(o: FirstStakeOutcome) -> Self {
+impl From<shekyl_engine_core::StakeOutcome> for StakeOutcome {
+    fn from(o: shekyl_engine_core::StakeOutcome) -> Self {
         Self {
             slot: o.p_slot,
-            swept_inputs: o.swept_inputs,
-            resumed: o.resumed,
-            state: "pending_dispatch",
+            funding_tx: o.funding_tx.to_string(),
+            state: StakingRecordState::Pending.as_str(),
         }
     }
 }
@@ -737,11 +737,17 @@ pub(crate) fn map_network(n: NetworkType) -> Network {
     n.network()
 }
 
+/// A new wallet's name is already a wallet's in this folder. It says what to
+/// do, and that the wallet already there is safe: a person restoring a wallet
+/// this build cannot read meets this under the old wallet's name.
+pub(crate) const WALLET_NAME_TAKEN: &str = "A wallet with this name is already in \
+this folder. Choose a different name; the wallet already there is not changed.";
+
 /// Path for a wallet that does not exist yet, and the directory that holds it.
 fn reserve_new_wallet(wallet_dir: &Path, name: &str) -> Result<PathBuf, String> {
     let base = engine_wallet_base(wallet_dir, name);
     if keys_path_from(&base).exists() {
-        return Err("Wallet file already exists".into());
+        return Err(WALLET_NAME_TAKEN.into());
     }
     std::fs::create_dir_all(wallet_dir)
         .map_err(|e| format!("Failed to create wallet directory: {e}"))?;
@@ -831,48 +837,31 @@ pub struct CreatedSession {
     pub facts: WalletFacts,
 }
 
-async fn wrap_and_start_pscan(
-    engine: Engine<SoloSigner>,
-) -> Result<(SharedEngine, Option<PScanHandle>), String> {
-    let shared: SharedEngine = Arc::new(RwLock::new(engine));
-    match StakeFacade::start_pscan_if_staker(shared.clone()).await {
-        Ok(handle) => Ok((shared, handle)),
-        Err(e) => {
-            warn!(
-                error = %e,
-                "staker P-scan failed to start; aborting open (fail-closed)"
-            );
-            Err(format!(
-                "staker P-scan failed to load; open aborted (fail-closed): {e}"
-            ))
-        }
-    }
-}
-
-/// Re-arm P-scan on restore paths; degrade to None rather than failing open.
-async fn restart_pscan(shared: &SharedEngine) -> Option<PScanHandle> {
-    match StakeFacade::start_pscan_if_staker(shared.clone()).await {
-        Ok(handle) => handle,
-        Err(e) => {
-            warn!(error = %e, "failed to re-arm P-scan while restoring open wallet");
-            None
-        }
-    }
-}
-
-/// One refresh to completion, keeping the engine's typed error so a caller
-/// can branch on what failed before it is rendered.
-async fn run_refresh(shared: SharedEngine) -> Result<(), RefreshError> {
-    Engine::start_refresh(shared, RefreshOptions::default())
-        .await?
-        .join()
-        .await
-        .map(drop)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The serving host's Tor is the bundled file when there is one, and
+    /// discovery otherwise. A path core refuses names nothing.
+    #[test]
+    fn the_serving_tor_is_the_bundled_file_or_discovery() {
+        let none = TorFileCell::default();
+        name_serving_tor(&none, None);
+        assert!(none.get().is_none(), "no bundled Tor is discovery");
+
+        let refused = TorFileCell::default();
+        name_serving_tor(&refused, Some(PathBuf::from("tor")));
+        assert!(refused.get().is_none(), "a relative path names nothing");
+
+        let bundled = TorFileCell::default();
+        let file = std::env::current_exe().expect("the test binary is a file");
+        name_serving_tor(&bundled, Some(file.clone()));
+        let named = format!("{:?}", bundled.get().expect("the bundled file is named"));
+        assert!(
+            named.contains(&*file.to_string_lossy()),
+            "the named Tor is the bundled file: {named}"
+        );
+    }
 
     #[test]
     fn engine_wallet_base_appends_wallet_suffix() {

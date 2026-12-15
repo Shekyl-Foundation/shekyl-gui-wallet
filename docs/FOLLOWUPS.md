@@ -3,8 +3,54 @@
 Items that don't fit the current release scope. Each has a `Target:` of
 **pre-genesis**, **post-genesis**, or **V4**. Items without one get one
 within 30 days or get closed as "won't fix." Policy:
-`.cursor/rules/15-deletion-and-debt.mdc` in this repo (mirrors
-shekyl-core).
+`.cursor/rules/15-deletion-and-debt.mdc` in this repo (an estate rule,
+copied verbatim from shekyl-core).
+
+---
+
+## What rule 44 asks of the wallet's decoders that the copy did not fix — target: pre-genesis
+
+The copy of rules 44 and 45 (shekyl-core #1799) fixed the two `as` casts
+that had a lossless or checked form. Two things are left:
+
+- `mining.rs`, `mining_status`: the hash rate is `count as f64 / window
+  as f64`, both `u64` from the node's reply. No lossless `u64` to `f64`
+  conversion exists; precision goes past 2^53, and nothing wraps.
+- `multisig.rs`, `import_group_descriptor` and
+  `import_signing_request_file` each read a whole file at a path the
+  webview names, with no size bound. Neither format defines a ceiling,
+  and rule 44 says raise it. Both sit behind the `multisig` feature.
+
+**Target:** pre-genesis
+
+**Owner:** [`GUI_SYNC_LANE.md`](design/GUI_SYNC_LANE.md)
+
+**Blocker:** the format owner's ceiling for the two reads; none for the
+rate. Falsify by: no `as` on a node-reply value in `mining_status`, and
+each multisig read bounded by its format's ceiling before it reads.
+
+---
+
+## Directories the wallet creates take the process umask — target: pre-genesis
+
+The node refuses a data directory other accounts can enter, and it never
+changes a mode it did not set (`config.data-dir.exposed`). The wallet
+still creates directories with `create_dir_all`, which keeps the process
+umask: the settings directory is group-readable. A directory made that
+way, or left by an earlier program, is one the node will not start in.
+The same store with no `shekyld.network` marker is refused as
+`config.marker.missing`, and the sentence tells the operator to pass
+`--data-dir`, which this wallet does not offer.
+
+**Target:** pre-genesis
+
+**Owner:** [`GUI_SYNC_LANE.md`](design/GUI_SYNC_LANE.md)
+
+**Blocker:** none. The per-account root already goes through
+`shekyl_os_account::create_account_dir_all` (mode `0700`, umask may only
+narrow it). Falsify by: every directory the wallet creates under that
+root is owner-only on Unix, and a store with no network marker gets a
+wallet action that starts the node in a fresh directory.
 
 ---
 
@@ -60,63 +106,6 @@ replace. That needs the wallet engine's calls on the owner's leg.
 
 **Blocker:** core RT-W10 step 5 (the engine's `Rpc` over "this computer").
 Source: [`GUI_SYNC_LANE.md`](design/GUI_SYNC_LANE.md) §3 `GS-Q2`, §4.
-
----
-
-## Say when an outstanding staking record holds funds — target: pre-genesis
-
-"Your stake" shows a record's end date ("Decided when the wallet's scan
-reaches block N") but not whether funds are set aside until then, because
-core's in-flight read does not carry that fact: a zero-fee reward claim
-reserves no inputs, yet it reads `expired` with the same `funds_return_at`
-as a stake that does. Core's own `refused` sentence ("Its funds stay set
-aside…") has the same gap, and `staking_info` carries it to the CLI.
-Once core's read says whether the record reserved inputs, the panel adds
-the funds sentence for the records that did.
-
-**Blocker:** shekyl-core `v3.1.0-alpha.11` is signed and this release builds
-against it; the fix amends the ruled `staking_info` `in_flight` shape
-(WR-Q1), which is Rick's call, and lands in core `dev` for alpha.12. Source:
-GUI #53 review.
-
----
-
-## Daemon transport has no proxy — target: with the desktop's remote-node story
-
-The daemon client dials directly: `reqwest` is built without the `socks`
-feature (`src-tauri/Cargo.toml`) and `engine_session.rs` constructs
-`HttpRpc::new(url)` with no proxy, so a `.onion` or otherwise
-proxy-reachable daemon address cannot be entered in **Settings**. The
-troubleshooting guide therefore points at a local port forward, which
-needs nothing from the wallet.
-
-What would change it, and why it is not the one-line item it looks like:
-
-**A proxy setting — across *both* daemon transports.** This wallet
-   dials the daemon two ways on the same configured URL: `HttpRpc`
-   (`shekyl-rpc-transport`) for the Engine and scanner, and a plain
-   `reqwest::Client` held in `AppState` for everything the UI polls —
-   chain health, wallet status, staking info, curve-tree info, mining
-   (`daemon_rpc::*`, ~12 call sites in `commands.rs`). Proxying only the
-   first is worse than not starting: the wallet would scan through the
-   proxy while every status panel reported the daemon disconnected.
-   `shekyl-rpc-transport` already carries the SOCKS5h connector and the
-   constructor for its half (`HttpRpc::with_proxy(url, proxy)` beside
-   today's `HttpRpc::new(url)`); the `reqwest` half has no `socks`
-   feature enabled and would need one, or — better, and the reason this
-   is not a one-line item — the two transports collapse onto the one that
-already knows how to do this. Consolidation is the shape to aim at; a
-proxy field bolted onto a split transport is the shape to avoid.
-
-The §1 operator statement that belongs beside such a setting is **done**
-(this PR): a daemon URL that is not loopback draws it in the Settings
-panel and on load, so whatever a proxy later makes reachable is already
-disclosed for what it costs.
-
-**Trigger:** the first request for a remote daemon in the desktop
-wallet. Note the
-desktop scope is principal-focused, not an archival operator node, so a
-built-in onion listener is *not* what this asks for.
 
 ---
 
@@ -421,7 +410,7 @@ code.
 
 **Residual, tracked elsewhere:** feature parity is not complete. The
 capabilities that only ever existed on the old path are absent from the
-default build rather than registered refusals (rule 28, stub leg, 2026-09-26):
+default build rather than registered refusals (rule 228, stub leg, 2026-09-26):
 import-from-keys and scanner freeze/thaw are deleted, PQC multisig compiles
 only under `--features multisig`. The *dependency* question this entry
 existed to answer is settled.

@@ -1,10 +1,3 @@
-export interface ShardPreviewFixtureInfo {
-  id: string;
-  label: string;
-  dominant_regime: string;
-  shard_hash: string;
-}
-
 export interface CandidateRecipe {
   fg_tile: string;
   fg_phyllotaxis: string;
@@ -26,17 +19,4 @@ export interface CandidateRecipe {
    * (ruling A, shekyl-core docs/V3_SHARD_VISUALIZATION.md).
    */
   canonical: boolean;
-}
-
-export interface RenderShardPreviewRequest {
-  fixture_id: string;
-  hash_override?: string | null;
-  size?: number;
-}
-
-export interface RenderShardPreviewResponse {
-  png_base64: string;
-  recipe: CandidateRecipe;
-  cache_key: string;
-  label: string;
 }

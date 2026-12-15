@@ -6,7 +6,7 @@
 //! Engine errors as operator text.
 //!
 //! A projection, and projections live outside the session shell
-//! (`.cursor/rules/27-composition-decomposition.mdc`) — `engine_session`
+//! (`.cursor/rules/227-composition-decomposition.mdc`) — `engine_session`
 //! runs the choreography; this says what went wrong in words the person at
 //! the wallet can act on. Every arm names a remedy or says plainly that
 //! nothing was written, because an error a user cannot act on is a failure
@@ -14,10 +14,10 @@
 
 use serde::Serialize;
 use shekyl_crypto_pq::wallet_envelope::WalletEnvelopeError;
-use shekyl_engine_core::{FirstStakeError, IoError, OpenError, RefreshError};
+use shekyl_engine_core::{IoError, OpenError, RefreshError, StakeError};
 use shekyl_engine_file::WalletFileError;
 use shekyl_rpc_client::DaemonFault;
-use shekyl_wallet_contract::error::{from_unsaved_send, SaveOf, WalletRpcError};
+use shekyl_wallet_contract::error::WalletRpcError;
 
 /// Open, create and close failures as operator text: the wallet contract's
 /// message for the cause (`shekyl-wallet-contract`), the same words the
@@ -52,6 +52,9 @@ pub(crate) const WRONG_PASSWORD: &str = "Incorrect password. Please try again.";
 pub enum OpenRefusalKind {
     /// The file predates this release's format.
     EarlierRelease,
+    /// A version this build cannot read wrote the file. Its recovery phrase
+    /// restores the wallet here.
+    VersionUnsupported,
     /// The password does not open the file.
     WrongPassword,
     /// Any other refusal, in the wallet contract's words.
@@ -70,6 +73,13 @@ impl OpenRefusal {
         Self {
             kind: OpenRefusalKind::EarlierRelease,
             message: EARLIER_RELEASE.to_owned(),
+        }
+    }
+
+    fn version_unsupported(message: String) -> Self {
+        Self {
+            kind: OpenRefusalKind::VersionUnsupported,
+            message,
         }
     }
 
@@ -115,14 +125,18 @@ fn envelope_format_retired(e: &OpenError) -> bool {
 /// An open failure as a typed refusal.
 ///
 /// `message` is the sentence to show. `kind` is how the page chooses the
-/// next action. A retired format is separated here; a file that is too new
-/// stays [`OpenRefusalKind::Other`], in the contract's words.
+/// next action. A retired format is separated here. Any other file this build
+/// cannot read, too new or with a ledger of another version, keeps the
+/// contract's sentence, whose remedy is the recovery phrase.
 pub(crate) fn open_refusal(e: OpenError) -> OpenRefusal {
     if envelope_format_retired(&e) {
         return OpenRefusal::earlier_release();
     }
     match WalletRpcError::from(e) {
         WalletRpcError::InvalidPassword => OpenRefusal::wrong_password(),
+        unreadable @ WalletRpcError::WalletFileVersionUnsupported => {
+            OpenRefusal::version_unsupported(unreadable.message())
+        }
         other => OpenRefusal::other(other.message()),
     }
 }
@@ -146,134 +160,61 @@ pub(crate) const fn is_identity_refusal(e: &RefreshError) -> bool {
     )
 }
 
-pub(crate) fn map_first_stake_err(e: FirstStakeError) -> String {
-    match e {
-        FirstStakeError::BondInFlight => {
-            "a signed bond post is already awaiting dispatch (stake in flight)".into()
-        }
-        FirstStakeError::AlreadyStaked => "this wallet is already an active staker".into(),
-        FirstStakeError::Funding(detail) => {
-            format!(
-                "not ready to stake ({detail}); fund the persona (stake_in) and sync, then retry"
-            )
-        }
-        FirstStakeError::FundingFragmented { max } => {
-            // The one first-stake refusal that a retry cannot clear.
-            // Neither standing funding remedy applies: the balance is
-            // intact, so there is nothing to repair, and another transfer
-            // in adds one more piece to the set that is already over the
-            // limit. No consolidation path exists for a pool this
-            // fragmented (core's bond assembly says so at the refusal), so
-            // the text says that plainly instead of offering a retry that
-            // would spend a fee to rediscover this same message (rule 82).
-            format!(
-                "your staking balance arrived in more separate transfers (more than \
-                 {max}) than a single stake can gather at once; nothing was written \
-                 and your funds were not touched. Moving more money into staking will \
-                 not clear this — it adds another piece — and the wallet cannot yet \
-                 combine them for you. When you next fund staking from a fresh \
-                 balance, keep it to at most {max} transfers"
-            )
-        }
-        // The failed fee query's own cause, in the contract's words: no
-        // answer, a daemon this wallet cannot use, or a reply it cannot read.
-        FirstStakeError::FeeEstimate(e) => WalletRpcError::from(e).message(),
-        FirstStakeError::NoStakeEngine => {
-            "stake engine not ready after intent open; retry activation".into()
-        }
-        FirstStakeError::WrongSlot { .. } => format!("stake: {e}"),
-        FirstStakeError::State(d) => {
-            format!("stake preflight failed ({d}); nothing durable was written")
-        }
-        FirstStakeError::Persist(d) | FirstStakeError::Engine(d) => {
-            format!("stake failed mid-flow ({d}); call activate again to resume")
-        }
-        FirstStakeError::NoShardsAvailable => {
-            // Engine `first_stake` still refuses Market until shard
-            // assignment lands (its own round). The Shards page's selection
-            // is session state only — never written, never a parameter of
-            // `stake` (the contract takes a posture, not a shard set) — so
-            // this arm must not describe it and must not claim the network
-            // assigned anything.
-            "archival staking is not open yet: the network does not assign \
-             archives to stakers until shard assignment lands. Nothing was \
-             written and your funds were not touched"
-                .into()
-        }
-        FirstStakeError::RecoveredPendingReopen => {
-            "staking recovered an earlier attempt in this session; close and reopen \
-             the wallet to finish, then check your staking status"
-                .into()
-        }
-        // The bond's seal was not saved, so nothing was sent and the seal
-        // was taken back: the save's own cause and remedy, in the
-        // contract's words — the same answer `stake` gives over the wallet
-        // RPC (a FAT volume, a network drive, a read-only file).
-        FirstStakeError::SealNotSaved(cause) => {
-            from_unsaved_send(&cause, SaveOf::Staking).message()
-        }
-        FirstStakeError::FeeUnreasonable(v) => {
-            format!(
-                "the daemon quoted a bond fee outside the accepted range ({v}); \
-                 nothing was written. Check that the daemon is one of yours and \
-                 fully synced, then retry"
-            )
-        }
-    }
+/// A refused stake as operator text: the wallet contract's sentence for the
+/// refusal (`From<StakeError>` in `shekyl-wallet-contract`), the same
+/// one the wallet RPC's `stake` answers with. Each names its remedy, and
+/// none carries the funding's amounts.
+pub(crate) fn map_stake_err(e: StakeError) -> String {
+    WalletRpcError::from(e).message()
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use shekyl_engine_state::WalletLedgerError;
 
-    /// The fragmented-funding refusal must not borrow the `Funding` arm's
-    /// remedy, and must not end in a retry. Both arms are W1-clean funding
-    /// refusals, which is exactly why the wrong one is tempting — but here
-    /// the funding is intact and adding to it enlarges the set that caused
-    /// the refusal, and no consolidation path exists yet, so every retry
-    /// spends a fee to arrive back at this message (rule 82's misdiagnosis
-    /// guard). Red if the arm is collapsed into the `Funding` text, and red
-    /// if a retry imperative is ever appended to it.
+    /// A stake already in flight and an ended stake whose funds are still
+    /// returning are different refusals. Each is the contract's sentence.
     #[test]
-    fn fragmented_funding_offers_neither_more_funding_nor_a_retry() {
-        let msg = map_first_stake_err(FirstStakeError::FundingFragmented { max: 7 });
-        // Copy guard, so it reads the copy the way a person does: the
-        // message is several sentences, and a retry appended as a new one
-        // would arrive capitalised.
-        let copy = msg.to_lowercase();
-        assert!(
-            copy.contains("at most 7"),
-            "the headroom renders, as the guidance the person can act on: {msg}"
-        );
-        assert!(
-            !copy.contains("fund the persona"),
-            "adding funding enlarges the eligible set; that remedy is a misdiagnosis: {msg}"
-        );
-        // Two stems, not a phrase list: every retry imperative this
-        // projection speaks is built from one of them ("then retry", "and
-        // retry", "retry activation", "call activate again to resume"),
-        // whereas "try again"/"stake again" enumerate two of the verbs that
-        // can precede "again" and miss the rest.
-        for retry in ["retry", "again"] {
-            assert!(
-                !copy.contains(retry),
-                "no retry clears this state — {retry:?} would cost a fee to rediscover \
-                 the same refusal: {msg}"
-            );
-        }
+    fn an_owed_return_is_not_a_stake_already_in_flight() {
+        let in_flight = map_stake_err(StakeError::BondInFlight);
+        let returning = map_stake_err(StakeError::EndedStakeReturning);
+        assert_eq!(in_flight, WalletRpcError::StakeInFlight.message());
+        assert_eq!(returning, WalletRpcError::StakeFundsReturning.message());
+        assert_ne!(in_flight, returning);
+    }
+
+    /// A stake on a wallet that has not synced a block is refused with the
+    /// send path's not-synced sentence, whose remedy is the same: let the
+    /// wallet sync, then stake again. Never the internal-error sentence.
+    #[test]
+    fn an_unsynced_stake_is_refused_as_not_synced() {
+        let msg = map_stake_err(StakeError::NotSynced);
+        assert_eq!(msg, WalletRpcError::WalletNotSynced.message());
         assert_ne!(
             msg,
-            map_first_stake_err(FirstStakeError::Funding("not enough".into())),
-            "the two funding refusals are distinct states and read differently"
+            map_stake_err(StakeError::State("tree unreadable".into()))
         );
+    }
+
+    /// An amount too small to bond names how far short it is, in the
+    /// contract's words, and sends nothing (`SINGLE_STAKE_ENTRY.md` SV-Q1).
+    #[test]
+    fn a_stake_too_small_to_bond_names_the_shortfall() {
+        let msg = map_stake_err(StakeError::AmountCannotBond {
+            amount: 300,
+            required: 1_000,
+        });
+        assert!(msg.contains("1000") && msg.contains("700"), "{msg}");
+        assert!(msg.to_lowercase().contains("nothing was sent"), "{msg}");
     }
 
     #[test]
     fn no_shards_names_assignment_not_the_picker() {
-        let msg = map_first_stake_err(FirstStakeError::NoShardsAvailable);
+        let msg = map_stake_err(StakeError::NoShardsAvailable);
         let copy = msg.to_lowercase();
         assert!(
-            copy.contains("not open yet") && copy.contains("shard assignment"),
+            copy.contains("shard assignment"),
             "the refusal is the network's assignment round, not a picker gap: {msg}"
         );
         assert!(
@@ -330,6 +271,28 @@ mod tests {
         }
     }
 
+    /// A stake whose bond read met a channel fault reads as that fault's
+    /// remedy (enroll this wallet), never as "the daemon did not answer",
+    /// whose remedy (start the node) would not help. Red edit: map
+    /// `StakeError::Daemon` to the unreachable sentence.
+    #[test]
+    fn a_stake_channel_fault_keeps_its_enrollment_remedy() {
+        let not_enrolled = map_stake_err(StakeError::Daemon(DaemonFault::Channel(
+            shekyl_rpc_client::WalletChannelFault::NotEnrolled {
+                network: shekyl_rpc_client::Network::Testnet,
+                fingerprint: [7; 32],
+            },
+        )));
+        assert!(
+            not_enrolled.contains("rpc client add"),
+            "the enrollment command: {not_enrolled}"
+        );
+        assert_ne!(
+            not_enrolled,
+            map_stake_err(StakeError::Daemon(DaemonFault::Unreachable)),
+        );
+    }
+
     /// An open failure reads as the contract's remedy for its cause, not the
     /// engine's rendering, which names the local path ("lock held on …").
     #[test]
@@ -356,11 +319,11 @@ mod tests {
     }
 
     /// A retired format is its own kind and sentence. The version bytes ride
-    /// along and are not a code. A file that is too new shares the contract's
-    /// "version unsupported" sentence and stays `other`, so the page does not
-    /// tell that person to abandon the file.
+    /// along and are not a code. A file that is too new keeps the contract's
+    /// "version unsupported" sentence under its own kind, so the page offers
+    /// its restore and does not tell that person to abandon the file.
     #[test]
-    fn a_retired_format_is_an_earlier_release_and_a_newer_file_stays_other() {
+    fn a_retired_format_is_an_earlier_release_and_a_newer_file_can_be_restored() {
         for error in [
             WalletEnvelopeError::FormatVersionRetired { got: 1, current: 2 },
             WalletEnvelopeError::FormatVersionRetired { got: 4, current: 5 },
@@ -376,13 +339,45 @@ mod tests {
             got: 9,
             max: 2,
         }));
-        assert_eq!(newer.kind, OpenRefusalKind::Other);
+        assert_eq!(newer.kind, OpenRefusalKind::VersionUnsupported);
         assert_eq!(
             newer.message,
             WalletRpcError::WalletFileVersionUnsupported.message()
         );
         let wire = serde_json::to_value(&newer).unwrap();
-        assert_eq!(wire["kind"], "other");
+        assert_eq!(wire["kind"], "version_unsupported");
+    }
+
+    /// A wallet whose ledger or one of its blocks has another version is
+    /// refused with the sentence that names the recovery phrase, and never
+    /// with the earlier-release sentence, which says the words will not help.
+    /// Red edit: drop the `WalletFileVersionUnsupported` arm of `open_refusal`.
+    #[test]
+    fn a_ledger_of_another_version_offers_the_recovery_phrase() {
+        for error in [
+            WalletLedgerError::UnsupportedFormatVersion {
+                file: 26,
+                binary: 27,
+            },
+            WalletLedgerError::UnsupportedBlockVersion {
+                block: "send_journal",
+                file: 6,
+                binary: 7,
+            },
+        ] {
+            let refusal = open_refusal(OpenError::Io(IoError::WalletFile(
+                WalletFileError::Ledger(error),
+            )));
+            assert_eq!(refusal.kind, OpenRefusalKind::VersionUnsupported);
+            assert_eq!(
+                refusal.message,
+                WalletRpcError::WalletFileVersionUnsupported.message()
+            );
+            assert!(refusal
+                .message
+                .contains("restore the wallet from your seed"));
+            assert_ne!(refusal.message, EARLIER_RELEASE);
+        }
     }
 
     /// Both producers of a bad password — the envelope and the engine's own
@@ -418,7 +413,7 @@ mod tests {
     fn an_unsaved_stake_seal_names_the_save_cause() {
         use shekyl_engine_core::PersistenceError;
         use shekyl_engine_file::Unconfirmed;
-        let message = map_first_stake_err(FirstStakeError::SealNotSaved(
+        let message = map_stake_err(StakeError::SealNotSaved(
             PersistenceError::DurabilityUnconfirmed(Unconfirmed::Remote("NTFS".to_owned())),
         ));
         assert!(

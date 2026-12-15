@@ -1,11 +1,12 @@
 ---
 description: Usability-first design principles for end-user-facing Shekyl interfaces.
 globs:
-  - src/wallet/**
-  - src/simplewallet/**
-  - src/wallet_rpc_server/**
+  - rust/shekyl-cli/**
   - rust/shekyl-wallet*/**
-  - shekyl-gui-wallet/**
+  - src/**
+  - src-tauri/**
+scope: estate
+repos: [core, gui]
 ---
 
 # Usability

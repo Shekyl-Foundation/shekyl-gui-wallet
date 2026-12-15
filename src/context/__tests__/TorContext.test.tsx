@@ -4,6 +4,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { TorProvider } from "../TorContext";
 import { useTor } from "../useTor";
 import type { TorRead } from "../../types/tor";
+import { settle } from "../../test/tauri";
 
 function tor(text: string): TorRead {
   return { shown: true, text, sends: "held", fixes: [] };
@@ -74,7 +75,7 @@ describe("TorProvider", () => {
     await act(async () => {
       await new Promise((done) => setTimeout(done, 20));
     });
-    await act(async () => {
+    await settle(() => {
       screen.getByRole("button", { name: "refresh" }).click();
     });
     expect(await screen.findByText("newer")).toBeInTheDocument();

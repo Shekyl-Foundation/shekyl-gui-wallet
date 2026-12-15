@@ -84,7 +84,7 @@ pub async fn list_shards(
 }
 
 /// `get_shard_view`'s answer on this edge: the contract's result plus the
-/// candidate.v1 render a page cannot draw itself. One DTO (rule 27); the
+/// candidate.v1 render a page cannot draw itself. One DTO (rule 227); the
 /// picture is derived from `view`, never carried separately on any wire.
 #[derive(Debug, Serialize)]
 pub struct ShardViewRender {
@@ -119,8 +119,9 @@ pub async fn get_shard_view(
     let size = size.unwrap_or(DEFAULT_SIZE).clamp(MIN_SIZE, MAX_SIZE);
     let cache_key = cache_digest(&view.shard_id.to_string(), aggregate.shard_hash, None, size);
     // Recipe + PNG cache/render are sync I/O and 69–385 ms CPU on the
-    // rule-76 floor (`shard_visual.rs` cache_digest). Keep them off the
-    // async runtime so visible cards cannot stall unrelated Tauri work.
+    // floor device of shekyl-core's rule 176 (`shard_visual.rs`
+    // cache_digest). Keep them off the async runtime so visible cards
+    // cannot stall unrelated Tauri work.
     let cache = cache_dir_in(&state.root);
     let (recipe, png, cache_key) = tokio::task::spawn_blocking(move || {
         let recipe: CandidateRecipe = recipe_for(&aggregate, None);

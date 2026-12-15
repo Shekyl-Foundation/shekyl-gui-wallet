@@ -12,8 +12,8 @@ import CollapsibleSection from "./CollapsibleSection";
  * at a different directory without losing the default as a fallback.
  *
  * The missing-directory case is handled invisibly by the backend —
- * `set_wallet_dir` runs mkdir -p on the chosen path and the default
- * `ensure_wallet_dir` does the same for the platform default on startup.
+ * `set_wallet_dir` runs mkdir -p on the chosen path, and the network's
+ * default folder is made when a wallet is created or restored in it.
  */
 export default function WalletDirAdvanced() {
   const {
@@ -108,7 +108,7 @@ export default function WalletDirAdvanced() {
       <div className="flex flex-wrap gap-2">
         <button
           type="button"
-          onClick={handleBrowse}
+          onClick={() => void handleBrowse()}
           disabled={busy}
           className="btn btn-ghost text-xs"
         >
@@ -117,7 +117,7 @@ export default function WalletDirAdvanced() {
         </button>
         <button
           type="button"
-          onClick={handleReset}
+          onClick={() => void handleReset()}
           disabled={busy}
           className="btn btn-ghost text-xs"
         >

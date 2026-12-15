@@ -111,10 +111,14 @@ When you open the wallet for the first time, it does three things automatically:
    separate background process is started. You'll briefly see a loading
    screen with the Shekyl logo.
 
-2. **Scans for existing wallets** -- the wallet ensures the default data
-   directory exists (creating it if needed) and checks for `.keys` files:
-   - **Linux, FreeBSD and macOS**: `~/.shekyl/wallets/`
-   - **Windows**: `%LOCALAPPDATA%\Shekyl\wallets\`
+2. **Scans for existing wallets** -- the wallet ensures the folder of the
+   network it is on exists (creating it if needed) and checks for `.keys`
+   files. Each network keeps its wallets in its own folder:
+   - **Linux, FreeBSD and macOS**: `~/.shekyl/wallets/<network>/`
+   - **Windows**: `%LOCALAPPDATA%\Shekyl\wallets\<network>\`
+
+   Choosing another network on the bar at the top lists that network's
+   wallets.
 
    Advanced users can point at a different folder (for example, an
    encrypted volume) via the **Advanced: wallet file location**
@@ -148,7 +152,10 @@ The Dashboard is your home screen. Here's what you'll find:
   confirming), what is staked, and the staking rewards you have received and
   not yet spent. If the wallet cannot read its staking state, those two
   figures say **Unavailable** rather than showing a zero that would be wrong.
-  If the balance itself cannot be read, the card says so and offers
+  Right after you open a wallet, some of your money may show under Spendable
+  as **still syncing**: it is in your balance, but the wallet is still
+  catching up on what it needs to spend it, so a send leaves it out until
+  then. If the balance itself cannot be read, the card says so and offers
   **Try again**.
 
 - **Quick Actions** -- Four buttons that take you to the most common tasks:
@@ -442,19 +449,28 @@ archival rewards under protocol rules.
 
 ### Status in this wallet build
 
-The Engine wallet backend is live, and staker **activation** now works from
-the Staking page (a password re-auth seals your first bond). The remaining
-archival actions are still pending:
+Staking runs on the Engine wallet backend, from the Staking page:
 
+- **Stake** — enter an amount and your password. One step funds your
+  archival persona from this wallet and plans its first bond; the bond is
+  posted at its scheduled block once the funding confirms, not at once. If
+  the amount cannot pay for a bond and its fees, the wallet says how much
+  more is needed and sends nothing. If no shards can be assigned to you
+  yet, it says so and sends nothing.
+- **Your stake** shows your staked balance — bonded collateral (confirmed
+  and pending shown separately), rewards received and still unspent — plus
+  each staked output with its slot, amount, and unlock height, and how far
+  the persona scan has synced.
+- **Unstake** is permanent. A stake whose bond was not sent yet is withdrawn
+  and its funds come back; a serving stake stops being served, and the
+  wallet releases it by itself when its cooldown ends. Neither sends a
+  transaction at the moment you click.
+- **Collect** brings released collateral back to this wallet after the
+  release confirms, and **Return** sends staking funds back to it.
 - You can read **network-wide** stats (stake ratio, emission share, pool
   balances) when a daemon is connected.
-- You can **activate** as an archival staker on the Engine backend.
-- Once active, the **Your stake** panel shows your staked balance —
-  bonded collateral (confirmed and pending shown separately), rewards
-  received and still unspent — plus each staked output with its slot,
-  amount, and unlock height, and how far the persona scan has synced.
-- You **cannot** yet fund your persona, unbond, or drain rewards — those land
-  in follow-up releases. The retired lock-tier / claim-rewards model is gone.
+
+The retired lock-tier / claim-rewards model is gone.
 
 The dashboard **Staked** balance field stays at zero on purpose: personal
 archival stake is shown only on the Staking page (**Your stake**), as three
@@ -467,26 +483,15 @@ a read fault (for example a corrupted staking file), not an empty stake —
 the wallet never shows "nothing staked" over a failed read. It retries on
 the next refresh.
 
-### How staking will work (roadmap)
-
-1. **Activate** — re-enter your password so the wallet can become a staker
-   and prepare the first bond post (broadcast is scheduled, not instant).
-2. **Fund** — send principal to your active archival persona as ordinary
-   private transfers (no protocol minimum; the wallet will prefer structured
-   cover amounts).
-3. **Hold shards** — archive chain segments; that work is what earns rewards.
-4. **Recover** — after cooldowns, unbond collateral and drain rewards back to
-   your principal wallet.
-
-Desktop scope targets **principal-side** actions first. Full operator duties
-(onion service, answering challenges) are for node operators; see shekyl-core
+Desktop scope is **principal-side** actions. Full operator duties (onion
+service, answering challenges) are for node operators; see shekyl-core
 `docs/STAKER_OPERATOR_GUIDE.md`.
 
-### Operator footguns (when staking ships)
+### Operator footguns
 
 - Freeing collateral takes a **multi-epoch release cooldown**. Do not drop a
   shard expecting to fund a different shard immediately.
-- Do not batch or schedule several activations on a shared clock — that can
+- Do not batch or schedule several stakes on a shared clock — that can
   link funding events together.
 - Let the wallet handle timing delays; do not hand-roll bond-post schedules.
 
@@ -730,52 +735,36 @@ An open wallet on an unlocked computer is an open wallet.
 
 ### Daemon won't connect
 
-- Make sure `shekyld` is running. The wallet cannot function without it.
-- Check that the daemon URL in **Settings** matches the daemon's actual
-  address and port (default: `http://127.0.0.1:11029` for mainnet).
+- With no node named in **Settings**, the wallet reads this computer's
+  node: the one it starts, or this computer's service node if one runs on
+  the network. Nothing needs typing for either.
 - **The wallet and the daemon must be the same network.** A mainnet
   wallet pointed at a testnet daemon (or the other way around) is
   refused, with a message that names both sides. Point **Settings** at a
   daemon on the same network as the wallet, or switch the wallet's
   network to match.
+- **To use a node on another computer**, its operator gives you two
+  things, and you give them one:
+  1. The node's bundle. They export it on the node's computer with
+     `shekyl-cli rpc bundle show`; for a wallet that is not on mainnet,
+     `--network` names its network first (`shekyl-cli --network testnet
+     rpc bundle show`). You import the file in **Settings**
+     with "Import the node's bundle…". It proves the node you reach is
+     that node. To replace it, import again; while a wallet is open on
+     that node, close the wallet first.
+  2. Its address and port. For an onion address, also enter the SOCKS
+     proxy your Tor listens on (for example `127.0.0.1:9050`).
+  3. In return, the command shown under "This wallet's key". The
+     operator runs it on the node's computer to let this wallet in. Then
+     press "Connect again".
 
-- **The daemon serves RPC to its own machine only.** `shekyld` binds
-  loopback: a wildcard (`0.0.0.0`) or network address is refused at
-  start, and `--confirm-external-bind` no longer exists. Nothing is
-  listening on the network, so opening the RPC port on a firewall is not
-  a step that can help.
-- **To use a node on another machine, bring its RPC port to this one.**
-  Forward the remote daemon's loopback port to your desktop over a
-  channel you already trust, **before starting the wallet**:
-
-  ```bash
-  ssh -L 11029:127.0.0.1:11029 you@your-node
-  ```
-
-  Then start the wallet and leave the daemon URL on `127.0.0.1`. The
-  wallet checks that port as it launches: if a daemon already answers
-  there it uses that one and does not start a daemon of its own, which is
-  what you want — the remote node is the node. The daemon at the far end
-  still binds only its own loopback; the tunnel crosses the network, not
-  the daemon.
-
-  **If the wallet is already running**, it has started its own daemon on
-  that port, and the forward above will refuse to open (`bind: Address
-  already in use`). Either quit the wallet and start over, or forward to a
-  free port instead and point **Settings** at it:
-
-  ```bash
-  ssh -L 21029:127.0.0.1:11029 you@your-node
-  ```
-
-  with the daemon URL set to `http://127.0.0.1:21029/json_rpc`. Note the
-  wallet will still run its own local daemon alongside in that case.
-
-  This wallet dials the daemon directly and has no Tor or SOCKS transport,
-  so a `.onion` daemon address cannot be used here; the `shekyl-cli`
-  wallet has `--proxy` for that.
-- Make sure the wallet and daemon are on the same network (both mainnet,
-  both testnet, etc.).
+  Until the operator has run that command, the wallet says so and shows
+  the command again; it does not keep asking the node.
+- **Mining on a node on another computer** needs the operator to give
+  this wallet the mining grant too. The Mining page names it and shows
+  the exact command; press "Connect again" once it has run.
+- **This computer's service node** lets the wallet in the same way: its
+  operator runs the command shown under "This wallet's key".
 
 ### Wallet bridge fails to initialize
 

@@ -4,6 +4,7 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
 import { invoke } from "@tauri-apps/api/core";
 import { DaemonProvider } from "../../context/DaemonContext";
 import Dashboard from "../Dashboard";
+import { answering } from "../../test/tauri";
 
 beforeEach(() => {
   vi.mocked(invoke).mockReset();
@@ -33,11 +34,12 @@ describe("Dashboard", () => {
   });
 
   it("renders the BalanceCard", () => {
-    vi.mocked(invoke).mockImplementation(async (cmd: string) => {
+    vi.mocked(invoke).mockImplementation(answering((cmd: string) => {
       if (cmd === "get_balance") {
         return {
           balance: "0",
           spendable: "0",
+          syncing: "0",
           incoming: "0",
           outgoing: "0",
           unspendable: "0",
@@ -46,7 +48,7 @@ describe("Dashboard", () => {
         };
       }
       throw new Error(`unexpected: ${cmd}`);
-    });
+    }));
 
     renderDashboard();
 

@@ -1,6 +1,7 @@
 ---
 description: The Tauri command surface is held to the wallet contract by a three-leg gate — name, consumer, stub. How to add, rename or delete a command.
 alwaysApply: true
+scope: gui
 ---
 
 # Command surface (GUI wallet)
@@ -45,4 +46,4 @@ everywhere.
   proves each leg can still go red; it runs before the gate in CI.
 
 Sibling gates: shekyl-core `check_wallet_rpc_liveness.sh` (the RPC edge) and
-this repo's `check_file_size_ratchet.sh` (rule 27).
+this repo's `check_file_size_ratchet.sh` (rule 227).

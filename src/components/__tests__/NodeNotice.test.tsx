@@ -1,8 +1,9 @@
-import { render, screen, fireEvent, waitFor } from "@testing-library/react";
+import { act, render, screen, fireEvent, waitFor } from "@testing-library/react";
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { invoke } from "@tauri-apps/api/core";
 import NodeNotice from "../NodeNotice";
 import type { NodeStatus } from "../../types/node";
+import { answering, rejected } from "../../test/tauri";
 
 const FOUND =
   "A Shekyl node of yours is already running on testnet. This wallet uses only the node it starts itself.";
@@ -15,18 +16,17 @@ function node(over: Partial<NodeStatus>): NodeStatus {
     can_force_stop: true,
     can_stop_waiting: false,
     payout_fault: null,
-    service_view: null,
     ...over,
   };
 }
 
 /** `daemon_status` answers `status`; every other command resolves. */
 function mockNode(status: NodeStatus, acts: Record<string, () => unknown> = {}) {
-  vi.mocked(invoke).mockImplementation(async (cmd: string) => {
+  vi.mocked(invoke).mockImplementation(answering((cmd: string) => {
     if (cmd === "daemon_status") return status;
     if (cmd in acts) return acts[cmd]();
     return null;
-  });
+  }));
 }
 
 beforeEach(() => {
@@ -34,6 +34,70 @@ beforeEach(() => {
 });
 
 describe("NodeNotice", () => {
+  /**
+   * The status is read again only once the last read has answered, so an
+   * older answer never lands after a newer one (Copilot on GUI #130). Red
+   * edit: read on a fixed `setInterval` (a second read starts while the
+   * first is in flight).
+   */
+  it("never reads the status over a read in flight", async () => {
+    vi.useFakeTimers();
+    try {
+      vi.mocked(invoke).mockImplementation((cmd: string) =>
+        cmd === "daemon_status"
+          ? new Promise((done) => setTimeout(() => done(node({ state: "running" })), 3_000))
+          : Promise.resolve(null),
+      );
+      render(<NodeNotice />);
+      const reads = () =>
+        vi.mocked(invoke).mock.calls.filter(([cmd]) => cmd === "daemon_status").length;
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(2_900);
+      });
+      expect(reads()).toBe(1);
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(2_200); // answered at 3 s, next read 2 s later
+      });
+      expect(reads()).toBe(2);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  /**
+   * An act's read shows even when the beat falls due while it is in flight
+   * (Copilot on GUI #131): the beat would have numbered it out, and a failed
+   * beat read would have left the pre-act controls showing. Red edit: the
+   * act reads without clearing the beat (`readStatus` on its own number).
+   */
+  it("shows an act's read over a beat that falls due during it", async () => {
+    vi.useFakeTimers();
+    try {
+      let reads = 0;
+      vi.mocked(invoke).mockImplementation((cmd: string) => {
+        if (cmd !== "daemon_status") return Promise.resolve(null);
+        reads += 1;
+        if (reads === 1) return Promise.resolve(node({ state: "found", message: FOUND }));
+        if (reads === 2)
+          return new Promise((done) => setTimeout(() => done(node({ state: "stopping" })), 3_000));
+        return rejected("the node is not answering");
+      });
+      render(<NodeNotice />);
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(0);
+      });
+      fireEvent.click(screen.getByText("Stop it and start the wallet’s own"));
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(3_000);
+      });
+      expect(reads).toBe(2);
+      expect(screen.getByText("Stopping the node…")).toBeInTheDocument();
+      expect(screen.queryByText(FOUND)).toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("says nothing while the wallet's node is starting or running", async () => {
     for (const state of ["idle", "starting", "running"] as const) {
       mockNode(node({ state }));
@@ -100,7 +164,7 @@ describe("NodeNotice", () => {
   it("shows why the replacement did not happen", async () => {
     mockNode(node({ state: "found", message: FOUND, can_force_stop: false }), {
       replace_found_node: () => {
-        throw "Your node on testnet did not take the stop: it did not answer";
+        return rejected("Your node on testnet did not take the stop: it did not answer");
       },
     });
     render(<NodeNotice />);
@@ -184,21 +248,14 @@ describe("NodeNotice", () => {
     await waitFor(() => expect(vi.mocked(invoke)).toHaveBeenCalledWith("start_node"));
   });
 
-  it("says a service node in core's words and offers to use it", async () => {
-    const words =
-      "The node on this computer runs as a service. Until wallets reach a service over the channel, set daemon-address = 127.0.0.1:12030";
-    mockNode(node({ state: "service", message: words, can_force_stop: false, service_view: "127.0.0.1:12030" }));
+  it("says a service node in its words and offers only a check again", async () => {
+    const words = "This computer's node runs as a service.";
+    mockNode(node({ state: "service", message: words, can_force_stop: false }));
     render(<NodeNotice />);
     expect(await screen.findByText(words)).toBeInTheDocument();
-    fireEvent.click(screen.getByText("Use the service’s node"));
-    await waitFor(() => expect(vi.mocked(invoke)).toHaveBeenCalledWith("use_service_node"));
-  });
-
-  it("offers nothing to use for a service with no view listener", async () => {
-    mockNode(node({ state: "service", message: "no view listener", can_force_stop: false }));
-    render(<NodeNotice />);
-    expect(await screen.findByText("no view listener")).toBeInTheDocument();
-    expect(screen.queryByText("Use the service’s node")).toBeNull();
+    expect(screen.getAllByRole("button")).toHaveLength(1);
+    fireEvent.click(screen.getByText("Check again"));
+    await waitFor(() => expect(vi.mocked(invoke)).toHaveBeenCalledWith("start_node"));
   });
 
   it("says a failed start in the node's own words and offers a start", async () => {
@@ -210,12 +267,39 @@ describe("NodeNotice", () => {
     await waitFor(() => expect(vi.mocked(invoke)).toHaveBeenCalledWith("start_node"));
   });
 
-  it("says a failed peer check as an alert, with no act to take", async () => {
+  it("says a failed peer check as an alert, with a start that checks again", async () => {
     const words =
       "Something other than your Shekyl node is answering at its local address. Not connecting. (owner)";
     mockNode(node({ state: "refused", message: words, can_force_stop: false }));
     render(<NodeNotice />);
     expect(await screen.findByRole("alert")).toHaveTextContent(words);
-    expect(screen.queryByRole("button")).toBeNull();
+    expect(screen.getAllByRole("button")).toHaveLength(1);
+    fireEvent.click(screen.getByText("Start the node"));
+    await waitFor(() => expect(vi.mocked(invoke)).toHaveBeenCalledWith("start_node"));
+  });
+
+  /**
+   * A latched refusal is said ahead of a start under way, and that start
+   * keeps its acts: a person's Start may launch the node, or wait out a
+   * held data directory, behind the latch (finding on #118). Red edits:
+   * offer "Stop waiting" only while busy, or Force stop only while
+   * stopping or starting.
+   */
+  it("keeps a start's acts while a refusal is latched", async () => {
+    for (const state of ["refused", "service"] as const) {
+      mockNode(
+        node({ state, message: "latched", can_force_stop: true, can_stop_waiting: true }),
+      );
+      const { unmount } = render(<NodeNotice />);
+      expect(await screen.findByText("latched")).toBeInTheDocument();
+      fireEvent.click(screen.getByText("Stop waiting"));
+      await waitFor(() =>
+        expect(vi.mocked(invoke)).toHaveBeenCalledWith("stop_waiting_for_node"),
+      );
+      fireEvent.click(screen.getByText("Force stop"));
+      await waitFor(() => expect(vi.mocked(invoke)).toHaveBeenCalledWith("force_stop_node"));
+      unmount();
+      vi.mocked(invoke).mockReset();
+    }
   });
 });

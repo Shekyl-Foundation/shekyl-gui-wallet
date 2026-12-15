@@ -137,12 +137,11 @@ export default function Help() {
           <div>
             <h4 className="font-semibold text-white">How to Mine</h4>
             <p>
-              Go to the <strong>Mining</strong> page, enter your SKL address,
-              choose how many CPU threads to use, and click{" "}
-              <strong>Start Mining</strong>. More threads means more hash rate
-              but higher CPU usage. The <strong>Background Mining</strong>{" "}
-              option reduces CPU priority so mining won't interfere with normal
-              use.
+              Go to the <strong>Mining</strong> page and click{" "}
+              <strong>Use this wallet&apos;s address</strong>. The node
+              restarts so its reward is paid to the open wallet. Then choose
+              how many CPU threads to use and click <strong>Start Mining</strong>.
+              More threads means more hash rate but higher CPU usage.
             </p>
           </div>
           <div>
@@ -166,11 +165,13 @@ export default function Help() {
           <div>
             <h4 className="font-semibold text-white">Requirements</h4>
             <p>
-              Mining requires the daemon&apos;s <strong>admin listener</strong>
-              (<code>rpc-admin-listen</code>; a view listener refuses it). The
-              bundled sidecar opens a view listener only. Solo mining on
-              mainnet with a single CPU is unlikely to find blocks frequently,
-              but it contributes to network decentralization and security.
+              The wallet&apos;s own node mines for it. A node on another
+              computer, or this computer&apos;s node run as a service, mines
+              for this wallet only once its operator gives the wallet the
+              mining grant: the Mining page shows the command they run. Solo
+              mining on mainnet with a single CPU is unlikely to find blocks
+              frequently, but it contributes to network decentralization and
+              security.
             </p>
           </div>
         </div>
@@ -200,10 +201,12 @@ export default function Help() {
             <h4 className="font-semibold text-white">Status in this wallet</h4>
             <p>
               The old tier-and-claim flow was retired with the protocol
-              rewrite. Staker <strong>activation</strong> is now available on
-              the Engine backend (Staking page, password re-auth). You can
-              fund a stake, return funds to this wallet, release the bond, and
-              collect the released collateral. The Staking page also shows{" "}
+              rewrite. On the Engine backend the Staking page stakes in one
+              step: an amount and your password fund the stake and plan its
+              bond. You can return funds to this wallet, unstake (the wallet
+              releases the bond when its cooldown ends), and collect the
+              released collateral. The Staking page lists the chain's frozen
+              archives, the same ones as the Shards page, and shows{" "}
               <strong>network-wide</strong> stats when a daemon is connected.
             </p>
           </div>

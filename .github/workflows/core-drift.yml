@@ -49,6 +49,17 @@ on:
         description: "ref of this wallet to build (defaults to dev)"
         type: string
         default: dev
+      # A caller that sets this gets a report, not a gate: a failing check
+      # step warns and the job still succeeds. shekyl-core's gui-drift.yml
+      # sets it until beta (Rick, 2026-12-07): the daemon is not settled,
+      # the two repositories keep landing out of step, and a red here held
+      # core's merges without adding anything. Every other entry point
+      # (this repository's pull requests, the schedule, dispatch) leaves it
+      # unset, so the wallet's own CI still fails on a break.
+      advisory:
+        description: "report a failure as a warning; the job succeeds"
+        type: boolean
+        default: false
 
 concurrency:
   # The wallet side of the key keeps a core pull request on a feature
@@ -81,11 +92,10 @@ jobs:
       - name: Checkout the wallet
         uses: actions/checkout@v7
         with:
-          # A pull request of *this* repository checks out the head
-          # repository at the head commit, so a fork's commits are built.
-          # `github.head_ref` is only a branch name, and checking that name
-          # out of Shekyl-Foundation/shekyl-gui-wallet builds the official
-          # branch (or fails) instead.
+          # A pull request of *this* repository builds its merge commit
+          # (`github.sha`), the tree that lands. A fork's commits are in it.
+          # The head alone is the wrong tree for a main-to-dev back-merge:
+          # `main` trails core `dev`, and the merge is dev's code.
           #
           # The base repository is what makes the pull request ours.
           # `github.event` inside a called workflow is the caller's event,
@@ -95,19 +105,21 @@ jobs:
           # Schedule and dispatch stay on the official repository too; the
           # schedule forces `dev` (GitHub runs it from `main`, which is
           # expected to lag core `dev`).
-          repository: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.repo.full_name == 'Shekyl-Foundation/shekyl-gui-wallet' && github.event.pull_request.head.repo.full_name || 'Shekyl-Foundation/shekyl-gui-wallet' }}
-          ref: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.repo.full_name == 'Shekyl-Foundation/shekyl-gui-wallet' && github.event.pull_request.head.sha || inputs.wallet_ref || (github.event_name == 'schedule' && 'dev') || github.head_ref || github.ref_name }}
+          repository: Shekyl-Foundation/shekyl-gui-wallet
+          ref: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.repo.full_name == 'Shekyl-Foundation/shekyl-gui-wallet' && github.sha || inputs.wallet_ref || (github.event_name == 'schedule' && 'dev') || github.head_ref || github.ref_name }}
           path: gui
 
       - name: Checkout shekyl-core
+        id: core-checkout
+        continue-on-error: ${{ inputs.advisory == true }}
         env:
           CORE_REPOSITORY: ${{ inputs.core_repository || 'Shekyl-Foundation/shekyl-core' }}
           CORE_REF: ${{ inputs.core_ref || 'dev' }}
           EVENT_NAME: ${{ github.event_name }}
           # Branch name, not the checkout SHA. `git ls-remote --heads`
           # matches a branch. A fork pull request still looks up shekyl-core
-          # by that name; the wallet commits themselves were checked out
-          # above at `head.sha`.
+          # by that name; the wallet commits themselves are in the merge
+          # commit checked out above.
           WALLET_REF: ${{ inputs.wallet_ref || (github.event_name == 'schedule' && 'dev') || github.head_ref || github.ref_name }}
         run: |
           set -euo pipefail
@@ -119,7 +131,8 @@ jobs:
             case "$WALLET_REF" in
               main|dev|"") ;;
               *)
-                hits=$(git ls-remote --heads "https://github.com/${CORE_REPOSITORY}.git" "$WALLET_REF")
+                # The exact branch: a bare name also matches `*/<name>`.
+                hits=$(git ls-remote --heads "https://github.com/${CORE_REPOSITORY}.git" "refs/heads/$WALLET_REF")
                 if [ -n "$hits" ]; then
                   CORE_REF="$WALLET_REF"
                 fi
@@ -138,6 +151,22 @@ jobs:
           git -C shekyl-core checkout --quiet FETCH_HEAD
           git -C shekyl-core submodule update --init --recursive --depth 1 --quiet
           echo "CORE_SHA=$(git -C shekyl-core rev-parse HEAD)" >> "$GITHUB_ENV"
+
+      # The estate copies against shekyl-core dev's manifest, daily. A pull
+      # request runs the same check in ci.yml's estate-manifest job (ruled
+      # 2026-11-30). GitHub runs a schedule from the default branch's copy
+      # of this workflow, so this leg starts once it reaches main. The fix
+      # for a failure is to copy the file again from shekyl-core, never to
+      # edit the copy.
+      - name: The estate copies match shekyl-core dev
+        if: github.event_name == 'schedule'
+        run: |
+          set -euo pipefail
+          git -C shekyl-core fetch --depth 1 --quiet origin dev
+          git -C shekyl-core show FETCH_HEAD:.cursor/rules/ESTATE_MANIFEST > "$RUNNER_TEMP/core-dev-estate-manifest"
+          echo "shekyl-core dev at $(git -C shekyl-core rev-parse FETCH_HEAD)"
+          cd gui
+          python3 scripts/ci/check_estate_manifest.py --against "$RUNNER_TEMP/core-dev-estate-manifest"
 
       - name: Install Linux system dependencies
         run: |
@@ -217,16 +246,65 @@ jobs:
             exit 1
           fi
 
+      # Core's lock is the authority for every package this wallet shares
+      # with it, and this lock holds core's crypto-closure record (every
+      # package on a proving, signing, wiping, RNG or seed path at its
+      # reviewed version; shekyl-core rust/.cargo/crypto-closure.toml). Both
+      # checks are core's scripts and parse lockfiles only, and each names
+      # the package and the locks that differ. They run on the daily run
+      # against core dev and on a pull request of this repository that
+      # changes src-tauri/Cargo.lock (against the same-named core branch
+      # when there is one), before the unlocked `cargo check` below could
+      # rewrite the lock. A core pull request runs the same two checks in
+      # its own gui-drift job, so a called run skips them here.
+      - name: Does this run check the lock?
+        id: lock-scope
+        if: github.event_name == 'schedule' || (github.event_name == 'pull_request' && github.event.pull_request.base.repo.full_name == 'Shekyl-Foundation/shekyl-gui-wallet')
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          set -u
+          if [ "$EVENT_NAME" = "schedule" ]; then
+            echo "check=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          # Fail closed: a base that cannot be fetched or compared checks
+          # the lock rather than skipping it.
+          if ! git -C gui fetch --depth 1 --quiet origin "$BASE_SHA"; then
+            echo "check=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          # In the `if`: the step's shell is `bash -e`, and `diff --quiet`
+          # exits 1 for a changed lock, which a bare call would turn into
+          # the step's failure.
+          if git -C gui diff --quiet "$BASE_SHA" HEAD -- src-tauri/Cargo.lock; then
+            echo "src-tauri/Cargo.lock is unchanged; the daily run checks it"
+            echo "check=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "check=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Shared packages are at core's versions
+        if: steps.lock-scope.outputs.check == 'true'
+        run: python3 shekyl-core/scripts/ci/check_gui_lock_shared.py --core shekyl-core/rust/Cargo.lock --gui gui/src-tauri/Cargo.lock
+
+      - name: The lock holds core's crypto-closure record
+        if: ${{ !cancelled() && steps.lock-scope.outputs.check == 'true' }}
+        run: python3 shekyl-core/scripts/ci/check_crypto_closure.py --record shekyl-core/rust/.cargo/crypto-closure.toml --lock gui/src-tauri/Cargo.lock
+
       # No `npm ci` / `npm run build`: the frontend bundle is a bundle-time
       # resource, and `cargo check` completes without `dist/` (verified).
       # This job asks one question — does the wallet still compile against
       # this core — and every step that does not serve it is time paid on
       # every core pull request.
       #
-      # `--all-targets`, deliberately: the break that started this job was in
-      # test code (a `StakingReadView` initialiser), which `ci.yml`'s
-      # `cargo clippy` — no `--all-targets` — compiles right past.
+      # `--all-targets`, deliberately: test code builds against core too, and
+      # the break that started this job was in it (a `StakingReadView`
+      # initialiser).
       - name: cargo check against core
+        id: cargo-check
+        continue-on-error: ${{ inputs.advisory == true }}
         working-directory: ./gui/src-tauri
         run: cargo check --all-targets
 
@@ -235,21 +313,48 @@ jobs:
       # a method the GUI registers, or drops a method a RENAME/COMPOSITE row
       # cites, goes red here — on the core pull request, through
       # `workflow_call` — not on the next GUI PR. Grep-cheap: no npm, no
-      # cargo. Policy: .cursor/rules/28-command-surface.mdc
+      # cargo. Policy: .cursor/rules/228-command-surface.mdc
       - name: Command surface against the core contract
+        id: command-surface
+        continue-on-error: ${{ inputs.advisory == true }}
         working-directory: gui
         run: scripts/ci/check_command_surface.sh
 
       - name: Report
         if: always()
+        env:
+          # Names a caller or a pull request author chose: values of
+          # variables, never spliced into the script.
+          CORE_REPOSITORY: ${{ inputs.core_repository || 'Shekyl-Foundation/shekyl-core' }}
+          WALLET_REF: ${{ inputs.wallet_ref || (github.event_name == 'schedule' && 'dev') || github.head_ref || github.ref_name }}
+          JOB_STATUS: ${{ job.status }}
+          ADVISORY: ${{ inputs.advisory == true }}
+          # `outcome` is the step's own result before continue-on-error;
+          # `conclusion` would read success for an advisory failure.
+          CORE_CHECKOUT: ${{ steps.core-checkout.outcome }}
+          CARGO_CHECK: ${{ steps.cargo-check.outcome }}
+          COMMAND_SURFACE: ${{ steps.command-surface.outcome }}
         run: |
+          failed=""
+          [ "$CORE_CHECKOUT" = "failure" ] && failed="$failed checkout-of-shekyl-core"
+          [ "$CARGO_CHECK" = "failure" ] && failed="$failed cargo-check"
+          [ "$COMMAND_SURFACE" = "failure" ] && failed="$failed command-surface"
+          result="$JOB_STATUS"
+          if [ "$ADVISORY" = "true" ] && [ -n "$failed" ]; then
+            result="advisory failure:$failed"
+            echo "::warning title=GUI wallet drift (advisory until beta)::the wallet does not build against this core ref:$failed"
+          fi
           {
             echo "### Core drift"
             echo
-            echo "- core: \`${{ inputs.core_repository || 'Shekyl-Foundation/shekyl-core' }}@${CORE_REF_RESOLVED:-unknown}\` (\`${CORE_SHA:-unknown}\`)"
-            echo "- wallet: \`${{ inputs.wallet_ref || (github.event_name == 'schedule' && 'dev') || github.head_ref || github.ref_name }}\`"
-            echo "- result: **${{ job.status }}**"
+            echo "- core: \`${CORE_REPOSITORY}@${CORE_REF_RESOLVED:-unknown}\` (\`${CORE_SHA:-unknown}\`)"
+            echo "- wallet: \`${WALLET_REF}\`"
+            echo "- result: **${result}**"
             echo
             echo "A failure here means a shekyl-core change and this wallet disagree."
-            echo "Fix it in the pull request that caused it, not later."
+            if [ "$ADVISORY" = "true" ]; then
+              echo "This run is advisory (the caller set \`advisory\`, until beta): it does not fail the job."
+            else
+              echo "Fix it in the pull request that caused it, not later."
+            fi
           } >> "$GITHUB_STEP_SUMMARY"

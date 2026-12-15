@@ -11,7 +11,7 @@ export interface ChainHealth {
   /** A 128-bit value, as a decimal string. */
   difficulty: string;
   tx_count: number;
-  /** `null` while the node's pool is retired. */
+  /** `null` when the node withholds the pool part from this wallet. */
   txpool_count: number | null;
   synchronized: boolean;
   /** Coins emitted so far. */
@@ -47,9 +47,29 @@ export interface WalletStatus {
   connected: boolean;
   wallet_open: boolean;
   wallet_name: string | null;
-  daemon_address: string | null;
+  /** The node on another computer the wallet reads, as typed; `null` for
+   * this computer's node. */
+  remote_endpoint: string | null;
   network: string;
   synced: boolean;
+  /** This wallet's own scan is still running. The header says syncing
+   * while this is true, even when the node has caught up. */
+  catching_up: boolean;
+  /** Why the node refuses this wallet at every read, and what ends it;
+   * `null` when it answered, or is only away and is asked again at the
+   * next read. The wallet does not ask again on its own. */
+  refusal: StandingRefusal | null;
+}
+
+/** A refusal every read meets until someone acts. */
+export interface StandingRefusal {
+  /** Why, in the backend's words, with what the node's operator or the
+   * person does. */
+  words: string;
+  /** What ends it. `connect_again`: someone acts, then "Connect again"
+   * asks the node anew. `restart`: the wallet is closed and opened again,
+   * and "Connect again" is not offered, as it cannot help. */
+  remedy: "connect_again" | "restart";
 }
 
 /**
@@ -57,7 +77,7 @@ export interface WalletStatus {
  * projected once in engine-core for this wallet and wallet-rpc alike. Atomic
  * amounts are decimal strings; format with `formatSkl`.
  *
- * `balance` = `spendable` + `incoming`, each leg once; `outgoing`
+ * `balance` = `spendable` + `syncing` + `incoming`, each leg once; `outgoing`
  * and `unspendable` sit beside the balance, never in it. `staked` and
  * `claimable_rewards` are **absent, never `"0"`,** when the wallet's staking
  * state could not be read: the ledger's legs stay authoritative while the
@@ -65,10 +85,16 @@ export interface WalletStatus {
  * "nothing staked".
  */
 export interface Balance {
-  /** spendable + incoming. */
+  /** spendable + syncing + incoming. */
   balance: string;
   /** What a send could use now. */
   spendable: string;
+  /**
+   * Spendable by the rule and not yet: the wallet is still syncing what it
+   * needs to spend it. In the balance, so spendable money never leaves the
+   * balance silently while it syncs (rule 82).
+   */
+  syncing: string;
   /** Received and not yet spendable, plus in-flight sends' change. */
   incoming: string;
   /**
@@ -142,6 +168,26 @@ export interface MiningStatus {
    */
   start_pays_the_open_wallet: boolean;
 }
+
+/**
+ * A grant the node did not give this wallet, and the command its operator
+ * runs on the node's computer to give it (`node_link.rs`, `MissingGrant`).
+ */
+export interface MissingGrant {
+  /** The grant's name, as the operator's command spells it. */
+  grant: string;
+  command: string;
+}
+
+/**
+ * What `get_mining_status` reads: the miner's state, or the grant the node
+ * did not give this wallet. Once a grant is missing the page asks no more:
+ * the node refuses until its operator runs the command and the person
+ * connects again.
+ */
+export type MiningRead =
+  | ({ kind: "status" } & MiningStatus)
+  | ({ kind: "grant-missing" } & MissingGrant);
 
 export interface PqcStatus {
   enabled: boolean;
@@ -233,6 +279,12 @@ export interface InFlightView {
   funds_return_at: number | null;
   /** User sentence, when this state has one. */
   reason: string | null;
+  /**
+   * What the record still holds (WR-Q6), atomic units: `"0"` when it holds
+   * nothing (a zero-fee reward claim). Null before the staking scan has
+   * run, when what it holds cannot be read.
+   */
+  reserved: string | null;
 }
 
 /** How one kind of staking action last ended (`get_staking_view`, WR-Q2). */

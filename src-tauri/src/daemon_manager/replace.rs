@@ -12,10 +12,11 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use shekyl_rpc_client::wire::DaemonStop;
+use shekyl_rpc_client::Rpc;
 use shekyl_rpc_transport::local::LocalFault;
 use shekyl_rpc_types::kinds::NoParams;
 
-use super::{standing, DaemonManager, NodeState, Standing, DATA_DIR_LOCKED};
+use super::{standing, Asker, DaemonManager, NodeState, Standing, DATA_DIR_LOCKED};
 use crate::state::NetworkType;
 
 /// Spacing of the looks at a found node's rendezvous while it stops. This
@@ -101,21 +102,15 @@ impl DaemonManager {
             }
             inner.network
         };
-        let target = self.target(network);
-        let stop = tokio::task::spawn_blocking(move || target.call::<DaemonStop>(&NoParams))
-            .await
-            .map_err(|e| e.to_string())?;
-        if let Err(e) = stop {
-            let words = format!(
-                "Your node on {} did not take the stop: {e}",
-                network.as_str()
-            );
-            if let shekyl_rpc_transport::JsonRpcError::Transport(fault @ LocalFault::PeerCheck(_)) =
-                &e
-            {
-                self.refuse(fault.to_string()).await;
-            }
-            return Err(words);
+        // Through "this computer"'s one connection: a failed peer check
+        // met by the stop is latched for every call.
+        let (rpc, _) = self.this_computer(network.network());
+        if let Err(e) = rpc.call::<DaemonStop>(NoParams).await {
+            return Err(format!(
+                "Your node on {} did not take the stop: {}",
+                network.as_str(),
+                crate::daemon_rpc::said(&e, "the stop")
+            ));
         }
         self.stop_waiting.send_replace(false);
         self.set_state(NodeState::Stopping).await;
@@ -133,7 +128,7 @@ impl DaemonManager {
     /// words, and nothing is started beside it.
     async fn replace_stopping_locked(self: &Arc<Self>, network: NetworkType) -> Result<(), String> {
         loop {
-            match self.dial(network).await {
+            match self.dial(network, Asker::Flow).await {
                 // Still there, or still closing its endpoint.
                 Ok(()) | Err(LocalFault::Unreachable(_)) => {
                     if self.asked_to_stop_waiting(FOUND_NODE_POLL).await {
@@ -141,9 +136,11 @@ impl DaemonManager {
                         return Ok(());
                     }
                 }
+                // A refusal met here is latched, and this wait ends at it:
+                // it never dials a latched address again.
                 Err(fault) => match standing(fault) {
                     Standing::Nothing => break,
-                    Standing::Blocked(state) => return Err(self.block(network, state).await),
+                    other => return Err(self.block(network, other).await),
                 },
             }
         }
@@ -326,15 +323,17 @@ mod tests {
     }
 
     /// **A service that appears while the found node stops is not launched
-    /// beside.** The found node is gone and a service's record stands at
-    /// "this computer": the replacement starts no node, the state is
+    /// beside.** The found node is gone and a service is present at "this
+    /// computer", its record beside it: the replacement starts no node, the state is
     /// `service`, and the words are core's. Red edit: in
     /// `replace_stopping_locked`, break to the launch on any fault that is
     /// not a failed check. Unix: the test names its own socket directory.
     #[cfg(unix)]
     #[tokio::test(flavor = "multi_thread")]
     async fn a_service_that_appears_while_the_found_node_stops_is_not_launched_beside() {
-        use shekyl_rpc_rendezvous::{service_record_path, Instance, ServiceRecord};
+        use shekyl_rpc_rendezvous::{
+            service_record_path, Instance, PresenceAt, ServiceRecord, StandIn,
+        };
         use std::os::unix::fs::PermissionsExt;
         let dir = std::env::temp_dir().join(format!(
             "shekyl-gui-replace-service-{}-{}",
@@ -360,6 +359,12 @@ mod tests {
             .bytes(),
         )
         .unwrap();
+        PresenceAt::stand_in(
+            &services,
+            &network.network().network_id(),
+            &Instance::Default,
+        )
+        .stand(Some(StandIn::Serving));
         let env = LaunchEnv {
             // A program that is never run: the test fails if anything launches.
             program: Some(dir.join("no-node-here")),
@@ -376,7 +381,7 @@ mod tests {
             .replace_stopping_locked(network)
             .await
             .expect_err("no node is started beside a service");
-        assert_eq!(said, shekyl_rpc_client::service_refusal(Some(view)));
+        assert_eq!(said, crate::daemon_manager::SERVICE_WORDS);
         let status = dm.status().await;
         assert_eq!(status.state, "service", "{status:?}");
         assert!(dm.launched().is_empty(), "nothing was launched");

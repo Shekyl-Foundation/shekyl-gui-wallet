@@ -6,6 +6,9 @@ import type {
   CreatedWallet,
 } from "../types/wallet";
 
+/** What a lock did: closed the wallet, or left it open and said why. */
+export type LockOutcome = { locked: true } | { locked: false; refusal: string };
+
 export interface WalletContextValue {
   phase: WalletPhase;
   walletFiles: WalletFileInfo[];
@@ -24,9 +27,13 @@ export interface WalletContextValue {
     mnemonic: string,
     restoreHeight?: number,
   ) => Promise<OpenedWallet>;
-  lockWallet: () => Promise<void>;
+  /**
+   * Close the open wallet. A close that cannot finish (a send or a stake
+   * still using the wallet, a send built and not submitted) leaves it open,
+   * and the outcome carries the backend's sentence for the page to show.
+   */
+  lockWallet: () => Promise<LockOutcome>;
   setPhase: (phase: WalletPhase) => void;
-  refreshFiles: () => Promise<WalletFileInfo[]>;
 
   /**
    * Currently active wallet directory, as a display string. Updated
@@ -46,10 +53,18 @@ export interface WalletContextValue {
    * exist (mkdir -p semantics). Returns the canonical display path.
    */
   setCustomWalletDir: (dir: string) => Promise<string>;
-  /** Reset to the platform default (~/.shekyl/wallets, etc.). */
+  /**
+   * Reset to the default: the current network's own folder,
+   * `wallets/<network>` in the per-account root.
+   */
   resetWalletDir: () => Promise<string>;
   /** Re-read the current directory from the backend into `walletDir`. */
   refreshWalletDir: () => Promise<string>;
+  /**
+   * The network changed before a wallet was open: re-read the folder (each
+   * network has its own), its wallets, and the phase they call for.
+   */
+  networkChanged: () => Promise<void>;
 }
 
 /**
@@ -69,16 +84,16 @@ export const WalletContext = createContext<WalletContextValue>({
   walletName: null,
   error: null,
 
-  openWallet: () => Promise.reject("Not initialized"),
-  createWallet: () => Promise.reject("Not initialized"),
-  restoreWallet: () => Promise.reject("Not initialized"),
-  lockWallet: () => Promise.reject("Not initialized"),
+  openWallet: () => Promise.reject(new Error("Not initialized")),
+  createWallet: () => Promise.reject(new Error("Not initialized")),
+  restoreWallet: () => Promise.reject(new Error("Not initialized")),
+  lockWallet: () => Promise.reject(new Error("Not initialized")),
   setPhase: () => {},
-  refreshFiles: () => Promise.resolve([]),
 
   walletDir: null,
   walletDirFallbackFrom: null,
-  setCustomWalletDir: () => Promise.reject("Not initialized"),
-  resetWalletDir: () => Promise.reject("Not initialized"),
-  refreshWalletDir: () => Promise.reject("Not initialized"),
+  setCustomWalletDir: () => Promise.reject(new Error("Not initialized")),
+  resetWalletDir: () => Promise.reject(new Error("Not initialized")),
+  refreshWalletDir: () => Promise.reject(new Error("Not initialized")),
+  networkChanged: () => Promise.resolve(),
 });

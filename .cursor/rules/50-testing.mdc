@@ -1,15 +1,85 @@
 ---
-description: Test gate discipline, including diagnostic output rules. Absorbs former debug-test guidance.
+description: Verification-instrument discipline — every check must be able to fail. Covers tests, CI gates, ratchets, lints and triggers, plus diagnostic output rules. Absorbs former debug-test guidance.
 globs:
   - rust/**/tests/**
   - tests/**
   - "**/test*.rs"
-  - "**/test*.cpp"
   - "**/*_test.rs"
-  - "**/*_test.cpp"
+  # A gate, a ratchet row and a workflow assertion are checks too, and the
+  # rule below was written because they never got the negative control that
+  # tests get. Reaching only test files would miss every instance that
+  # produced it.
+  - scripts/**
+  - .github/workflows/**
+  - src-tauri/tests/**
+  - prism-*/tests/**
+scope: estate
+repos: [core, gui, prism]
 ---
 
 # Testing discipline
+
+## Every check must be able to fail
+
+**Every check must be able to fail, and you must be able to name the edit that
+makes it fail. Where no check exists, encode the constraint in a type so its
+absence cannot be silent.**
+
+This is the negative-control rule you already apply to tests, generalized to
+every verification instrument. A gate, a ratchet row, a lint, a retirement
+trigger and an assertion are all checks. None of them get the control a test
+gets, and the cost of that has been measured.
+
+**The operational test takes ten seconds, at the moment you write the check:**
+*name the edit that would make this red.* If you cannot, the check is
+decorative. Where it is cheap, do it rather than say it — inject the violation,
+watch it refuse, revert.
+
+### Seven instances, one property
+
+Every one of these was green, and none of them could have gone red:
+
+| Instrument | Why it could not fail |
+|---|---|
+| `if grep -rn PATTERN <paths>` | GNU grep exits **2** on a missing path and `if` cannot tell that from **1** (no match) — a deleted directory silently disabled the gate *including when the pattern was present* |
+| A pipeline gate, `grep … \| grep -v …` | a pipeline's status is the LAST command's, so the producer's verdict was discarded and never read |
+| A ratchet row | pinned to a file that had been deleted |
+| A FOLLOWUPS retirement trigger | never coupled to the call site it named; it fired twice and retired nothing |
+| `#![deny(unsafe_code)]` | its subject was inside a `cfg(windows)` arm, compiled away on the machine the lint ran on |
+| A `#[test]` | deleted by an over-wide edit; a missing test compiles clean and reports nothing |
+| `assert!(!s.contains(<literal SID>))` | Windows canonicalises well-known SIDs to SDDL abbreviations, so the literal never appears and the negation always held |
+
+Six of the seven would have been caught by asking the question once.
+
+### The seventh case: no check at all
+
+The last one is degenerate — you cannot mutation-test a check that does not
+exist. A `uds://` transport was selected by `strip_prefix` on a
+platform-independent enum variant, so the platform constraint lived in the
+*implementation* of the transport rather than in the *type that selects it*,
+and the compiler learned of it too late to check the parse surface.
+
+That is where the second half applies: **encode the constraint in a type.**
+Gating the variant with `#[cfg(unix)]` turns silence into a build error. The
+same move as deleting a module rather than documenting that nobody should
+extend it.
+
+### What this subsumes
+
+- **Scope by reference set, not by container** — a container-scoped check
+  cannot fail once the container empties.
+- **A seal is not coverage**; an armed trigger is not a fired one.
+- **Observe a new test failing before trusting it** — this is that rule, with
+  the word "test" replaced by "check".
+
+### Repetition of a blind method is not coverage
+
+A list confirmed three times by the same method is not three-times confirmed
+against a class that method cannot see. A grep of API *usage* cannot contain a
+defect whose signature is the *absence* of a check in a string match. Say what
+was confirmed and by what instrument, because "confirmed three times" reads as
+coverage.
+
 
 ## Property tests for cryptographic correctness
 
@@ -31,9 +101,7 @@ got slower, find out why.
 ## Test the production code, not a local re-implementation
 
 If a test defines local helpers that mirror production behavior, the test
-verifies the helpers, not the production code. Tests that exercise FFI
-surfaces must call the real FFI via `unsafe extern`, not a Rust-side
-reimplementation.
+verifies the helpers, not the production code.
 
 ## Test fixtures are spec-derived, not behavior-derived
 
@@ -45,8 +113,108 @@ documented tower structure, not observed empirically and pasted in.
 
 When a fixture and the code under test are both wrong in complementary ways,
 the test passes but verifies nothing. Surface this with property tests
-sampling unfamiliar values, FFI tests calling the production path, or review
+sampling unfamiliar values, tests calling the production path, or review
 by someone who didn't write the code.
+
+## A fixture that constructs the state a rule reads back is not a test of the rule
+
+A mock that is *told* a value and then *serves* it to the code under test
+closes a loop with nothing inside it. `MockChain` handed `root_at(40) = R`
+and a proof made against `R` passes whether or not `R` is the root of any
+tree, whether or not the leaf the spend claims is in it, whether or not the
+store would compute `R` at height 40. The test exercises the code path and
+proves that the rule reads what it was handed. It is not weaker evidence
+about production behaviour; it is **none**, wearing a green check.
+
+Distrust anything named `Mock*` on sight, because the name marks the place
+where someone chose to construct the conditions instead of producing them.
+A mock earns its keep in exactly three situations, and its doc comment says
+which:
+
+1. **Predicate logic on plain values, where there is no state to fake.** A
+   window's boundary arithmetic, an ordering comparison, a count. The mock
+   is a struct literal with a different name.
+2. **Faults the real substrate cannot be made to exhibit on demand.** "The
+   rule propagates a store fault as a fault, never a verdict" needs a view
+   that fails at height 7; a real store will not.
+3. **States a conforming substrate cannot hold — malformity by wrapper.**
+   A view whose tip says 12 and whose rows stop at 7; a root missing at a
+   height the same view just reported recorded. A conforming store refuses
+   to hold these (SI-2, SI-4, SI-7), so no driven chain can produce them,
+   and the validator's answer to them — `Corrupt::HoleBelowTip`, the
+   controlled fault that replaced four `unreachable!`s — has **no other way
+   to be reached by a test**. The instrument is `WithholdingView`: one
+   `WithheldRead` (`BlockAt` or `RootAt` at one height) over the dense
+   mock, and the assertion is the *classification* — the fault arm, never
+   a verdict.
+
+The line between the three and everything else is **whether the chain is
+the subject**. Window arithmetic that happens to take heights is the
+mock. A wrapper's hole is a shape of view, not a fact about any chain.
+"This block exists", "this root is what the tree grew", "this depth is
+consistent with the leaves" are assertions about a chain, and a
+constructed view answering them tests the construction. The split is
+three things — **arithmetic on the mock, operation on the driver,
+unreachable-by-construction states on wrappers over the mock** — and a
+test that is none of the three is the false test above.
+
+Everything else — a computed root, a tree depth, a spent set populated to
+make a rule fire, a membership set that exists because a test said so — is
+served-as-given state, and the test that consumes it is the false test
+above. **The witness for any rule that reads derived state is the real
+chain**: captured blocks replayed through the production path against a
+real store, so the state the rule reads was *derived* by the code that
+derives it in production, and a negative fixture is a mutation of a real
+transaction replayed the same way. (shekyl-core's
+chain witness and the belt that places it: core rule
+[`150-testing-core`](https://github.com/Shekyl-Foundation/shekyl-core/blob/dev/.cursor/rules/150-testing-core.mdc).) A rule whose only fixture is mock-served state is **untested for
+parity**, whatever its coverage row says. A conformance test whose subject
+is the mock's fidelity to a read API is not a test of any rule.
+
+**Constructed fixtures whose subject is another rule.** The driver exists
+so a rule's own witness is real, not so every test drives a wallet. A
+store-population test, a sequencing test, or a belt test needs a
+transaction valid enough to reach *its* subject. Constructing one is
+legitimate, including signing it, when the construction uses production
+paths: the same signer the wallet uses, over the same derivation the
+verifier reads. A loader, a replay, or a knob that makes the rule's *own*
+subject synthetic stays refused. The test: *is the rule under test the
+one this fixture is built to pass?* If yes, the witness is the driver or
+the captured chains. If no, construct through production paths and state
+what the construction cannot be. A helper that derives each key from its
+key image is the reverse of production. The consensus rule that refuses
+that shape will refuse every such fixture when it lands, and that cascade
+is scheduled with the rule, not discovered there.
+
+## Every vector declares its oracle; only external or independent oracles are KATs
+
+A pinned test vector is a claim about *who vouches for the value*. Three
+oracle tiers, in descending strength:
+
+1. **External** — the value was produced or accepted by an independent
+   implementation (a NIST vector, a published wordlist hash, a live daemon
+   accepting a transaction). May be called a KAT.
+2. **Independent** — the value is re-derived inside the test from normative
+   spec text through a code path that does not share the implementation
+   under test (e.g., raw HMAC per RFC 5869 checked against the module's
+   HKDF wrapper). May be called a KAT.
+3. **Self-pinned** — the value was produced by the module under test and
+   frozen. This is a **drift tripwire**: it catches unintentional change,
+   but if the module was wrong on the day the value was pinned, the vector
+   is wrong with it. It is not a KAT and must not carry the name.
+
+Every pinned vector's declaration site states its tier. The name is part of
+the declaration: `kat_*` / `KAT_*` names are reserved for tiers 1–2;
+self-pinned vectors use `pinned_*` / a name that says tripwire, not oracle.
+A self-pinned pair wearing a `kat_` name reads as spec-level assurance it
+never had.
+
+**Regenerating a self-pinned vector is a decision, not a command.** A
+regenerator test that rewrites fixture files on request is a one-command
+silencer for a failing tripwire. Regenerators refuse to run unless the
+invocation cites the decision-log entry that authorizes the regeneration
+(see `pinned_fixtures_regenerate` in `wallet_envelope.rs` for the armed
+shape), and the decision-log entry names what moved and why.
 
 ## Test names describe properties, not implementations
 
@@ -55,6 +223,28 @@ by someone who didn't write the code.
 
 A reader scanning test names should be able to enumerate the properties the
 system maintains without reading test bodies.
+
+## Test rationales state their coverage boundary, not their association
+
+A test's recorded rationale — the doc line, the discharge-table entry, the
+comment a reviewer reads instead of the body — must state **what breaks if
+this test is removed**, not **what property the test is associated with**.
+The two are not the same, and conflating them is how a leaf-check test gets
+credited with proving a mechanism it never exercises.
+
+Write every guard-test's rationale in the necessary-not-sufficient-explicit
+form: **"this bites against X; it does NOT cover Y."** The negative half is
+load-bearing — it tells the next reviewer the coverage boundary rather than
+letting them infer completeness from the association ("this test is about
+the exclusion" → "the exclusion is tested"). The tell is an identity
+assertion that is green because the quantity it claims to prove is never
+an input to the function under test: the rationale described what the
+test was for, and the body only pinned a leaf check. State each arm's
+boundary in the test header.
+
+This is the same discipline as a tripwire caveat or a cause-blindness note:
+**state the boundary of what the guard covers, in the guard's own record**,
+so a green test suite is not read as a complete one.
 
 ## Diagnostic output: verbose on failure, never leaking secrets
 
@@ -79,6 +269,17 @@ channel into program state, and these rules are non-negotiable:
 If a test would benefit from emitting a value that *might* be secret-derived,
 treat that as a signal that the type is missing a redacted `Debug` and fix
 the type, not the test.
+
+## A flaky test is a finding, not a pass
+
+A test that passes on a retry failed once. A retry may keep one flake from
+blocking unrelated work; it never makes the flake acceptable.
+
+- **A flake is never quieted by a wider timeout or another retry.** That
+  moves it, and the next one to see it pays more.
+
+shekyl-core's retry, report and quarantine mechanics are core rule
+[`150-testing-core`](https://github.com/Shekyl-Foundation/shekyl-core/blob/dev/.cursor/rules/150-testing-core.mdc).
 
 ## Audit tables in PR descriptions
 

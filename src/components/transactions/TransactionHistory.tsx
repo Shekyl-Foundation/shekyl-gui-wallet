@@ -1,5 +1,6 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
+import { useLatestRead } from "../../hooks/useLatestRead";
 import { ArrowUpRight, ArrowDownLeft, Tag } from "lucide-react";
 import { statusClass, statusLabel, statusTitle } from "../../lib/transactionStatus";
 import { atomicAmount, formatSkl } from "../../lib/format";
@@ -92,7 +93,7 @@ function loadErrorMessage(err: unknown): string {
  * The transfer history for one query: owns the fetch (the contract's
  * `get_transfers` with the query's filters, sent to Rust — never a shown
  * list filtered locally), the poll, the retry, and every fail-closed state.
- * The page composes it beneath the filter controls (rule 27).
+ * The page composes it beneath the filter controls (rule 227).
  */
 export default function TransactionHistory({
   query,
@@ -110,22 +111,16 @@ export default function TransactionHistory({
   const heldNow = (tx: Transfer) => held && tx.direction === "OUTGOING" && tx.state === "PENDING";
   const { direction, state, sinceHeight, attribution } = query;
   const [view, setView] = useState<HistoryView>({ kind: "loading", query });
-  /** Monotonic generation so overlapping loads discard stale results. */
-  const loadGen = useRef(0);
-
-  const load = useCallback(
-    async (reason: "query" | "refresh" | "retry") => {
-      const gen = ++loadGen.current;
+  /**
+   * Reads the history for the current query once, and shows the answer only
+   * while it is the latest read. A new query is a new read: the old query's
+   * answer stops counting, so a late one cannot paint rows under a different
+   * filter. No "loading" is set here: `visible` below shows a view of another
+   * query as loading until this one answers.
+   */
+  const readHistory = useCallback(
+    async (current: () => boolean) => {
       const requested: HistoryQuery = { direction, state, sinceHeight, attribution };
-      if (reason === "query") {
-        setView({ kind: "loading", query: requested });
-      } else if (reason === "retry") {
-        setView((current) =>
-          current.kind === "fault" || current.kind === "retrying"
-            ? { kind: "retrying", query: requested, message: current.message }
-            : { kind: "loading", query: requested },
-        );
-      }
       try {
         const { transfers } = await invoke<Transfers>("get_transfers", {
           direction: requested.direction,
@@ -133,33 +128,30 @@ export default function TransactionHistory({
           sinceHeight: requested.sinceHeight,
           attribution: requested.attribution,
         });
-        if (gen !== loadGen.current) return;
-        setView({ kind: "ready", query: requested, transfers });
-      } catch (err) {
-        if (gen !== loadGen.current) return;
-        setView({ kind: "fault", query: requested, message: loadErrorMessage(err) });
+        if (current()) setView({ kind: "ready", query: requested, transfers });
+      } catch (err: unknown) {
+        if (current()) setView({ kind: "fault", query: requested, message: loadErrorMessage(err) });
       }
     },
     [direction, state, sinceHeight, attribution],
   );
+  const readNow = useLatestRead(readHistory, REFRESH_MS);
+
+  /** A retry keeps the fault's sentence beside "Retrying…", then reads. */
+  const retry = useCallback(() => {
+    const requested: HistoryQuery = { direction, state, sinceHeight, attribution };
+    setView((current) =>
+      current.kind === "fault" || current.kind === "retrying"
+        ? { kind: "retrying", query: requested, message: current.message }
+        : { kind: "loading", query: requested },
+    );
+    readNow();
+  }, [direction, state, sinceHeight, attribution, readNow]);
 
   useEffect(() => {
-    void load("query");
-    const id = window.setInterval(() => {
-      void load("refresh");
-    }, REFRESH_MS);
-    const onFocus = () => {
-      void load("refresh");
-    };
-    window.addEventListener("focus", onFocus);
-    return () => {
-      // Invalidate in-flight applies on unmount or query change so a late
-      // response cannot paint rows under a different filter.
-      loadGen.current += 1;
-      window.clearInterval(id);
-      window.removeEventListener("focus", onFocus);
-    };
-  }, [load]);
+    window.addEventListener("focus", readNow);
+    return () => window.removeEventListener("focus", readNow);
+  }, [readNow]);
 
   const visible: HistoryView = sameQuery(view.query, query)
     ? view
@@ -178,9 +170,7 @@ export default function TransactionHistory({
             type="button"
             className="mt-3 text-xs font-medium text-purple-200 underline underline-offset-2 hover:text-white disabled:cursor-not-allowed disabled:opacity-50"
             disabled={visible.kind === "retrying"}
-            onClick={() => {
-              void load("retry");
-            }}
+            onClick={retry}
           >
             {visible.kind === "retrying" ? "Retrying…" : "Try again"}
           </button>

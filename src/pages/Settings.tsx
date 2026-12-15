@@ -44,8 +44,15 @@ export default function Settings() {
   // Closing the wallet is how the node or the network it uses is changed:
   // an open wallet keeps both.
   const { lockWallet } = useWallet();
-  // The connection in effect, as the backend keeps it: the node address a
-  // person typed (none for this computer's node) and the network the
+  // A close that could not finish leaves the wallet open, and says why.
+  const [lockRefusal, setLockRefusal] = useState<string | null>(null);
+  const closeWallet = useCallback(async () => {
+    setLockRefusal(null);
+    const outcome = await lockWallet();
+    if (!outcome.locked) setLockRefusal(outcome.refusal);
+  }, [lockWallet]);
+  // The connection in effect, as the backend keeps it: the node on another
+  // computer a person named (none for this computer's node) and the network the
   // wallet is on. The backend is the one source for both; the node's
   // health is not, since it is unread while the node is away and follows
   // a switch only once the node has restarted.
@@ -69,14 +76,14 @@ export default function Settings() {
   const loadDaemonInfo = useCallback(async () => {
     const generation = ++readGeneration.current;
     try {
-      // A wallet that starts pointed at somebody else's daemon says so on
-      // sight, not only in the session where the URL was typed.
+      // A wallet that starts pointed at somebody else's node says so on
+      // sight, not only in the session where the node was named.
       const current = await invoke<DaemonConnection>(
         "daemon_connection_disclosures",
       );
-      // The URL as well as its warnings: the field is what "Save &
+      // The node as well as its warnings: the fields are what "Save &
       // Reconnect" writes back, so showing the default beside a warning
-      // about the configured daemon would quietly revert the operator's
+      // about the configured node would quietly revert the person's
       // choice the next time they pressed it.
       if (generation !== readGeneration.current) return;
       setConnection(current);
@@ -138,22 +145,22 @@ export default function Settings() {
       setInboundError(String(e));
     } finally {
       setInboundBusy(false);
-      loadDaemonInfo();
+      void loadDaemonInfo();
     }
   }
 
-  // The backend applied a change of network or of node address.
+  // The backend applied a change of network, of node, or of its bundle.
   function applied(now: DaemonConnection) {
     setConnection(now);
     refresh();
-    loadDaemonInfo();
+    void loadDaemonInfo();
   }
 
   async function handleNetworkSwitch(net: string) {
     setSaving(true);
     setNetworkError(null);
     try {
-      // No URL: the backend points at this computer's node, and relaunches
+      // No node: the backend points at this computer's node, and relaunches
       // the wallet's own node on the network.
       applied(
         await invoke<DaemonConnection>("set_daemon_connection", { network: net }),
@@ -181,7 +188,7 @@ export default function Settings() {
           {NETWORKS.map((n) => (
             <button
               key={n}
-              onClick={() => handleNetworkSwitch(n)}
+              onClick={() => void handleNetworkSwitch(n)}
               disabled={saving || network === null}
               className={`rounded-lg border px-3 py-2 text-xs font-semibold uppercase tracking-wider transition-colors ${
                 network === n
@@ -242,10 +249,11 @@ export default function Settings() {
 
         {/* The fix in force is the wallet's own node's, and its way back
             restarts that node: shown only while the wallet reads that
-            node, never beside the read of a node address a person typed. */}
+            node, never beside the read of a node on another computer or
+            of this computer's node run as a service. */}
         <TorSettings
-          inForce={connection?.url ? null : (daemonSettings?.tor_fix ?? null)}
-          onChanged={loadDaemonInfo}
+          inForce={connection?.reads === "own" ? (daemonSettings?.tor_fix ?? null) : null}
+          onChanged={() => void loadDaemonInfo()}
         />
 
         {daemonSettings && (
@@ -259,7 +267,7 @@ export default function Settings() {
                 aria-checked={daemonSettings.clearnet_inbound}
                 aria-label="Accept incoming connections over clearnet"
                 disabled={inboundBusy}
-                onClick={() => handleInboundToggle(!daemonSettings.clearnet_inbound)}
+                onClick={() => void handleInboundToggle(!daemonSettings.clearnet_inbound)}
                 className={`relative inline-flex h-5 w-9 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors disabled:opacity-50 ${
                   daemonSettings.clearnet_inbound ? "bg-gold-500" : "bg-purple-700"
                 }`}
@@ -297,7 +305,7 @@ export default function Settings() {
               <button
                 role="switch"
                 aria-checked={false}
-                onClick={handleKeepRunningAsk}
+                onClick={() => void handleKeepRunningAsk()}
                 className="relative inline-flex h-5 w-9 shrink-0 cursor-pointer rounded-full border-2 border-transparent bg-purple-700 transition-colors"
               >
                 <span className="pointer-events-none inline-block h-4 w-4 translate-x-0 transform rounded-full bg-white shadow transition-transform" />
@@ -332,9 +340,14 @@ export default function Settings() {
         <button className="btn btn-secondary w-full text-xs">
           Change Wallet Password
         </button>
-        <button className="btn btn-danger w-full text-xs" onClick={() => void lockWallet()}>
+        <button className="btn btn-danger w-full text-xs" onClick={() => void closeWallet()}>
           Close Wallet
         </button>
+        {lockRefusal && (
+          <p role="alert" className="text-xs text-red-300">
+            {lockRefusal}
+          </p>
+        )}
       </div>
     </div>
   );

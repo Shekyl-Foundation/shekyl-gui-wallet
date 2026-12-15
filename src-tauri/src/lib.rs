@@ -26,6 +26,10 @@
 // STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF
 // THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
+#![deny(unsafe_code)]
+
+use std::io::Write;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 
 use tauri::Manager;
@@ -56,14 +60,17 @@ mod live_miner_tests;
 mod live_own_node_tests;
 #[cfg(test)]
 mod live_tor_fix_tests;
+mod main_window;
 mod message_signing;
 mod mining;
 #[cfg(feature = "multisig")]
 mod multisig;
 mod node_commands;
 mod node_launch;
+mod node_link;
 mod proofs;
 mod receiving;
+mod remote_node;
 mod seed_phrase;
 mod send;
 mod shard_coverage;
@@ -79,11 +86,46 @@ mod tx_journal;
 mod validate;
 mod wallet_care;
 mod wallet_name;
+mod wallet_status;
 #[cfg(test)]
 mod wire_vectors;
 
+/// The wallet's name as a program: the panic hook's line and the refusal
+/// to start begin with it.
+const PROGRAM: &str = "shekyl-wallet";
+
+/// The status the wallet exits with when it cannot harden its process,
+/// core's `EXIT_FAILED` for the same refusal.
+const EXIT_NOT_HARDENED: i32 = 1;
+
+/// Persist the open wallet and ask the node to stop. Runs off the window
+/// thread: that thread waiting on the catch-up is what the desktop reports
+/// as the wallet having stopped responding.
+///
+/// The app is ending, so this is the shutdown close, not a lock: it saves
+/// whatever is outstanding and never keeps the wallet open
+/// ([`engine_session::EngineSession::close_for_shutdown`]).
+async fn release_window<R: tauri::Runtime>(window: &tauri::Window<R>) {
+    let app_state: tauri::State<'_, state::AppState> = window.state();
+    app_state.engine.lock().await.close_for_shutdown().await;
+    let dm: tauri::State<'_, Arc<daemon_manager::DaemonManager>> = window.state();
+    dm.inner().clone().shutdown().await;
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    // The first statement, before the root is made, a window opened or a
+    // wallet unlocked: no core, no same-account tracer, and the panic hook
+    // (shekyl-core `shekyl_process::start`, DC-Q21, DC-F46). This process
+    // holds keys, so one that cannot apply the hardening does not start. A
+    // closed standard error must not turn the refusal into a panic.
+    if let Err(e) = shekyl_process::start(PROGRAM) {
+        drop(writeln!(
+            std::io::stderr(),
+            "{PROGRAM}: process hardening {e}; not starting"
+        ));
+        std::process::exit(EXIT_NOT_HARDENED);
+    }
     // The per-account root first, as the node makes it: the settings and
     // the wallets are made inside it, and only when it was made with its
     // protections.
@@ -96,6 +138,9 @@ pub fn run() {
     // the start could not make) the node says it has nowhere to keep its
     // settings, and why.
     let config_dir = root.settings_dir();
+    // The window's web view keeps its data in the root too, never in
+    // Tauri's app-data folder.
+    let webview_dir = main_window::webview_dir_in(&root);
     tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_dialog::init())
@@ -113,6 +158,13 @@ pub fn run() {
                 tracing::warn!("no resource directory for the bundled Tor: {e}");
             }
             let env = daemon_manager::LaunchEnv::bundled(resource_dir.ok().as_deref());
+            // A stake's serving host runs the same Tor as the node, named
+            // before the window opens, so no wallet opens before it is.
+            engine_session::name_serving_tor(
+                &app.state::<state::AppState>().tor_file,
+                env.tor_file.clone(),
+            );
+            main_window::open(app, webview_dir.clone())?;
             let dm = daemon_manager::DaemonManager::new(config_dir, env);
             app.manage(dm.clone());
 
@@ -124,10 +176,12 @@ pub fn run() {
         })
         .invoke_handler(tauri::generate_handler![
             // Daemon / chain
-            commands::get_wallet_status,
+            wallet_status::get_wallet_status,
             daemon_connection::get_chain_health,
             daemon_connection::set_daemon_connection,
-            daemon_connection::use_service_node,
+            daemon_connection::import_node_bundle,
+            daemon_connection::node_access,
+            daemon_connection::reconnect_node,
             daemon_connection::daemon_connection_disclosures,
             commands::get_pqc_status,
             commands::get_security_status,
@@ -137,11 +191,12 @@ pub fn run() {
             // Mining
             chain_constants::get_chain_constants,
             mining::get_mining_status,
+            mining::set_mining_address,
             mining::start_mining_cmd,
             mining::stop_mining_cmd,
             // Wallet startup
             commands::check_wallet_files,
-            commands::ensure_wallet_dir,
+            commands::check_wallet_dir,
             commands::set_wallet_dir,
             commands::reset_wallet_dir,
             commands::get_wallet_dir,
@@ -152,7 +207,6 @@ pub fn run() {
             lifecycle::restore_wallet,
             commands::get_staker_status,
             commands::stake,
-            staking_actions::stake_in,
             staking_actions::drain,
             staking_actions::unstake,
             staking_actions::collect_unstaked,
@@ -185,10 +239,7 @@ pub fn run() {
             receiving::create_payment_request,
             receiving::list_payment_requests,
             receiving::parse_uri,
-            // Shard identity preview (pre-archival beta)
-            shard_visual::list_shard_preview_fixtures,
-            shard_visual::render_shard_preview,
-            // Shards page: daemon coverage (app shell) + the contract's
+            // Shards and staking: daemon coverage (app shell) + the contract's
             // get_shard_view, drawn here (SHARD_VIEW_FETCH.md SV-D)
             shard_coverage::list_shards,
             shard_coverage::get_shard_view,
@@ -220,23 +271,42 @@ pub fn run() {
             node_commands::set_tor_fix,
             tor_status::get_tor_status,
         ])
-        .on_window_event(|window, event| {
-            if let tauri::WindowEvent::Destroyed = event {
-                // Before engine teardown. The page's timer dies with the webview.
-                clipboard::clear_on_window_destroy(window.app_handle());
-
-                let app_state: tauri::State<'_, state::AppState> = window.state();
-                tauri::async_runtime::block_on(async {
-                    let mut eng = app_state.engine.lock().await;
-                    let _ = eng.close().await;
-                });
-
-                // The node is asked to stop and not waited for: it stops
-                // cleanly on its own, and this process's exit closes its
-                // owning connection in any case. Nothing here kills it.
-                let dm: tauri::State<'_, Arc<daemon_manager::DaemonManager>> = window.state();
-                let dm = dm.inner().clone();
-                tauri::async_runtime::block_on(async { dm.shutdown().await });
+        .on_window_event({
+            // One close. A second click, and the destroy that follows the
+            // exit, must not start another.
+            let closing = Arc::new(AtomicBool::new(false));
+            move |window, event| match event {
+                // The window thread returns at once. Waiting here for the
+                // catch-up is the freeze: the desktop then says the wallet
+                // has stopped responding, and the only way out is a force
+                // quit. The window is hidden so it is already gone, and the
+                // scan is cancelled on the runtime before the wallet is
+                // written and the node is asked to stop.
+                tauri::WindowEvent::CloseRequested { api, .. } => {
+                    api.prevent_close();
+                    if closing.swap(true, Ordering::AcqRel) {
+                        return;
+                    }
+                    clipboard::clear_on_window_destroy(window.app_handle());
+                    let _ = window.hide();
+                    let window = window.clone();
+                    tauri::async_runtime::spawn(async move {
+                        release_window(&window).await;
+                        window.app_handle().exit(0);
+                    });
+                }
+                // A destroy that did not come through the close request
+                // (the process is already leaving). Persist on this thread
+                // so the write finishes before exit. The scan is cancelled
+                // first, so this is one batch, not the rest of the chain.
+                tauri::WindowEvent::Destroyed => {
+                    if closing.swap(true, Ordering::AcqRel) {
+                        return;
+                    }
+                    clipboard::clear_on_window_destroy(window.app_handle());
+                    tauri::async_runtime::block_on(release_window(window));
+                }
+                _ => {}
             }
         })
         .run(tauri::generate_context!())

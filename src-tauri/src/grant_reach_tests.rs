@@ -8,10 +8,12 @@
 //!
 //! The wallet and its engine read "this computer"'s node over its owner's
 //! leg, which holds every grant (shekyl-core `RPC_CHANNEL.md` RT-W10 step
-//! 5; Rick, 2026-11-18). A node address a person typed, a service node's
-//! view listener among them, is read with a view listener's grants. Each
-//! call is held against the authority of the leg it travels, asked of the
-//! daemon's own admission code, never a copy of a grant set.
+//! 5; Rick, 2026-11-18). A node the wallet did not start, on another
+//! computer or a service on this one, is read over the channel with what
+//! its operator enrolled; the enrollment command core prints gives the
+//! `wallet` preset (RT-W12). Each call is held against the authority of the
+//! leg it travels, asked of the daemon's own admission code, never a copy
+//! of a grant set.
 
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
@@ -21,6 +23,7 @@ use shekyl_rpc_client::wire::{
     BlockHeaderShow, CurveShow, DaemonStatus, DaemonStop, MineStart, MineStatus, MineStop,
     ShardCoverage, Version,
 };
+use shekyl_rpc_grants::{Grant, Preset};
 use shekyl_rpc_types::method::Row;
 
 /// Every daemon method the wallet calls itself, by the type name its call
@@ -54,14 +57,19 @@ fn the_owner_s_leg_admits_every_call_the_wallet_makes() {
     }
 }
 
+/// A channel enrolled the way core's enrollment command enrolls a wallet:
+/// the `wallet` preset, not the node's console.
+const ENROLLED_WALLET: Authority = Authority::channel(Preset::Wallet.grants(), false);
+
 /// Every call the wallet engine makes (`shekyl_engine_core::DAEMON_METHODS`,
 /// held to the engine's code by core's test) is admitted on both legs it
-/// travels: the owner's leg of this computer's node, and a typed address's
-/// view listener, a service node's among them.
+/// travels: the owner's leg of this computer's node, and a channel enrolled
+/// with the `wallet` preset. Red edit: hold the channel against
+/// `Authority::VIEW_LISTENER`, which core 4.12 narrowed to the `view`
+/// preset (the engine's submission is refused).
 #[test]
 fn both_legs_admit_every_call_the_engine_makes() {
     let owner = Authority::owner(false);
-    let view = Authority::VIEW_LISTENER;
     for row in shekyl_engine_core::DAEMON_METHODS {
         assert!(
             owner.admit(row).is_ok(),
@@ -69,11 +77,36 @@ fn both_legs_admit_every_call_the_engine_makes() {
             row.name
         );
         assert!(
-            view.admit(row).is_ok(),
-            "a typed node refuses the engine's {}: it is outside the view \
-             listener's grants",
+            ENROLLED_WALLET.admit(row).is_ok(),
+            "a node that enrolled this wallet refuses the engine's {}: it is outside \
+             the wallet preset",
             row.name
         );
+    }
+}
+
+/// On a node the wallet did not start, the wallet's own reads are inside
+/// the `wallet` preset, and its mining calls need exactly `mining-control`,
+/// the grant the Mining page names with its command. The stop is never
+/// sent there: it is the wallet's act on its own node. Red edit: add
+/// `MineStatus` to the reads (it is outside the preset).
+#[test]
+fn on_another_s_node_reads_are_in_the_wallet_preset_and_mining_needs_its_grant() {
+    for (name, row) in CALLS {
+        match *name {
+            "MineStatus" | "MineStart" | "MineStop" => {
+                assert!(ENROLLED_WALLET.admit(row).is_err(), "{name}");
+                let with = Authority::channel(
+                    Preset::Wallet
+                        .grants()
+                        .union(shekyl_rpc_grants::GrantSet::of(&[Grant::MiningControl])),
+                    false,
+                );
+                assert!(with.admit(row).is_ok(), "{name} needs only mining-control");
+            }
+            "DaemonStop" => {}
+            _ => assert!(ENROLLED_WALLET.admit(row).is_ok(), "{name}"),
+        }
     }
 }
 

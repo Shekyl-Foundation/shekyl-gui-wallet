@@ -95,7 +95,7 @@ describe("what the wallet says about a send", () => {
     );
     // Core's ClearnetOnly sentence says the same of that network.
     expect(reviewStatement("open-network")).toContain(
-      "Until the encrypted link is in place, that network is unencrypted.",
+      "The link is encrypted, but the peers your node connects to can see its address.",
     );
     expect(acceptedStatement("hidden")).toBeNull();
   });
@@ -174,7 +174,7 @@ describe("Settings → Network", () => {
     {
       keyword: "clearnet-only",
       sentence:
-        "Or turn Tor off and send over the open network. Until the encrypted link is in place, that network is unencrypted.",
+        "Or turn Tor off and send over the open network. The link is encrypted, but the peers this node connects to can see its address.",
     },
   ];
 

@@ -44,27 +44,17 @@ use tauri::State;
 use crate::balance::Balance;
 use crate::daemon_rpc;
 use crate::drain_balance::DrainBalance;
+use crate::engine_session::StakeOutcome;
 use crate::staking_view::StakingView;
 use crate::state::AppState;
 use crate::validate;
 use crate::wallet_name;
 use shekyl_rpc_client::wire::chain::CurveSelect;
 use shekyl_rpc_client::wire::shared::Selector;
-use shekyl_rpc_client::wire::{CurveShow, DaemonStatus};
-use shekyl_rpc_types::kinds::NoParams;
+use shekyl_rpc_client::wire::CurveShow;
+use shekyl_units::AtomicUnitsString;
 
 // ─── Data types ──────────────────────────────────────────────────────────────
-
-#[derive(Debug, Serialize)]
-pub struct WalletStatus {
-    pub connected: bool,
-    pub wallet_open: bool,
-    pub wallet_name: Option<String>,
-    pub daemon_address: Option<String>,
-    pub network: String,
-    /// The node's own flag that it has caught up (`daemon_status`).
-    pub synced: bool,
-}
 
 #[derive(Debug, Serialize)]
 pub struct WalletFileInfo {
@@ -104,37 +94,6 @@ pub struct SecurityStatus {
 // ─── Daemon-connected commands ───────────────────────────────────────────────
 
 #[tauri::command]
-pub async fn get_wallet_status(
-    state: State<'_, AppState>,
-    node: State<'_, std::sync::Arc<crate::daemon_manager::DaemonManager>>,
-) -> Result<WalletStatus, String> {
-    let address = state.node_address().await;
-    let network = state.network.read().await;
-    let wallet_open = *state.wallet_open.read().await;
-    let wallet_name = state.wallet_name.read().await.clone();
-
-    match daemon_rpc::node_call::<DaemonStatus>(&state, &node, NoParams, "the node's status").await
-    {
-        Ok(status) => Ok(WalletStatus {
-            connected: true,
-            wallet_open,
-            wallet_name,
-            daemon_address: address.clone(),
-            network: network.as_str().into(),
-            synced: status.synchronized,
-        }),
-        Err(_) => Ok(WalletStatus {
-            connected: false,
-            wallet_open,
-            wallet_name,
-            daemon_address: address.clone(),
-            network: network.as_str().into(),
-            synced: false,
-        }),
-    }
-}
-
-#[tauri::command]
 pub async fn get_pqc_status() -> Result<PqcStatus, String> {
     Ok(PqcStatus {
         enabled: true,
@@ -150,8 +109,9 @@ pub async fn get_pqc_status() -> Result<PqcStatus, String> {
 
 #[tauri::command]
 pub async fn check_wallet_files(state: State<'_, AppState>) -> Result<Vec<WalletFileInfo>, String> {
-    // No directory, or one not made yet, holds no wallets.
-    let Some(dir) = state.wallet_dir.read().await.clone() else {
+    // No directory, or one not made yet, holds no wallets. The directory
+    // is the network's own unless the person chose one.
+    let Ok(dir) = state.wallet_dir().await else {
         return Ok(vec![]);
     };
     if !dir.exists() {
@@ -184,17 +144,22 @@ pub async fn check_wallet_files(state: State<'_, AppState>) -> Result<Vec<Wallet
         });
     }
 
-    wallets.sort_by(|a, b| b.modified.cmp(&a.modified));
+    wallets.sort_by_key(|w| std::cmp::Reverse(w.modified));
     Ok(wallets)
 }
 
-/// Startup: guarantee the configured wallet directory exists before any
-/// create/open flow runs (mkdir -p semantics on POSIX and Windows). The
-/// Engine connects to the daemon per wallet-open; there is no global handle
-/// to initialise, which is why this is all the old `init_wallet_rpc` did.
+/// Whether there is a wallet directory a listing can read, and the words
+/// that say why not: no home or a root not made and no folder chosen, or a
+/// path that holds a file or a folder this account cannot read
+/// ([`wallet_name::check_dir_readable`]). A folder not made yet is fine. It
+/// makes nothing:
+/// a wallet's directory is made when a wallet is created or restored in
+/// it, so starting the app or switching network leaves no empty
+/// `wallets/<network>` behind, as `shekyl-cli` makes its own only to make
+/// a wallet. The start and a network switch ask it before listing.
 #[tauri::command]
-pub async fn ensure_wallet_dir(state: State<'_, AppState>) -> Result<(), String> {
-    wallet_name::ensure_dir_exists(&state.wallet_dir().await?)
+pub async fn check_wallet_dir(state: State<'_, AppState>) -> Result<(), String> {
+    wallet_name::check_dir_readable(&state.wallet_dir().await?)
 }
 
 /// Override the wallet directory with a user-chosen path (Advanced
@@ -221,17 +186,18 @@ pub async fn set_wallet_dir(state: State<'_, AppState>, dir: String) -> Result<S
     Ok(display)
 }
 
-/// Reset the wallet directory to the platform default and clear any
-/// persisted override.
+/// Reset the wallet directory to the default, the current network's
+/// folder, and clear any persisted override. The default is not kept: it
+/// follows the network from here on.
 #[tauri::command]
 pub async fn reset_wallet_dir(state: State<'_, AppState>) -> Result<String, String> {
-    let default = state.root.default_wallet_dir()?;
-    wallet_name::ensure_dir_exists(&default)?;
+    let network = state.network().await.network();
+    let default = state.root.default_wallet_dir(network)?;
     let display = default.to_string_lossy().to_string();
     let mut cfg = state.settings.load();
     cfg.wallet_dir_override = None;
     state.settings.save(&cfg);
-    *state.wallet_dir.write().await = Some(default);
+    *state.wallet_dir.write().await = None;
     *state.wallet_dir_warning.write().await = None;
     Ok(display)
 }
@@ -270,15 +236,6 @@ pub struct StakerStatusInfo {
     pub has_pscan: bool,
 }
 
-/// The contract's `StakeResult`.
-#[derive(Debug, Serialize)]
-pub struct StakeResult {
-    pub slot: u32,
-    pub swept_inputs: usize,
-    pub resumed: bool,
-    pub state: String,
-}
-
 #[tauri::command]
 pub async fn get_staker_status(state: State<'_, AppState>) -> Result<StakerStatusInfo, String> {
     if *state.wallet_open.read().await {
@@ -301,10 +258,18 @@ pub async fn get_staker_status(state: State<'_, AppState>) -> Result<StakerStatu
     })
 }
 
-/// The contract's `stake { password }`: become an archival staker (Engine
-/// `first_stake` under password re-auth). Posture is always `market`.
+/// The contract's `stake { amount, password }` (`SINGLE_STAKE_ENTRY.md`
+/// SV-Q1): fund a new persona with `amount`, plan its bond and send the
+/// funding. Posture is always `market`.
 #[tauri::command]
-pub async fn stake(state: State<'_, AppState>, password: String) -> Result<StakeResult, String> {
+pub async fn stake(
+    state: State<'_, AppState>,
+    node: State<'_, std::sync::Arc<crate::daemon_manager::DaemonManager>>,
+    amount: AtomicUnitsString,
+    password: String,
+) -> Result<StakeOutcome, String> {
+    let amount = amount.to_atomic_units();
+    validate::validate_amount(amount.to_raw())?;
     validate::validate_password(&password)?;
     if !*state.wallet_open.read().await {
         return Err("No wallet is open".into());
@@ -313,13 +278,11 @@ pub async fn stake(state: State<'_, AppState>, password: String) -> Result<Stake
     if !eng.is_open() {
         return Err("no wallet is open on the Engine backend".into());
     }
-    let outcome = eng.stake(&password).await?;
-    Ok(StakeResult {
-        slot: outcome.slot,
-        swept_inputs: outcome.swept_inputs,
-        resumed: outcome.resumed,
-        state: outcome.state.to_owned(),
-    })
+    let staked = eng.stake(&password, amount).await;
+    // A stake whose reopen could not open the wallet again leaves none
+    // open; the flags then say so, under the same guard.
+    crate::lifecycle::publish_if_closed(&state, &node, &eng).await;
+    staked
 }
 
 // ─── Wallet data commands ────────────────────────────────────────────────────

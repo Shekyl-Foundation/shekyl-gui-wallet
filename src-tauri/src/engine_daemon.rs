@@ -18,109 +18,129 @@ use std::sync::Arc;
 use shekyl_engine_core::{DaemonClient, DaemonExpectation, Network};
 use shekyl_rpc_client::{DaemonFault, Rpc};
 #[cfg(test)]
-use shekyl_rpc_transport::local::LocalRpc;
-use shekyl_rpc_transport::{DaemonTarget, DaemonTransport};
+use shekyl_rpc_transport::local::LocalTarget;
+#[cfg(test)]
+use shekyl_rpc_transport::DaemonTarget;
+use shekyl_rpc_transport::DaemonTransport;
 use shekyl_wallet_contract::error::from_daemon_rpc_error;
 
 use crate::daemon_manager::DaemonManager;
+use crate::daemon_rpc::NodeDoor;
+use crate::node_link::{NodeLink, Pointed};
 use crate::state::AppState;
 
-/// The node the wallet engine reads (core RT-W10 step 5; Rick,
-/// 2026-11-18): core's one target, "this computer" or a typed address
-/// ([`AppState::engine_target`]). A test names its own node's owner's leg
-/// directly, since a test node lives in a socket directory or instance of
-/// its own, which "this computer" does not name.
+/// The node the wallet engine reads (core RT-W10 step 5, RT-W12).
+///
+/// [`Self::ThisComputer`] is the wallet's own node over its owner's leg:
+/// the manager starts it and latches a failed peer check there, and a test
+/// may substitute its own socket. It is never a channel: a channel is
+/// always the held one, so "Connect again" renews every pool the wallet
+/// reads through. [`Self::Owner`] is an already-resolved owner socket (a
+/// harness, or a test node's leg). [`Self::Channel`] is the channel the GUI
+/// holds: to a node on another computer, or to the service node on this
+/// one. No door is plaintext.
+///
+/// The transport is the RPC door. It does not choose a proof system, so the
+/// same doors hold through the mining era and the lattice transition.
 #[derive(Clone)]
 pub(crate) enum EngineNode {
-    /// "This computer", named by the network alone. The node's manager
-    /// keeps the one latch for a failed peer check there
-    /// ([`DaemonManager::refuse`]): the engine's dial is refused while one
-    /// is latched, and latches the one it meets.
-    ThisComputer(Arc<DaemonManager>),
-    /// The node address a person typed.
-    Address(DaemonTarget),
-    /// A test node's owner's leg.
+    /// The wallet's own node, over its owner's leg.
+    ThisComputer {
+        /// The manager that starts this node and latches a failed peer check.
+        manager: Arc<DaemonManager>,
+    },
+    /// An already-resolved owner socket, a test node's leg. Dial this
+    /// rendezvous. The manager's latch does not apply: the socket is not the
+    /// account rendezvous the manager watches.
     #[cfg(test)]
-    Local(shekyl_rpc_transport::local::LocalTarget),
+    Owner(LocalTarget),
+    /// The channel the GUI holds to `pointed`'s door: the engine uses a
+    /// clone of the same transport as every other read, so one pool serves
+    /// them all. The latch does not apply.
+    Channel {
+        /// Where the channel goes, and the pointing it was read from.
+        pointed: Pointed,
+        /// The held channel.
+        link: Arc<NodeLink>,
+    },
 }
 
 impl std::fmt::Debug for EngineNode {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            Self::ThisComputer(_) => f.write_str("ThisComputer"),
-            Self::Address(target) => f.debug_tuple("Address").field(target).finish(),
+            // The manager is a process handle.
+            Self::ThisComputer { .. } => f.debug_struct("ThisComputer").finish_non_exhaustive(),
             #[cfg(test)]
-            Self::Local(target) => f.debug_tuple("Local").field(target).finish(),
+            Self::Owner(target) => f.debug_tuple("Owner").field(target).finish(),
+            Self::Channel { pointed, .. } => f
+                .debug_struct("Channel")
+                .field("pointed", pointed)
+                .finish_non_exhaustive(),
         }
     }
 }
 
 impl EngineNode {
     /// The node the wallet is pointed at now. Read inside the session
-    /// guard by whatever opens a wallet (see [`AppState::engine`]).
+    /// guard by whatever opens a wallet (see [`AppState::engine`]): the
+    /// channel door when there is one, else the wallet's own node, whose
+    /// manager is attached because that is the node it starts and watches.
     pub(crate) async fn of(state: &AppState, manager: &Arc<DaemonManager>) -> Self {
-        match state.engine_target().await {
-            DaemonTarget::ThisComputer { .. } => Self::ThisComputer(Arc::clone(manager)),
-            target @ DaemonTarget::Address { .. } => Self::Address(target),
+        match crate::daemon_rpc::node_door(state, manager).await {
+            NodeDoor::Channel(pointed) => Self::Channel {
+                pointed,
+                link: Arc::clone(&state.link),
+            },
+            NodeDoor::Own(_) => Self::ThisComputer {
+                manager: Arc::clone(manager),
+            },
         }
     }
 }
 
-/// Core's target for a call core dials itself (`unstake`): the same one
-/// target, refused while a failed peer check at "this computer" is
-/// latched, so that call does not dial the address either.
-pub(crate) async fn core_target(
-    state: &AppState,
-    manager: &DaemonManager,
-) -> Result<DaemonTarget, String> {
-    let target = state.engine_target().await;
-    if let DaemonTarget::ThisComputer { .. } = target {
-        if let Some(words) = manager.refusal().await {
-            return Err(words);
-        }
-    }
-    Ok(target)
-}
-
-/// Build the engine's verified client for `node`. A failed peer check or a
-/// service at "this computer" refuses here, in core's words, and nothing
-/// is written for a wallet against such a node. The failed check is
-/// latched in the node's manager as well as in the client, so the notice
-/// says it and no later client dials that address (Rick, 2026-11-18:
-/// latched as a refusal, never retried).
+/// Build the engine's verified client for `node`. A failed peer check at
+/// "this computer", and a refusal of this account's key on a channel,
+/// refuse here, in their own words, and nothing is written for a wallet
+/// against such a node. The failed check is latched in "this computer"'s
+/// one connection, which the client is a clone of, so the notice says it
+/// and no later call dials that address until a person re-checks it
+/// (Rick, 2026-12-10). A channel's refusal is the held pool's, which dials
+/// no more.
 pub(crate) async fn make_daemon(
     node: &EngineNode,
     network: Network,
 ) -> Result<DaemonClient, String> {
     let rpc: DaemonTransport = match node {
-        EngineNode::ThisComputer(manager) => manager.engine_transport(network).await?,
-        EngineNode::Address(target) => target
-            .connect(None)
+        EngineNode::ThisComputer { manager } => manager.engine_transport(network),
+        EngineNode::Channel { pointed, link } => link
+            .transport(pointed)
             .await
-            .map_err(|e| format!("daemon unreachable: {e}"))?,
+            .map_err(|unheld| unheld.said("the node"))?,
         #[cfg(test)]
-        EngineNode::Local(target) => LocalRpc::new(target.clone()).into(),
+        EngineNode::Owner(owner) => DaemonTarget::Owner(owner.clone())
+            .connect(&tokio::runtime::Handle::current(), None)
+            .map_err(|e| format!("daemon unreachable: {e}"))?,
     };
     let daemon = DaemonClient::verifying(rpc, DaemonExpectation { network });
     // First Engine RPC runs the four-axis handshake. Identity mismatch
     // refuses here so create/restore never write a file the person cannot
     // recover (the phrase is create-once; there is no seed-returning
     // command). The verdict is read from its type; the refusal is said in
-    // the wallet contract's words for its axis. Any other failure — an
-    // outage above all — is not a mismatch, and create/open proceed offline.
+    // the wallet contract's words for its axis. A channel that refuses this
+    // account's key (not enrolled, revoked, not the bundle's node) refuses
+    // here too, with what to do. Any other failure — an outage above all —
+    // is not a mismatch, and create/open proceed offline.
     match daemon.get_height().await {
         Err(e) if matches!(e.fault(), DaemonFault::Identity(_)) => {
             Err(from_daemon_rpc_error(&e).message())
         }
         Err(e) => match e.fault() {
-            DaemonFault::PeerCheck => {
-                let words = crate::daemon_rpc::said(&e, "the node");
-                if let EngineNode::ThisComputer(manager) = node {
-                    manager.refuse(words.clone()).await;
-                }
-                Err(words)
+            DaemonFault::PeerCheck | DaemonFault::Service(_) => {
+                Err(crate::daemon_rpc::said(&e, "the node"))
             }
-            DaemonFault::Service(_) => Err(crate::daemon_rpc::said(&e, "the node")),
+            DaemonFault::Channel(fault) if fault.terminal() => {
+                Err(crate::node_link::channel_words(fault))
+            }
             _ => Ok(daemon),
         },
         Ok(_) => Ok(daemon),

@@ -3,9 +3,23 @@ import userEvent from "@testing-library/user-event";
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { invoke } from "@tauri-apps/api/core";
 import { DaemonProvider } from "../../context/DaemonContext";
+import { DaemonContext, type DaemonState } from "../../context/daemonState";
 import { WalletContext } from "../../context/walletState";
 import type { WalletContextValue } from "../../context/walletState";
+import type { ChainHealth } from "../../types/daemon";
 import Staking from "../Staking";
+import { answering, rejected, settle } from "../../test/tauri";
+
+/** No frozen archives: the staking page's gallery reads this shape. */
+const NO_SHARDS = {
+  as_of_height: 0,
+  leaf_count: 0,
+  frozen_count: 0,
+  settled_epoch: 0,
+  budget_atomic: null,
+  sigma_work_milli: null,
+  shards: [],
+};
 
 /** The read of an open wallet that is not staking and has no staking work. */
 function notStakingView(overrides: Record<string, unknown> = {}) {
@@ -25,15 +39,12 @@ function notStakingView(overrides: Record<string, unknown> = {}) {
 
 beforeEach(() => {
   vi.mocked(invoke).mockReset();
-  vi.mocked(invoke).mockImplementation(async (cmd: string) => {
+  vi.mocked(invoke).mockImplementation(answering((cmd: string) => {
     if (cmd === "get_chain_health" || cmd === "get_wallet_status") {
       return null;
     }
-    if (
-      cmd === "list_shard_preview_fixtures" ||
-      cmd === "list_shards"
-    ) {
-      return [];
+    if (cmd === "list_shards") {
+      return NO_SHARDS;
     }
     if (cmd === "get_staker_status") {
       return {
@@ -47,7 +58,7 @@ beforeEach(() => {
       return notStakingView();
     }
     return null;
-  });
+  }));
 });
 
 const walletStub: WalletContextValue = {
@@ -55,17 +66,17 @@ const walletStub: WalletContextValue = {
   walletFiles: [],
   walletName: null,
   error: null,
-  openWallet: () => Promise.reject("stub"),
-  createWallet: () => Promise.reject("stub"),
-  restoreWallet: () => Promise.reject("stub"),
-  lockWallet: () => Promise.resolve(),
+  openWallet: () => Promise.reject(new Error("stub")),
+  createWallet: () => Promise.reject(new Error("stub")),
+  restoreWallet: () => Promise.reject(new Error("stub")),
+  lockWallet: () => Promise.resolve({ locked: true as const }),
   setPhase: () => {},
-  refreshFiles: async () => [],
   walletDir: null,
   walletDirFallbackFrom: null,
-  setCustomWalletDir: async () => "",
-  resetWalletDir: async () => "",
-  refreshWalletDir: async () => "",
+  setCustomWalletDir: () => Promise.resolve(""),
+  resetWalletDir: () => Promise.resolve(""),
+  refreshWalletDir: () => Promise.resolve(""),
+  networkChanged: async () => {},
 };
 
 function renderStaking(wallet: Partial<WalletContextValue> = {}) {
@@ -78,12 +89,12 @@ function renderStaking(wallet: Partial<WalletContextValue> = {}) {
   );
 }
 
-describe("Staking (archival activation)", () => {
+describe("Staking (the stake card)", () => {
   it("renders archival model without claim-era actions", () => {
     renderStaking();
     expect(screen.getByText("Staking")).toBeInTheDocument();
     expect(screen.getByText("Archival staking")).toBeInTheDocument();
-    expect(screen.getByText("Become a staker")).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Stake" })).toBeInTheDocument();
     expect(screen.queryByText(/Select Staking Tier/)).not.toBeInTheDocument();
     expect(screen.queryByPlaceholderText(/Amount to stake/)).not.toBeInTheDocument();
   });
@@ -91,17 +102,14 @@ describe("Staking (archival activation)", () => {
   it("prompts to open a wallet when not ready", () => {
     renderStaking({ phase: "select_wallet" });
     expect(
-      screen.getByText(/Open an Engine wallet to activate staking/),
+      screen.getByText(/Open an Engine wallet to stake/),
     ).toBeInTheDocument();
   });
 
-  it("shows password activation when wallet is ready on Engine", async () => {
-    vi.mocked(invoke).mockImplementation(async (cmd: string) => {
-      if (
-        cmd === "list_shard_preview_fixtures" ||
-        cmd === "list_shards"
-      ) {
-        return [];
+  it("asks for the amount and the password when a wallet is open", async () => {
+    vi.mocked(invoke).mockImplementation(answering((cmd: string) => {
+      if (cmd === "list_shards") {
+        return NO_SHARDS;
       }
       if (cmd === "get_staker_status") {
         return {
@@ -115,23 +123,29 @@ describe("Staking (archival activation)", () => {
         return notStakingView();
       }
       return null;
-    });
+    }));
     renderStaking({ phase: "ready", walletName: "alice" });
     expect(
       await screen.findByPlaceholderText("Wallet password"),
     ).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: /Activate staker/i })).toBeInTheDocument();
+    expect(screen.getByLabelText("Amount to stake (SKL)")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Stake" })).toBeDisabled();
     expect(screen.queryByText(/No archives selected/)).not.toBeInTheDocument();
     expect(screen.queryByText(/Pick archives on the Shards page/)).not.toBeInTheDocument();
     expect(screen.queryByText(/you choose them/)).not.toBeInTheDocument();
   });
 
-  it("sends stake with only the password", async () => {
+  /**
+   * One verb funds and plans the stake (`SINGLE_STAKE_ENTRY.md` SV-Q1): the
+   * amount goes as atomic units beside the password. Red edit: send the
+   * password alone.
+   */
+  it("sends stake with the amount in atomic units and the password", async () => {
     const user = userEvent.setup();
     let captured: unknown;
-    vi.mocked(invoke).mockImplementation(async (cmd: string, args?: unknown) => {
-      if (cmd === "list_shard_preview_fixtures" || cmd === "list_shards") {
-        return [];
+    vi.mocked(invoke).mockImplementation(answering((cmd: string, args?: unknown) => {
+      if (cmd === "list_shards") {
+        return NO_SHARDS;
       }
       if (cmd === "get_staker_status") {
         return {
@@ -148,31 +162,169 @@ describe("Staking (archival activation)", () => {
         captured = args;
         return {
           slot: 0,
-          swept_inputs: 1,
-          resumed: false,
-          state: "sealed",
+          funding_tx: "ab".repeat(32),
+          state: "pending",
         };
       }
       return null;
+    }));
+    renderStaking({ phase: "ready", walletName: "alice" });
+    await user.type(await screen.findByLabelText("Amount to stake (SKL)"), "2.5");
+    await user.type(screen.getByPlaceholderText("Wallet password"), "pw");
+    await user.click(screen.getByRole("button", { name: "Stake" }));
+    await waitFor(() => {
+      expect(captured).toEqual({ amount: "2500000000", password: "pw" });
+    });
+    expect(await screen.findByText(/Stake sent \(slot 0/)).toBeInTheDocument();
+  });
+
+  // A second stake is a new funding send, not a refusal, so a double click
+  // must send once: the first click disables the button before the second
+  // arrives. Red edit: drop `!staking` from `canStake`.
+  it("sends one stake for a double click", async () => {
+    const user = userEvent.setup();
+    let stakes = 0;
+    let answer: (value: unknown) => void = () => {};
+    vi.mocked(invoke).mockImplementation((cmd: string) => {
+      if (cmd === "list_shards") {
+        return Promise.resolve(NO_SHARDS);
+      }
+      if (cmd === "get_staker_status") {
+        return Promise.resolve({
+          staking_enabled: false,
+          has_stake_engine: false,
+          bonded_slot_count: 0,
+          has_pscan: false,
+        });
+      }
+      if (cmd === "get_staking_view") {
+        return Promise.resolve(notStakingView());
+      }
+      if (cmd === "stake") {
+        stakes += 1;
+        // Held open, as a funding send is while it is built and sent.
+        return new Promise((resolve) => {
+          answer = resolve;
+        });
+      }
+      return Promise.resolve(null);
     });
     renderStaking({ phase: "ready", walletName: "alice" });
-    await user.type(await screen.findByPlaceholderText("Wallet password"), "pw");
-    await user.click(screen.getByRole("button", { name: /Activate staker/i }));
-    await waitFor(() => {
-      expect(captured).toEqual({ password: "pw" });
-    });
+    await user.type(await screen.findByLabelText("Amount to stake (SKL)"), "2.5");
+    await user.type(screen.getByPlaceholderText("Wallet password"), "pw");
+    await user.dblClick(screen.getByRole("button", { name: "Stake" }));
+    expect(stakes).toBe(1);
+    answer({ slot: 0, funding_tx: "ab".repeat(32), state: "pending" });
+    expect(await screen.findByText(/Stake sent \(slot 0/)).toBeInTheDocument();
+    expect(stakes).toBe(1);
   });
 });
+
+/** A chain health whose only varying field is the one the page polls on. */
+function chainHealth(stakeShare: number): ChainHealth {
+  return {
+    height: 1,
+    hash: "00",
+    difficulty: "1",
+    tx_count: 0,
+    txpool_count: 0,
+    synchronized: true,
+    emission: "0",
+    emission_multiplier: 1,
+    burn: 0,
+    burn_total: "0",
+    stake_share: stakeShare,
+    block_spacing: 120,
+    network: "testnet",
+    last_block: null,
+    curve_tree: null,
+  };
+}
+
+function daemonAt(stakeShare: number): DaemonState {
+  return {
+    health: chainHealth(stakeShare),
+    pqc: null,
+    security: null,
+    status: null,
+    connected: true,
+    hasEverConnected: true,
+    waitingSeconds: 0,
+    loading: false,
+    error: null,
+    refresh: () => {},
+  };
+}
 
 // DS-PR-3 PR-B: drainable-P read on the active-staker panel. The load-bearing
 // contract (rule 82; DS-PR-3 locked decision) is that a balance read never
 // renders a fabricated zero — the transient "syncing" arm and a non-transient
 // fault both render a non-value ("Syncing…" / "—"), distinct from a real 0.
+describe("Staking drainable figure across staking turning off and on", () => {
+  // The figure belongs to one staking period. After staking turns off and
+  // on again, nothing of the previous period is shown until the new read
+  // answers. Red edit: drop the reset that runs when staking turns on or off.
+  // WalletGate unmounts this page when the wallet closes, so a close is not
+  // a period this page observes.
+  it("shows no previous drainable figure when staking turns back on", async () => {
+    let staking = true;
+    const drains: ((value: unknown) => void)[] = [];
+    vi.mocked(invoke).mockImplementation((cmd: string) => {
+      if (cmd === "list_shards") {
+        return Promise.resolve(NO_SHARDS);
+      }
+      if (cmd === "get_staker_status") {
+        return Promise.resolve({
+          staking_enabled: staking,
+          has_stake_engine: staking,
+          bonded_slot_count: staking ? 1 : 0,
+          has_pscan: false,
+        });
+      }
+      if (cmd === "get_drain_balance") {
+        return new Promise((resolve) => drains.push(resolve));
+      }
+      if (cmd === "get_staking_view") {
+        return Promise.resolve(notStakingView({ staking_enabled: staking }));
+      }
+      return Promise.resolve(null);
+    });
+
+    const tree = (stakeShare: number) => (
+      <WalletContext.Provider value={{ ...walletStub, phase: "ready", walletName: "alice" }}>
+        <DaemonContext.Provider value={daemonAt(stakeShare)}>
+          <Staking />
+        </DaemonContext.Provider>
+      </WalletContext.Provider>
+    );
+    const view = render(tree(1));
+    await waitFor(() => expect(drains.length).toBeGreaterThan(0));
+    const first = drains[0];
+    if (first === undefined) throw new Error("the drain was not read");
+    await settle(() => {
+      first({ status: "ready", spendable: "1500000000" });
+    });
+    expect(await screen.findByText(/1\.500000 SKL/)).toBeInTheDocument();
+
+    staking = false;
+    view.rerender(tree(2));
+    await waitFor(() => expect(screen.queryByText(/Drainable \(P\)/)).toBeNull());
+
+    staking = true;
+    const answered = drains.length;
+    view.rerender(tree(3));
+    await waitFor(() => expect(drains.length).toBeGreaterThan(answered));
+    const line = await screen.findByText(/Drainable \(P\)/);
+    expect(line.textContent).toContain("—");
+    expect(line.textContent).not.toContain("SKL");
+  });
+});
+
 describe("Staking drainable-P (DS-PR-3 PR-B)", () => {
-  function mockStakerWithDrain(drain: unknown | (() => Promise<never>)) {
-    vi.mocked(invoke).mockImplementation(async (cmd: string) => {
-      if (cmd === "list_shard_preview_fixtures" || cmd === "list_shards") {
-        return [];
+  function mockStakerWithDrain(drain: unknown) {
+    vi.mocked(invoke).mockImplementation(answering((cmd: string) => {
+      if (cmd === "list_shards") {
+        return NO_SHARDS;
       }
       if (cmd === "get_staker_status") {
         return {
@@ -203,7 +355,7 @@ describe("Staking drainable-P (DS-PR-3 PR-B)", () => {
         };
       }
       return null;
-    });
+    }));
   }
 
   it("renders the anchored drainable figure for an active staker", async () => {
@@ -223,7 +375,7 @@ describe("Staking drainable-P (DS-PR-3 PR-B)", () => {
   });
 
   it("renders '—' (never a fabricated zero) when the read faults", async () => {
-    mockStakerWithDrain(() => Promise.reject("read fault"));
+    mockStakerWithDrain(() => rejected("read fault"));
     renderStaking({ phase: "ready", walletName: "alice" });
     const line = await screen.findByText(/Drainable \(P\)/);
     await waitFor(() => expect(line.textContent).toContain("—"));
@@ -238,10 +390,10 @@ describe("Staking drainable-P (DS-PR-3 PR-B)", () => {
 // fault message — never an empty/zero panel over a bad seal (rule 82,
 // mirroring the core's fail-closed StakingReadError).
 describe("Staking view panel (GUI-PR3b)", () => {
-  function mockStakerWithView(view: unknown | (() => Promise<never>)) {
-    vi.mocked(invoke).mockImplementation(async (cmd: string) => {
-      if (cmd === "list_shard_preview_fixtures" || cmd === "list_shards") {
-        return [];
+  function mockStakerWithView(view: unknown) {
+    vi.mocked(invoke).mockImplementation(answering((cmd: string) => {
+      if (cmd === "list_shards") {
+        return NO_SHARDS;
       }
       if (cmd === "get_staker_status") {
         return {
@@ -260,7 +412,7 @@ describe("Staking view panel (GUI-PR3b)", () => {
           : view;
       }
       return null;
-    });
+    }));
   }
 
   it("renders the three balance legs distinctly and the output rows", async () => {
@@ -409,6 +561,7 @@ describe("Staking view panel (GUI-PR3b)", () => {
           attempts: 2,
           funds_return_at: 5100,
           reason: "This node cannot accept a stake yet.",
+          reserved: "2500000000",
         },
       ],
       outcomes: [
@@ -432,6 +585,7 @@ describe("Staking view panel (GUI-PR3b)", () => {
     expect(
       screen.getByText(/Decided when the wallet's scan reaches block 5,100/),
     ).toBeInTheDocument();
+    expect(screen.getByText("2.500000 SKL is set aside for it.")).toBeInTheDocument();
     expect(screen.getByText("Recently ended")).toBeInTheDocument();
     expect(screen.getByText("Reward claim")).toBeInTheDocument();
     expect(
@@ -440,7 +594,7 @@ describe("Staking view panel (GUI-PR3b)", () => {
   });
 
   it("renders a fault message (never an empty/zero panel) when the read faults", async () => {
-    mockStakerWithView(() => Promise.reject("seal failed to open"));
+    mockStakerWithView(() => rejected("seal failed to open"));
     renderStaking({ phase: "ready", walletName: "alice" });
 
     expect(
@@ -458,9 +612,9 @@ describe("Staking view panel (GUI-PR3b)", () => {
 // ending, and a zero-fee reward claim reserves nothing.
 describe("Staking view panel for a wallet that is not staking", () => {
   function mockNotStaking(view: unknown) {
-    vi.mocked(invoke).mockImplementation(async (cmd: string) => {
-      if (cmd === "list_shard_preview_fixtures" || cmd === "list_shards") {
-        return [];
+    vi.mocked(invoke).mockImplementation(answering((cmd: string) => {
+      if (cmd === "list_shards") {
+        return NO_SHARDS;
       }
       if (cmd === "get_staker_status") {
         return {
@@ -474,7 +628,7 @@ describe("Staking view panel for a wallet that is not staking", () => {
         return view;
       }
       return null;
-    });
+    }));
   }
 
   /**
@@ -525,10 +679,11 @@ describe("Staking view panel for a wallet that is not staking", () => {
 
   /**
    * An expired zero-fee reward claim carries an end date but reserved no
-   * inputs. The line under it names the date and never says funds are set
-   * aside, because the read does not say whether any were.
+   * inputs: the panel says nothing is set aside, from the record's own
+   * `reserved` (WR-Q6), never an amount inferred from the end date. Red
+   * edit: showing the end date's record as holding funds.
    */
-  it("never says funds are set aside for a record with an end date", async () => {
+  it("says nothing is set aside for a record that reserved nothing", async () => {
     mockNotStaking(
       notStakingView({
         in_flight: [
@@ -539,6 +694,7 @@ describe("Staking view panel for a wallet that is not staking", () => {
             attempts: 1,
             funds_return_at: 5100,
             reason: null,
+            reserved: "0",
           },
         ],
       }),
@@ -551,6 +707,38 @@ describe("Staking view panel for a wallet that is not staking", () => {
     expect(
       screen.getByText(/Decided when the wallet's scan reaches block 5,100/),
     ).toBeInTheDocument();
-    expect(screen.queryByText(/set aside/)).toBeNull();
+    expect(screen.getByText("Nothing is set aside for it.")).toBeInTheDocument();
+    expect(screen.queryByText(/SKL is set aside/)).toBeNull();
+  });
+
+  /**
+   * Before the staking scan has run, what a record holds cannot be read:
+   * the panel says so, and never that nothing is set aside. Red edit:
+   * reading a null `reserved` as zero.
+   */
+  it("says what a record sets aside is not known before the scan", async () => {
+    mockNotStaking(
+      notStakingView({
+        in_flight: [
+          {
+            kind: "stake",
+            state: "pending",
+            dispatched_at_height: null,
+            attempts: 0,
+            funds_return_at: null,
+            reason: null,
+            reserved: null,
+          },
+        ],
+      }),
+    );
+    renderStaking({ phase: "ready", walletName: "alice" });
+
+    expect(
+      await screen.findByText(
+        "What it sets aside is known once the staking scan has run.",
+      ),
+    ).toBeInTheDocument();
+    expect(screen.queryByText("Nothing is set aside for it.")).toBeNull();
   });
 });

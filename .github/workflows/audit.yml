@@ -36,9 +36,29 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
+      # The unreached-advisory check below reads `cargo metadata --locked`,
+      # which resolves the wallet's path dependencies on shekyl-core
+      # (`../../shekyl-core/rust/...` from src-tauri). `cargo audit` reads
+      # only Cargo.lock and needs none of it. The same checkout as ci.yml
+      # (scripts/ci/core_ref.sh).
+      - name: Checkout Shekyl core (the wallet's path dependencies)
+        working-directory: .
+        env:
+          # The branch name is the pull request author's text (a fork's
+          # included): it reaches the shell as a variable's value, never
+          # spliced into the script, where `$(...)` in a name would run.
+          BRANCH: ${{ github.head_ref || github.ref_name }}
+          TARGET: ${{ github.base_ref || github.ref_name }}
+        run: |
+          set -euo pipefail
+          CORE_REF="$(scripts/ci/core_ref.sh "$BRANCH" "$TARGET")"
+          echo "Checking out shekyl-core at: $CORE_REF"
+          git clone --depth 1 --branch "$CORE_REF" --recurse-submodules --shallow-submodules \
+            https://github.com/Shekyl-Foundation/shekyl-core.git ../shekyl-core
+
       # The audit job only compiles the `cargo-audit` tool and reads
       # `Cargo.lock`; it does not build the project, so it tracks the latest
-      # stable toolchain rather than the project MSRV pin. (Pinning to 1.94.0
+      # stable toolchain rather than the project MSRV pin. (Pinning to the MSRV
       # broke here once cargo-audit's deps required rustc 1.96.)
       - name: Install Rust toolchain
         uses: dtolnay/rust-toolchain@stable
@@ -48,3 +68,16 @@ jobs:
 
       - name: Run cargo audit
         run: cargo audit
+
+      # audit.toml denies "unsound" advisories and ignores RUSTSEC-2024-0429
+      # (glib 0.18's VariantStrIter, held by Tauri's GTK3 stack). The ignore
+      # is checked so it can fail: no package but glib, and nothing in
+      # src-tauri/src, may name the symbols that reach the bug, and every
+      # "unsound" ignore needs a row in the script's table. It classifies the
+      # ignores from the advisory database `cargo audit` fetched just above
+      # (~/.cargo/advisory-db), so it runs after it. Selftest first, so a
+      # check that cannot bite does not pass (rule 47).
+      - name: Ignored unsound advisories stay unreached
+        run: |
+          python3 ../scripts/ci/check_unreached_advisories.py --selftest
+          python3 ../scripts/ci/check_unreached_advisories.py

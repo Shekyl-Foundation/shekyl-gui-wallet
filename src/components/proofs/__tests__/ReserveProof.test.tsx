@@ -1,8 +1,9 @@
-import { act, render, screen } from "@testing-library/react";
+import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { invoke } from "@tauri-apps/api/core";
 import ReserveProof from "../ReserveProof";
+import { settle } from "../../../test/tauri";
 
 beforeEach(() => {
   vi.mocked(invoke).mockReset();
@@ -40,7 +41,7 @@ describe("ReserveProof", () => {
     render(<ReserveProof />);
     await user.click(screen.getByRole("button", { name: "Prove reserve" }));
     await user.type(screen.getByLabelText("Reserve proof"), "typed");
-    await act(async () => {
+    await settle(() => {
       finish({ proof: "from-server", total: "1000000000", output_count: 1 });
     });
     expect(screen.getByLabelText("Reserve proof")).toHaveValue("typed");

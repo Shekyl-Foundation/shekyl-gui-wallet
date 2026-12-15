@@ -2,6 +2,348 @@
 
 ## [Unreleased]
 
+## [3.1.0-alpha.13] - 2026-12-15
+
+Paired with shekyl-core `v3.1.0-alpha.13`: `scripts/release/core-release-ref`
+names that tag, and the release takes the bundled `shekyld` and Tor from its
+signed gitian archives.
+
+- **Remove what alpha.12 kept on testnet and stagenet, wallets included.**
+  shekyl-core alpha.13 is a regenesis on both: the genesis block now also
+  pays the six Foundation seed nodes, so each network has a new genesis
+  block and a new network id, alpha.12's chain does not continue, and its
+  testnet coins do not exist on the new chain. Remove the Shekyl data folder
+  (`~/.shekyl` on Linux, FreeBSD and macOS, `%LOCALAPPDATA%\Shekyl` on
+  Windows), which holds this wallet's `wallets` and its settings in
+  `shekyl-gui-wallet`. A node given alpha.12's data directory refuses it and
+  names the directory. Regtest's genesis is unchanged.
+- **The wallet and its node move together.** The bundled node is
+  shekyl-core alpha.13's, which answers daemon RPC 4.17 (alpha.12's answered
+  4.7). The wallet refuses a node of any other version before it reads
+  anything from it, so this wallet cannot use an alpha.12 node and the
+  alpha.12 wallet cannot use this one.
+- **The bundled Tor is 0.4.9.18 (Expert Bundle 16.0.4).** shekyl-core's
+  alpha.13 notes say what it fixes. The wallet starts only the pinned files,
+  so nothing is configured by hand.
+
+- **A stake's reply says `pending`, and a stake on a wallet that has not
+  synced yet says so.** The stake's `state` is `pending`, the word the
+  staking view uses for the same stake (shekyl-core wallet RPC 0.39.0).
+  A stake on a wallet that has not synced a block is refused with core's
+  not-synced sentence: let the wallet sync, then stake again. Before, it
+  was an internal error.
+
+- **Every command the wallet shows a node's operator names the wallet's
+  network unless it is mainnet.** The enrollment command, the command that
+  adds a missing grant, the refusals that ask for enrollment again, and the
+  bundle export a missing or unreadable bundle asks for now read
+  `shekyl-cli --network <network> ...` on testnet, stagenet and regtest,
+  and leave `--network` out on mainnet, `shekyl-cli`'s default. Before,
+  they named no network, so
+  on testnet or stagenet the operator who ran one enrolled the wallet on
+  mainnet's node instead.
+- **Opening, closing and quitting always leave the wallet in one known
+  state.**
+  - **Every open runs core's background driver.** The driver posts a
+    stopped stake's release once its cooldown ends. Before, an open left it
+    out, so the collateral stayed bonded and nothing could be collected.
+  - **A close either finishes or leaves the wallet open as it was.** A send
+    or a stake can still be using the wallet, or a built send not yet
+    submitted can stop the save. The wallet then stays open with its
+    background work running. The page shows the reason under the button
+    that tried, and the close works once that has finished. Before, a
+    refused close dropped the wallet's background work and showed the
+    person a locked screen. The wallet's files stayed held, so the next
+    unlock was refused.
+  - **A stake closes and reopens the wallet with the same steps.**
+  - **Quitting the app always saves and closes the wallet.** This includes
+    quitting while a send is outstanding.
+  - **An unlock never opens a wallet without its password.** Unlocking the
+    wallet that is already open checks its password and refuses a wrong
+    one. Unlocking a different wallet while one is open is refused, and
+    the wallet already open is not shown instead.
+
+- **The wallet finds "this computer"'s service the way core does, and a
+  service's leftover record no longer stops it.** The wallet now asks
+  whether this computer's service node is there before it reads the
+  service's record (shekyl-core RT-W14 step 3). A record a crashed service
+  left behind latches nothing, and the wallet starts its own node as if the
+  record were not there. A service that says it is starting or stopping, or
+  that cannot be confirmed now, is shown in core's words, nothing is
+  started beside it, and nothing is latched, so the next start finds it as
+  it then is. A service running with its channel off, and a check that finds
+  something wrong at the service's place, are held by the latch as a
+  service and a failed check already are.
+- **ML-DSA comes from fips204 0.5.1 on crates.io, as shekyl-core's does.**
+  The wallet drops its `[patch]` of the Shekyl fork of fips204 0.5.0: the
+  0.5.1 release carries the fork's fixes (no conditional branch on a secret
+  coefficient with overflow checks on, GHSA-76g4-mq38-7mcv; `inv_ntt`
+  reduces its own input, GHSA-qm6h-6xvj-x26r), and the fork is retired
+  (shekyl-core #1838).
+- **A configured node folder keeps each network in its own subfolder,
+  mainnet included.** When you choose where the wallet's node keeps its
+  data, mainnet's chain is now in a `mainnet` folder inside it, as testnet's
+  is in `testnet`, which is the layout the node itself uses (shekyl-core
+  `INPUT_GRAMMAR.md` IG-13; Rick, 2026-12-11).
+- **Estate rules 44 and 45, copied from shekyl-core, and the wallet held
+  to them.** The wallet's manifest now denies `unsafe_code` for every
+  target, and the library and binary roots carry `#![deny(unsafe_code)]`,
+  which a compiler flag cannot lower. The two tests that call libc allow it
+  on the statement. Two conversions of decoded values no longer use `as`:
+  a multisig descriptor's member count widens with `usize::from`, and the
+  bonded-slot count from the wallet file is refused, not truncated, past
+  `u32`. What is left of rule 44 here is in `docs/FOLLOWUPS.md`.
+- **One latch for "this computer", cleared only by a person.** When
+  something that is not this account's node answers at the node's local
+  address, or a service is there, the wallet, its engine and the node's
+  start now share one record of it, core's: whichever meets it first, every
+  other call is refused in the same words without dialling the address
+  again. Nothing clears it by itself, not a timer and not the node
+  starting. Start checks the address once more: it starts nothing while the
+  check still fails, and with nothing there it starts the wallet's node and
+  lets that node's own check decide. "Connect again" checks once and starts
+  nothing. The notice now offers Start for a failed check, and "Check
+  again" while a service is there. Withdrawing a stake that is only planned
+  needs no node and goes ahead; unstaking a posted stake is refused by the
+  node's check as a node-target refusal (Rick, 2026-12-10).
+- **The Staking page lists the chain's frozen archives.** It uses the same
+  coverage list and pictures as the Shards page. The sample shard set and
+  its preview commands are gone.
+- **Staking is one step: an amount and a password.** The Staking page's
+  Stake card funds the stake and plans its bond in one call (`stake` with
+  an `amount`), replacing the separate activation and the Fund button; the
+  `stake_in` command is gone, as it is from the wallet contract
+  (shekyl-core `SINGLE_STAKE_ENTRY.md` SV-Q1). Unstake now answers what
+  happened without sending anything: a stake not yet sent was withdrawn,
+  or a serving stake stopped and the wallet releases it when its cooldown
+  ends (SV-Q5). A refused stake shows the wallet contract's own sentence,
+  the same one the wallet RPC answers with. A stake whose funding never
+  landed is shown as `unfunded`, with nothing held.
+
+- **serde_json is 1.0.157 (RUSTSEC-2026-0649, -0650).** Older versions
+  skip validation when a `RawValue` is built from a map, and parsing an
+  untrusted `Value` can overflow the stack. The lock moves to core's
+  version.
+
+- **Core can call the drift check as a report.** `core-drift.yml` takes an
+  `advisory` input: a failing core checkout, `cargo check` or command
+  surface then warns, names itself in the summary, and the job succeeds.
+  shekyl-core sets it until beta (Rick, 2026-12-07), because the two
+  repositories keep landing out of step while the daemon settles and a red
+  there held core's merges. The wallet's own pull requests, its schedule
+  and dispatch leave it unset and still fail on a break.
+
+- **Every build of the wallet has overflow checks on, as shekyl-core's
+  builds do.** A build profile applies only in the manifest being built,
+  so until now the wallet compiled core's crates with overflow checks off:
+  other code than core builds, and than core's rustc 1.97.1 miscompile
+  review and the fips204 patch assume.
+
+- **The wallet hardens its process before anything else, and a panic ends
+  it.** Its first step is shekyl-core's process hardening, as every core
+  program's is: no core file on Unix, and no other program of the same
+  account can attach to it (the dumpable flag cleared on Linux, tracing
+  disabled on FreeBSD). A panic is reported on standard error and ends the
+  wallet, on Windows without a crash dump. A wallet that cannot apply the
+  hardening says so and exits. With that in place the wallet aborts on a
+  panic, as core does, and the Windows release is checked by shekyl-core's
+  constant-time branch gate before it is uploaded.
+
+- **The wallet builds on rustc 1.97.1.** shekyl-core moved to 1.97.1
+  because every rustc from 1.77 to 1.96 miscompiles a by-value `Copy`
+  argument (rust-lang/rust issue 155241), and it now refuses an older
+  compiler. `rust-toolchain.toml` and the release job pin 1.97.1. One new
+  clippy lint is fixed: the wallet list sorts by key.
+
+- **A node on another computer is read over its channel (core RT-W12).**
+  Settings, and the node editor shown before a wallet is open, name such a
+  node by the bundle its operator exported, its address, and the SOCKS
+  proxy for an onion address. Beneath it is this account's key for the
+  network: its fingerprint and the command the node's operator runs to
+  enroll it, with a copy button and "Connect again". A service node on
+  this computer is read over its loopback channel the same way, so "Use
+  the service's node" is gone. One held connection serves the status
+  reads, the Mining page and the wallet engine. A node that refuses the
+  key is said with the operator's command and is never retried on its
+  own. "Connect again" with a wallet open takes up an enrollment or a
+  grant for that wallet's engine too, not only for the status reads and
+  the Mining page. A bundle file is read through core's one bundle reader,
+  which refuses a file far longer than a bundle without reading it whole.
+  Importing a node's bundle again drops the connection made with
+  the old one, and is refused while a wallet is open on that node. A
+  node kept from an earlier session stays the node when its bundle is
+  gone: every read and a wallet's create or open say to import the bundle,
+  and the wallet never reads this computer's node in its place. Whether
+  "this computer" is the wallet's own node or a service is read from its
+  rendezvous at each read, so a read right after a change of network
+  never goes to the other network's node, and the Mining page polls a slow
+  node only after its last answer. The
+  wallet asks for every grant, and the node gives what it enrolled. When a node has not given the mining grant, the Mining page
+  names the grant and the exact command that adds it, and asks nothing
+  more until the person connects again. The plaintext HTTP client is gone,
+  and the wallet's own node is started without `--rpc-admin-listen none`,
+  which the daemon no longer accepts. The proxy item in FOLLOWUPS is closed
+  by this change.
+
+- **The balance shows money that is still syncing.** Core now leaves out of
+  a send any output its curve tree is not ready to spend yet, which in
+  practice is the window between opening a wallet and its first refresh
+  (shekyl-core #1625). That money stays in the balance: `get_balance` gains
+  `syncing` (`balance` = spendable + syncing + incoming), and the Balance
+  Card shows it under Spendable, "+ <amount> still syncing", only when there
+  is some. Spendable money never drops out of the balance without showing
+  where it went. The card re-reads the balance every 15 seconds and when the
+  window regains focus, as the transaction history does, so money still
+  syncing moves to Spendable without leaving the page.
+- **Estate rule 44, decoding untrusted bytes, is copied from shekyl-core.**
+  Every decoder of bytes from outside the process bounds a count before it
+  sizes an allocation, allows the cast lints only per site with a reason,
+  and refuses malformed input instead of panicking. The rule moved out of
+  shekyl-core's Rust-architecture rule so that it holds in every
+  repository; rule 45 now points at it.
+- **ESLint reads types.** `eslint.config.js` uses typescript-eslint's
+  type-checked set, and turns on `switch-exhaustiveness-check` and
+  `no-floating-promises`. A `switch` that misses a member of its union now
+  fails the lint. The 150 places the set flagged are fixed. Every handler
+  given to a button or a form catches its own failure. Two did not: the
+  Tor settings' file dialog now says a failure, and the multisig
+  fingerprint and response copies no longer say "copied" when the
+  clipboard refused. Tests fail a command with the value `invoke` really
+  delivers, a string or an object, through `src/test/tauri.ts`. Rule 252
+  states the set.
+- **A release dry run reads core's archive names again.** Core's release
+  grammar changed how gitian names its archives: a commit build is now
+  `<version>-<nine hex digits>` (`3.1.0-989107dc1`) and a release
+  `v<version>`. `core_archive.py archive-commit` read the old bare commit
+  prefix, took `3.1.0-989107dc1` for a tag, and refused every dry run. It
+  now resolves both forms, refuses any other name without asking GitHub, and
+  checks that the Linux daemon reports the same build, release or commit,
+  that the archives are named with.
+
+- **The two React hooks rules that were off are on.** ESLint now runs
+  `react-hooks/set-state-in-effect` and `react-hooks/purity`, and the
+  fourteen places they flagged are fixed. Reads set state when they answer,
+  not as their effect starts; retries say "loading" from their own button.
+  The staking page drops its drainable figure when staking turns on or off.
+  The wallet closing unmounts that page, so the figure is never carried
+  into another wallet. The multisig page reads the time from a clock held
+  in state, not during render. The seed-phrase quiz draws its four positions
+  once, when the wallet is created. Rule 252 states both rules.
+
+- **The front end installs on Node 24 only.** `package.json`'s `engines` is
+  `^24.15.0`, the major line `.nvmrc` pins and CI tests. It admitted Node 22
+  and 26 too, which no CI run installs on. `.npmrc`'s `engine-strict=true`
+  refuses any other Node at `npm install` and `npm ci`. Rule 251 states it.
+
+- **The rules are shekyl-core's estate set plus the GUI's own series, and CI
+  holds both.** The estate rules (00-99) and their three gates are copied
+  verbatim from shekyl-core. One light job in `ci.yml` runs all three
+  gates and their selftests on every pull request: the copies against
+  shekyl-core dev's manifest, the scope gate, and the vacated-number gate.
+  `core-drift.yml` repeats the estate compare daily once this reaches
+  `main`. The GUI's own rules move to 201-299: `225-rust-architecture`,
+  `227-composition-decomposition`, `228-command-surface`, a new
+  `206-branching-gui` for the `merge-ready` label, and `251-node-and-npm`
+  and `252-typescript-and-react`, which state what the front end's gates
+  already enforce. The retired, core-only and stale copies are deleted.
+  Clippy now runs with `--all-targets`, as estate rule 45 says CI does.
+
+- **A send with Tor off says the link is encrypted, and what it still
+  shows.** From shekyl-core alpha.13 every clearnet link between nodes is
+  encrypted. The review card used to say that network was unencrypted. It
+  now says: "The link is encrypted, but the peers your node connects to can
+  see its address." This matches the node's own status line. This build
+  pairs with the core that encrypts the link; an earlier node does not.
+
+- **The release's live tests keep their nodes' data where the daemon
+  accepts it.** The daemon refuses a data directory under one another
+  account can write, `/tmp` included, so these tests would have failed at
+  the next release. They now use core's test fixture directory, and an
+  ordinary CI test checks that the daemon accepts it.
+
+- **CI builds `main` against the core it ships with.** `ci.yml`,
+  `codeql.yml` and `audit.yml` built `main` against core `dev`, so `main`
+  went red whenever core changed an API after a release. One script,
+  `scripts/ci/core_ref.sh`, now picks the core: a same-named core branch
+  first, then the release pin for code going to `main`, then core `dev`.
+  The pin is one line in `scripts/release/core-release-ref`, read by
+  `release.yml` too. `core-drift.yml` builds a pull request's merge commit,
+  so a main-to-dev back-merge is tested as the tree that lands.
+
+- **A wallet this build cannot read has a way back on the Unlock page.**
+  When a wallet's files were written by another version, the page now
+  offers "Restore from your recovery phrase" in place of the forgotten
+  password hint. Restoring under a name already in use says to choose
+  another name, and the wallet already there is not changed.
+
+- **A new wallet writes no preferences file.** The wallet used to write
+  `<wallet>.prefs.toml` and `<wallet>.prefs.toml.hmac` beside the wallet
+  when it was created; shekyl-core deleted that file and its crate
+  (shekyl-core `docs/WALLET_SETTINGS.md`), and the GUI read none of its
+  settings. A pair an earlier build left beside a wallet is not read,
+  moved or deleted; you may remove it.
+
+- **The audit fails on an "unsound" advisory, and the one it ignores is
+  checked.** `cargo audit` now denies unsound advisories, as shekyl-core's
+  does. glib 0.18's RUSTSEC-2024-0429 (`VariantStrIter` reads a NULL
+  pointer) stays in the graph through Tauri's GTK3 stack and is ignored,
+  and `scripts/ci/check_unreached_advisories.py` holds that ignore in the
+  same audit job: no package but glib, and nothing in the wallet's own
+  source, names `array_iter_str` or `VariantStrIter`, and any further
+  unsound ignore needs a row in its table. The scan refuses a package
+  directory that is missing, empty or unreadable, so a graph read in part
+  can't pass. The wallet's dependencies follow core's reviewed versions:
+  fips203/204/205 0.5.0, zeroize 1.9.2 and the rest of core's
+  crypto-closure review.
+
+- **CI no longer splices a branch name into a shell script.** The core
+  checkouts in `ci.yml`, `codeql.yml`, `audit.yml` and `core-drift.yml`
+  read the pull request's branch from an environment variable, so a branch
+  named with `$(...)` can't run a command. The branch lookup also matches
+  the exact core branch: a bare name matched any core branch ending in
+  `/<name>`.
+
+- **The wallet's dependencies are core's.** Every package the wallet
+  shares with shekyl-core is at the version core's lock holds, including
+  every package on a proving, signing, wiping, RNG or seed path, which is at
+  the version core's test vectors and constant-time checks ran against
+  (shekyl-core `rust/.cargo/crypto-closure.toml`): zeroize, generic-array,
+  rand, aes and the rest step back to those versions, and redb 4.6, rustix
+  1.1.6 and tokio 1.54 come with core's. heapless 0.7 (unsound) is gone.
+  `core-drift.yml` checks both on its daily run and on a pull request that
+  changes `src-tauri/Cargo.lock`, naming each package that differs. The
+  node's config file is TOML 1.1.
+
+- **"Your stake" says what each outstanding staking record sets aside.**
+  Under each record in progress the panel says how much is set aside for
+  it, that nothing is (a zero-fee reward claim reserves no inputs), or,
+  before the staking scan has run, that it is not known yet. The amount is
+  core's (`staking_info`'s `reserved`, WR-Q6), so a record with an end
+  date is no longer left to look as if it held funds or held none.
+
+- **The window's web view keeps nothing outside the per-account root.**
+  On Linux and Windows its data is in `webview` in the GUI's settings
+  folder (`~/.shekyl/shekyl-gui-wallet/webview`,
+  `%LOCALAPPDATA%\Shekyl\shekyl-gui-wallet\webview`); on macOS the web
+  view keeps nothing at all. Earlier releases left web view data in
+  `org.shekyl.wallet` folders: `~/.local/share/org.shekyl.wallet` on
+  Linux, `~/Library/WebKit/org.shekyl.wallet` and
+  `~/Library/Caches/org.shekyl.wallet` on macOS, and
+  `%LOCALAPPDATA%\org.shekyl.wallet` on Windows. This wallet does not read
+  them, and they can be removed.
+
+- **Each network keeps its wallets in its own folder.** The default wallet
+  folder is `wallets/<network>` in the per-account root
+  (`~/.shekyl/wallets/mainnet`, `%LOCALAPPDATA%\Shekyl\wallets\testnet`),
+  as `shekyl-cli` already keeps them; core names it once for both
+  (`shekyl_engine_file::paths::wallet_dir_in`). Switching network before a
+  wallet is open lists that network's wallets. A folder you chose yourself
+  is used as it is, on every network. A network's folder is made when a
+  wallet is created or restored in it; starting the app, switching
+  network or opening a wallet makes none. alpha.12's wallets in the flat
+  `wallets` folder are not listed: move them into the folder of their
+  network.
+
 ## [3.1.0-alpha.12] - 2026-11-20
 
 Paired with shekyl-core `v3.1.0-alpha.12`: `release.yml` clones that tag for
@@ -382,7 +724,7 @@ the bundled `shekyld` and the Engine path-deps.
   `attribution` narrows receives by how they matched a payment request and
   excludes every send — wallet-rpc's semantics, projected in
   `transfer_history.rs` where the command now lives beside its DTOs (rule
-  27). The Transactions page offers **From block** and a **Request** menu
+  227). The Transactions page offers **From block** and a **Request** menu
   that leaves with the Sent tab.
 - **`AtomicUnitsString` is shekyl-units'.** The Tauri edge's newtype moved to
   `shekyl_units::AtomicUnitsString`, the same one wallet-rpc serializes;
@@ -410,7 +752,7 @@ the bundled `shekyld` and the Engine path-deps.
   new wallet's address read (`components/wallet/CreatedWalletAddress`) and
   the transfer history's fetch / poll / retry / fail-closed rendering
   (`components/transactions/TransactionHistory`) are panels the pages
-  compose (rule 27); `Transactions.tsx` is the filter controls.
+  compose (rule 227); `Transactions.tsx` is the filter controls.
 - **The lifecycle results are the contract's.** `create_wallet`,
   `open_wallet` and `restore_wallet` return the contract's `WalletHandle`
   (name, the envelope's own capability `FULL`, network as
@@ -424,7 +766,7 @@ the bundled `shekyld` and the Engine path-deps.
   phrase, or a 64-character hex seed confirmed by re-entry. The address
   comes from `get_primary_address`; a failed read is shown, not a blank
   address. The lifecycle commands live in `src-tauri/src/lifecycle.rs`
-  (rule 27; `commands.rs` ceiling locked at 640).
+  (rule 227; `commands.rs` ceiling locked at 640).
 - **`get_transfers` takes the contract's filters and projects attribution.**
   `direction` and `state` deserialize as the contract enums (the
   `since_height` watermark and the attribution filter have no page here
@@ -493,7 +835,7 @@ the bundled `shekyld` and the Engine path-deps.
   is an unconditional `Err(...)` or `return Err(...)`. The `RENAME` rows are
   the vocabulary-drift ledger slice (d) retires. `COMPOSITE` is the reviewed
   claim that `get_staking_view` projects `staking_info`, `get_staked_balance`,
-  and `get_staked_outputs`. Policy: `.cursor/rules/28-command-surface.mdc`.
+  and `get_staked_outputs`. Policy: `.cursor/rules/228-command-surface.mdc`.
 
 ### Removed
 
@@ -551,7 +893,7 @@ the bundled `shekyld` and the Engine path-deps.
   review card at full 9-decimal precision, so a fee or amount above 2^53 is
   never rounded at the Tauri edge and two reservations one atomic unit apart
   never display alike. The page composes `FeeTierPicker` and `ReviewCard`
-  panels (rule 27).
+  panels (rule 227).
   `transfer`, `estimate_fee` and the dead `transfer_stage` progress UI (no
   Rust emitter existed) are deleted.
 
@@ -723,7 +1065,7 @@ the bundled `shekyld` and the Engine path-deps.
   The "Your stake" UI is `components/staking/YourStakePanel` with one load
   discriminant (not dual booleans). File-size CI ratchet
   (`scripts/ci/check_file_size_ratchet.sh`) and rule
-  `27-composition-decomposition.mdc` lock the greenfield module ceiling.
+  `227-composition-decomposition.mdc` lock the greenfield module ceiling.
 
 - **Adapted to shekyl-core send-journal/ledger drift (PR-SJ-1b, PR-SJ-3).**
   Balance now reads through core `WalletLedgerExt::balance` (journal-composed:

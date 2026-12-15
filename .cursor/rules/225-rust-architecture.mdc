@@ -2,6 +2,7 @@
 description: How Rust is structured in the Shekyl desktop wallet. Tauri crate layout, Engine session shell, projection modules, dependency rules.
 globs:
   - src-tauri/**
+scope: gui
 ---
 
 # Rust architecture (GUI wallet)
@@ -11,7 +12,7 @@ It embeds `shekyl-engine-core` (and related path crates from shekyl-core)
 directly — there is no Wallet2 / `shekyl-ffi` path.
 
 Composition and file-size rules that apply to every module are in
-`27-composition-decomposition.mdc`. This file is the **where things go**
+`227-composition-decomposition.mdc`. This file is the **where things go**
 map for Rust specifically.
 
 ## Layout
@@ -59,13 +60,16 @@ src-tauri/src/
   large `From` tables, no feature unit-test suites inline. Delegate to
   projection modules.
 - **One serializable DTO per wire surface.** Session and command share it;
-  do not add an identity copy in `commands.rs` (see rule 27).
+  do not add an identity copy in `commands.rs` (see rule 227).
 - **Path dependencies** on shekyl-core crates are the normal integration
   surface. Prefer the same core APIs wallet-rpc uses so embedder behavior
   stays aligned.
 - **`#![deny(unsafe_code)]` spirit:** no new `unsafe` in this crate without
   a documented FFI or OS boundary need (this crate should not need it).
 - **Pin versions in `Cargo.lock`.** Audit new crate additions.
+- **The lock holds at most one `shekyl-spawn`** (shekyl-core #1372): two
+  copies in the binary would be two spawn locks. `scripts/ci/check_one_spawn_lock.py`
+  holds it, after its `--selftest`, in `ci.yml`.
 - **Fail closed at the session boundary** for seal / credential / open
   faults (rule 82) — project honest errors, never empty values that lie.
 

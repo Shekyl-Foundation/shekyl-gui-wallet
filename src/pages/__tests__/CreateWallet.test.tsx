@@ -3,6 +3,7 @@ import { MemoryRouter } from "react-router";
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { invoke } from "@tauri-apps/api/core";
 import CreateWallet from "../CreateWallet";
+import { settle } from "../../test/tauri";
 
 const SEED = Array.from({ length: 24 }, (_, i) => `word${i + 1}`).join(" ");
 /** The delay the command reports. Production owns the real constant. */
@@ -83,7 +84,7 @@ describe("CreateWallet seed clipboard mitigation", () => {
   it("asks Rust to clear when the page is left after copying", async () => {
     const view = await reachSeedStep();
     await clickCopy();
-    await act(async () => {
+    await settle(() => {
       view.unmount();
     });
     expect(clearCalls()).toBe(1);
@@ -91,7 +92,7 @@ describe("CreateWallet seed clipboard mitigation", () => {
 
   it("asks Rust to clear when the page is left without copying", async () => {
     const view = await reachSeedStep();
-    await act(async () => {
+    await settle(() => {
       view.unmount();
     });
     expect(clearCalls()).toBe(1);
@@ -149,6 +150,29 @@ async function reachDoneOnTestnet() {
   fireEvent.click(verify);
   expect(await screen.findByRole("heading", { name: /wallet is ready/i })).toBeInTheDocument();
 }
+
+describe("CreateWallet seed quiz", () => {
+  // The four positions are drawn once, when the wallet is created; typing an
+  // answer re-renders the page but never draws again. Red edit: draw them
+  // during render.
+  it("draws the quiz positions once, when the wallet is created", async () => {
+    const random = vi.spyOn(Math, "random");
+    await reachSeedStep();
+    fireEvent.click(screen.getByRole("button", { name: /saved my seed phrase/i }));
+    const placeholders = () =>
+      screen.getAllByPlaceholderText(/enter word #/i).map((i) => i.getAttribute("placeholder"));
+    const asked = placeholders();
+    expect(asked).toHaveLength(4);
+    const draws = random.mock.calls.length;
+    expect(draws).toBeGreaterThan(0);
+    fireEvent.change(screen.getAllByPlaceholderText(/enter word #/i)[0], {
+      target: { value: "typed" },
+    });
+    expect(placeholders()).toEqual(asked);
+    expect(random.mock.calls.length).toBe(draws);
+    random.mockRestore();
+  });
+});
 
 describe("CreateWallet testnet backup and address", () => {
   it("shows the 24 words on testnet and confirms them as words", async () => {

@@ -1,4 +1,5 @@
 import { ShieldAlert, ShieldCheck } from "lucide-react";
+import AddressText from "../AddressText";
 import { formatSkl, SKL_DECIMALS } from "../../lib/format";
 
 interface ReviewCardProps {
@@ -28,7 +29,9 @@ export default function ReviewCard({ address, amount, fee, statement }: ReviewCa
     >
       <div className="flex justify-between text-purple-200">
         <span>To</span>
-        <span className="max-w-[60%] break-all text-right font-mono text-xs text-white">{address}</span>
+        <span className="max-w-[60%] text-right text-xs text-white">
+          <AddressText address={address} className="text-xs text-white" />
+        </span>
       </div>
       <div className="flex justify-between text-purple-200">
         <span>Amount</span>

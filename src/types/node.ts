@@ -15,17 +15,46 @@ export type NodeState =
   | "unavailable";
 
 /**
+ * A node on another computer, as the person named it: its address, and
+ * the SOCKS proxy that reaches it (an onion address needs one).
+ */
+export interface RemoteInput {
+  endpoint: string;
+  socks: string | null;
+}
+
+/**
  * The node the wallet is pointed at (`daemon_connection_disclosures`,
- * `set_daemon_connection`). `warnings` is empty for a node on this machine
- * and never contains an assurance: the only thing the wallet can establish
- * about a node address is what it costs, never that it is safe.
+ * `set_daemon_connection`, `import_node_bundle`). `warnings` is empty for
+ * this computer's node and never contains an assurance: the only thing the
+ * wallet can establish about another computer's node is what reading it
+ * discloses, never that it is safe.
  */
 export interface DaemonConnection {
-  /** The node address a person typed; `null` is this computer's node. */
-  url: string | null;
+  /** The node on another computer; `null` is this computer's node. */
+  remote: RemoteInput | null;
   warnings: string[];
   /** The network the wallet is on. */
   network: string;
+  /** Whether the node's bundle is imported for this network. */
+  bundle_imported: boolean;
+  /** Which node the wallet reads, resolved as its reads resolve it: the one
+   * it starts, a node on another computer, or this computer's node run as
+   * a service. Only the wallet's own node has fixes in force here. */
+  reads: NodeReads;
+}
+
+/** Which node the wallet reads (`DaemonConnection.reads`). */
+export type NodeReads = "own" | "remote" | "service";
+
+/**
+ * This account's key, as a node's operator enrolls it (`node_access`):
+ * its fingerprint, and the command the operator runs on the node's
+ * computer.
+ */
+export interface NodeAccess {
+  fingerprint: string;
+  command: string;
 }
 
 export interface NodeStatus {
@@ -46,9 +75,4 @@ export interface NodeStatus {
    * stopped, or may still pay the wallet open before. Shown in any state.
    */
   payout_fault: string | null;
-  /**
-   * A service node's view listener, while this computer's node is a
-   * service with one: "Use the service's node" points the wallet at it.
-   */
-  service_view: string | null;
 }

@@ -17,7 +17,8 @@ use shekyl_rpc_client::wire::node::{MineStart, Threads};
 use shekyl_rpc_client::wire::{MineStatus, MineStop};
 use shekyl_rpc_types::kinds::{Count, NoParams};
 
-use super::{DaemonManager, NodeState};
+use super::{DaemonManager, NodeState, NODE_STARTING};
+use crate::state::NetworkType;
 
 /// What starting the miner says with no wallet open: the reward needs an
 /// address to be paid to, and the wallet never mines to one it cannot show.
@@ -32,15 +33,54 @@ impl DaemonManager {
     /// A wallet opened meanwhile is reconciled before this or after it,
     /// never in between ([`Self::reconcile_payout`]), so the miner never
     /// starts on an address chosen before a later wallet opened.
-    pub async fn start_mining(self: &Arc<Self>, threads: Threads) -> Result<(), String> {
+    ///
+    /// `network` is the network the person mines on, read with the door.
+    /// Until a switch has started the node on it, the node is the network
+    /// before's: the start is refused as the node starting, before anything
+    /// is stopped or started, so that node is never restarted to pay a
+    /// wallet of another network ([`Self::own_call_on`]'s rule).
+    pub async fn start_mining(
+        self: &Arc<Self>,
+        network: NetworkType,
+        threads: Threads,
+    ) -> Result<(), String> {
         let _lifecycle = self.lifecycle.lock().await;
-        let open = self.inner.read().await.open_wallet.clone();
+        let (runs, open) = {
+            let inner = self.inner.read().await;
+            (inner.network, inner.open_wallet.clone())
+        };
+        if runs != network {
+            return Err(NODE_STARTING.to_owned());
+        }
         let open = open.ok_or_else(|| NO_WALLET_TO_PAY.to_owned())?;
         self.mine_to_locked(&open).await?;
         self.inner.write().await.payout_fault = None;
-        self.own_call::<shekyl_rpc_client::wire::MineStart>(MineStart { threads }, "mining")
-            .await
-            .map(drop)
+        self.own_call_on::<shekyl_rpc_client::wire::MineStart>(
+            network,
+            MineStart { threads },
+            "mining",
+        )
+        .await
+        .map(drop)
+    }
+
+    /// Point the wallet's own node at the open wallet, without starting the
+    /// miner. The daemon reads `mine-address` only at its start, so a node
+    /// with none, or with another address, is stopped and started again.
+    /// The miner stays as it was: off, until [`Self::start_mining`].
+    pub async fn pay_open_wallet(self: &Arc<Self>, network: NetworkType) -> Result<(), String> {
+        let _lifecycle = self.lifecycle.lock().await;
+        let (runs, open) = {
+            let inner = self.inner.read().await;
+            (inner.network, inner.open_wallet.clone())
+        };
+        if runs != network {
+            return Err(NODE_STARTING.to_owned());
+        }
+        let open = open.ok_or_else(|| NO_WALLET_TO_PAY.to_owned())?;
+        self.mine_to_locked(&open).await?;
+        self.inner.write().await.payout_fault = None;
+        Ok(())
     }
 
     /// The restart half of [`Self::start_mining`] alone, for a test that
@@ -57,16 +97,16 @@ impl DaemonManager {
     /// not.
     async fn mine_to_locked(self: &Arc<Self>, address: &str) -> Result<(), String> {
         {
+            let network = self.inner.read().await.network;
+            if let Some(words) = self.latched_words(network) {
+                return Err(words);
+            }
             let inner = self.inner.read().await;
             match &inner.state {
                 NodeState::Running if inner.mine_address.as_deref() == Some(address) => {
                     return Ok(())
                 }
-                state @ (NodeState::Found
-                | NodeState::Service(_)
-                | NodeState::Waiting(_)
-                | NodeState::Refused(_)
-                | NodeState::Unavailable(_)) => {
+                state @ (NodeState::Found | NodeState::Waiting(_) | NodeState::Unavailable(_)) => {
                     return Err(state.words(inner.network).unwrap_or_default())
                 }
                 NodeState::Running
@@ -171,27 +211,24 @@ impl DaemonManager {
 
     /// The threads of the wallet's own node's miner while it runs. `None`
     /// when it does not, and when the wallet holds no node that could be
-    /// mining. A node the wallet still holds behind a failed peer check
-    /// may be mining and cannot be asked: that is an error, in the check's
-    /// words, never "not mining".
+    /// mining. A node the wallet still runs behind a latched refusal may be
+    /// mining and cannot be asked: that is an error, in the refusal's
+    /// words, never "not mining" (the call meets the latch).
     async fn running_miner(&self) -> Result<Option<u64>, String> {
         {
             let inner = self.inner.read().await;
             match &inner.state {
                 NodeState::Running => {}
-                NodeState::Refused(words) if inner.node.is_some() => return Err(words.clone()),
                 // No node of the wallet's is ready: one starting or
                 // stopping has no miner the wallet started, and the rest
                 // are not the wallet's or not running.
-                NodeState::Refused(_)
-                | NodeState::Idle
+                NodeState::Idle
                 | NodeState::Starting
                 | NodeState::Stopping
                 | NodeState::Waiting(_)
                 | NodeState::Found
                 | NodeState::Failed(_)
-                | NodeState::Unavailable(_)
-                | NodeState::Service(_) => return Ok(None),
+                | NodeState::Unavailable(_) => return Ok(None),
             }
         }
         let miner = self
@@ -264,13 +301,13 @@ impl DaemonManager {
     pub async fn relaunch_for_settings(self: &Arc<Self>) -> Result<(), String> {
         let _lifecycle = self.lifecycle.lock().await;
         {
+            let network = self.inner.read().await.network;
+            if let Some(words) = self.latched_words(network) {
+                return Err(words);
+            }
             let inner = self.inner.read().await;
             match &inner.state {
-                state @ (NodeState::Found
-                | NodeState::Service(_)
-                | NodeState::Waiting(_)
-                | NodeState::Refused(_)
-                | NodeState::Unavailable(_)) => {
+                state @ (NodeState::Found | NodeState::Waiting(_) | NodeState::Unavailable(_)) => {
                     return Err(state.words(inner.network).unwrap_or_default())
                 }
                 NodeState::Idle
