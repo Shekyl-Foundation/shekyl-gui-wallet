@@ -13,7 +13,7 @@ function on(network: string): DaemonConnection {
 
 const TESTNET: NodeAccess = {
   fingerprint: "ab".repeat(32),
-  command: `shekyl-cli rpc client add ${"ab".repeat(32)}`,
+  command: `shekyl-cli --network testnet rpc client add ${"ab".repeat(32)}`,
 };
 
 beforeEach(() => {

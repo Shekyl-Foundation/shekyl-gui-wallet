@@ -9,8 +9,8 @@
 //! The person names the node the way every Shekyl client does
 //! (`INPUT_GRAMMAR.md` IG-Q108, D4): an endpoint, an IP address and port or
 //! an onion and port; a SOCKS proxy, which an onion requires; and the
-//! node's bundle, as its operator exported it with `shekyl-cli rpc bundle
-//! show`. The endpoint and the proxy are read with core's own option kinds,
+//! node's bundle, as its operator exported it with `shekyl-cli --network
+//! <network> rpc bundle show`. The endpoint and the proxy are read with core's own option kinds,
 //! so the GUI accepts exactly what `shekyl-cli` and `shekyl-wallet-rpc`
 //! accept. The bundle is imported into the GUI's settings directory, one
 //! file per network, so the node is still named after the file the person
@@ -93,10 +93,15 @@ const ONION_NEEDS_SOCKS: &str =
     "An onion address is reached through Tor: enter the SOCKS proxy Tor listens on, such as \
      127.0.0.1:9050.";
 
-/// The words for a node with no bundle imported yet.
-pub(crate) const NO_BUNDLE: &str =
-    "Import the node's bundle first. Its operator exports it on the node's computer with \
-     `shekyl-cli rpc bundle show`.";
+/// The words for a node on `network` with no bundle imported yet: the
+/// export is spelled on that network, since the CLI's default is mainnet.
+pub(crate) fn no_bundle(network: Network) -> String {
+    format!(
+        "Import the node's bundle first. Its operator exports it on the node's computer with \
+         `{}`.",
+        shekyl_rpc_client::bundle_show_command(network)
+    )
+}
 
 impl RemoteInput {
     /// The route `self` names, read with core's option kinds
@@ -157,7 +162,7 @@ impl RemoteNode {
         let input = input.trimmed();
         let reach = Reach::of(&input, root, network)?;
         if !reach.bundle_file.is_file() {
-            return Err(NO_BUNDLE.to_owned());
+            return Err(no_bundle(network));
         }
         Ok(Self {
             input,
@@ -186,7 +191,7 @@ impl RemoteNode {
     pub fn target(&self, network: Network) -> Result<DaemonTarget, String> {
         let reach = self.reach.as_ref().map_err(Clone::clone)?;
         if !reach.bundle_file.is_file() {
-            return Err(NO_BUNDLE.to_owned());
+            return Err(no_bundle(network));
         }
         Ok(DaemonTarget::Channel {
             network,
@@ -248,7 +253,7 @@ pub fn bundle_path(settings_dir: &Path, network: Network) -> PathBuf {
 }
 
 /// Import the bundle in `source` for `network`: it must be a bundle as
-/// `shekyl-cli rpc bundle show` prints it, read no further than core's cap
+/// `rpc bundle show` prints it on that network, read no further than core's cap
 /// for a bundle file (`read_bundle_file`). The copy kept is the bundle as
 /// core prints it, written whole or not at all, so a node is never named
 /// with half a bundle.
@@ -262,8 +267,9 @@ pub fn import_bundle(settings_dir: &Path, network: Network, source: &Path) -> Re
         BundleFileFault::Unreadable(e) => format!("Could not read {}: {e}", source.display()),
         BundleFileFault::NotABundle => format!(
             "{} is not a node's bundle. Its operator exports the bundle on the node's computer \
-             with `shekyl-cli rpc bundle show`.",
-            source.display()
+             with `{}`.",
+            source.display(),
+            shekyl_rpc_client::bundle_show_command(network)
         ),
     })?;
     let kept = bundle_path(settings_dir, network);
@@ -292,12 +298,12 @@ pub struct NodeAccess {
 /// # Errors
 ///
 /// The key file could not be read or made, in core's words.
-pub fn key_access(key_file: &Path) -> Result<NodeAccess, String> {
+pub fn key_access(network: Network, key_file: &Path) -> Result<NodeAccess, String> {
     let (key, _origin) = load_or_create_client_key(key_file)?;
-    let fingerprint = *key.public().fingerprint().as_bytes();
+    let fingerprint = fingerprint_hex(key.public());
     Ok(NodeAccess {
-        fingerprint: fingerprint_hex(key.public()),
-        command: shekyl_rpc_client::enrollment_command(&fingerprint),
+        command: shekyl_rpc_client::enrollment_command(network, &fingerprint),
+        fingerprint,
     })
 }
 
@@ -428,12 +434,12 @@ mod tests {
         let typed = input("192.168.1.20:12029", None);
         assert_eq!(
             RemoteNode::named(&typed, &root, Network::Testnet).unwrap_err(),
-            NO_BUNDLE
+            no_bundle(Network::Testnet)
         );
         import_bundle(&settings, Network::Stagenet, &source).unwrap();
         assert_eq!(
             RemoteNode::named(&typed, &root, Network::Testnet).unwrap_err(),
-            NO_BUNDLE
+            no_bundle(Network::Testnet)
         );
         import_bundle(&settings, Network::Testnet, &source).unwrap();
         let node = RemoteNode::named(&typed, &root, Network::Testnet).unwrap();
@@ -446,7 +452,10 @@ mod tests {
         else {
             panic!("a remote node is a channel");
         };
-        assert!(core.bundle().is_ok(), "the kept copy outlives the source");
+        assert!(
+            core.bundle(Network::Testnet).is_ok(),
+            "the kept copy outlives the source"
+        );
         assert_eq!(
             key_file,
             Some(shekyl_rpc_transport::channel::key_file_in(
@@ -481,7 +490,10 @@ mod tests {
 
         let gone = restore(&kept, &root, Network::Testnet).expect("still the node");
         assert_eq!(gone.input, typed, "as the person typed it");
-        assert_eq!(gone.target(Network::Testnet).unwrap_err(), NO_BUNDLE);
+        assert_eq!(
+            gone.target(Network::Testnet).unwrap_err(),
+            no_bundle(Network::Testnet)
+        );
         assert_eq!(
             gone.key_file(),
             Some(
@@ -526,7 +538,26 @@ mod tests {
         for file in [&source, &long] {
             let words = import_bundle(&dir.0, Network::Testnet, file).unwrap_err();
             assert!(words.contains("is not a node's bundle"), "{words}");
+            assert!(
+                words.contains("`shekyl-cli --network testnet rpc bundle show`"),
+                "{words}"
+            );
             assert!(!bundle_path(&dir.0, Network::Testnet).exists());
+        }
+    }
+
+    /// The words for a missing bundle spell the export on the node's own
+    /// network: the CLI's default is mainnet, so a bare command would export
+    /// mainnet's bundle for a testnet wallet. Red edit: drop the network from
+    /// `no_bundle`, and every network but mainnet fails here.
+    #[test]
+    fn a_missing_bundle_names_its_networks_export() {
+        for network in Network::ALL {
+            let words = no_bundle(network);
+            assert!(
+                words.contains(&format!("`shekyl-cli --network {network} rpc bundle show`")),
+                "{words}"
+            );
         }
     }
 
@@ -536,11 +567,13 @@ mod tests {
     fn the_account_key_is_made_once_and_read_after() {
         let dir = scratch("key");
         let key = dir.0.join("client.key");
-        let first = key_access(&key).unwrap();
-        let again = key_access(&key).unwrap();
+        let first = key_access(Network::Testnet, &key).unwrap();
+        let again = key_access(Network::Testnet, &key).unwrap();
         assert_eq!(first, again);
         assert_eq!(first.fingerprint.len(), 64);
         assert!(first.command.contains(&first.fingerprint), "{first:?}");
-        assert!(first.command.starts_with("shekyl-cli rpc client add "));
+        assert!(first
+            .command
+            .starts_with("shekyl-cli --network testnet rpc client add "));
     }
 }
