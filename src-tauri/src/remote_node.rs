@@ -395,17 +395,37 @@ mod tests {
         );
     }
 
+    /// A valid v3 onion (the Ed25519 base point's, as core's option-kind
+    /// test uses), so the address check passes and the proxy check decides.
+    const VALID_ONION: &str =
+        "lbtgmztgmztgmztgmztgmztgmztgmztgmztgmztgmztgmztgmztmn5ad.onion:11029";
+
     /// An onion is reached through Tor, so it needs the proxy, said in
     /// the person's words, not the option's name. Red edit: drop the proxy
     /// check, and an onion with no proxy is a route.
     #[test]
     fn an_onion_needs_a_proxy() {
-        let onion = format!("{}.onion:11029", "a".repeat(56));
-        let refused = input(&onion, None).route();
-        // A checksum-invalid onion is refused as an address first; either
-        // way it is no route, and no option names are spoken.
-        let words = refused.expect_err("no route");
-        assert!(!words.contains("daemon-"), "{words}");
+        assert!(
+            input(VALID_ONION, Some("127.0.0.1:9050")).route().is_ok(),
+            "the fixture is a valid onion: with a proxy it is a route"
+        );
+        assert_eq!(
+            input(VALID_ONION, None).route().unwrap_err(),
+            ONION_NEEDS_SOCKS
+        );
+    }
+
+    /// An onion whose checksum is wrong is not an address, proxy or not.
+    #[test]
+    fn a_checksum_invalid_onion_is_not_an_endpoint() {
+        let broken = VALID_ONION.replacen('l', "m", 1);
+        for socks in [None, Some("127.0.0.1:9050")] {
+            assert_eq!(
+                input(&broken, socks).route().unwrap_err(),
+                ENDPOINT_EXPECTED,
+                "{socks:?}"
+            );
+        }
     }
 
     #[test]

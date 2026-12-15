@@ -49,7 +49,7 @@ export default function BalanceCard() {
   /** Reads, and sets state only when the read answers. */
   const fetchBalance = useCallback(() => {
     const mine = ++gen.current;
-    invoke<Balance>("get_balance")
+    return invoke<Balance>("get_balance")
       .then((balance) => {
         if (mine === gen.current) setRead({ kind: "ready", balance });
       })
@@ -61,17 +61,30 @@ export default function BalanceCard() {
   /** A retry says it is reading again, then reads. */
   const retryBalance = useCallback(() => {
     setRead({ kind: "loading" });
-    fetchBalance();
+    void fetchBalance();
   }, [fetchBalance]);
 
+  // The next read is asked for only once this one has answered. On a fixed
+  // beat a read slower than the beat would be numbered out by the read begun
+  // behind it, every time, and the card would never show a balance (the
+  // finding on #71's Settings poll; TorContext reads the same way).
   useEffect(() => {
-    fetchBalance();
-    const id = window.setInterval(fetchBalance, REFRESH_MS);
-    window.addEventListener("focus", fetchBalance);
+    let closed = false;
+    let timer: ReturnType<typeof setTimeout>;
+    const poll = async () => {
+      await fetchBalance();
+      if (!closed) timer = setTimeout(poll, REFRESH_MS);
+    };
+    const onFocus = () => {
+      void fetchBalance();
+    };
+    void poll();
+    window.addEventListener("focus", onFocus);
     return () => {
+      closed = true;
       gen.current += 1;
-      window.clearInterval(id);
-      window.removeEventListener("focus", fetchBalance);
+      clearTimeout(timer);
+      window.removeEventListener("focus", onFocus);
     };
   }, [fetchBalance]);
 

@@ -20,9 +20,10 @@ export default function SecurityBadge() {
   const anonymity = security?.anonymity_set_size ?? null;
   const hasTree = anonymity !== null && anonymity > 0;
 
-  const badge = (
+  const badge = (describedBy?: string) => (
     <button
       onClick={() => void navigate("/settings")}
+      aria-describedby={describedBy}
       className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-[10px] font-semibold transition-colors hover:brightness-125 ${
         hasTree
           ? "border-emerald-500/30 bg-emerald-500/10 text-emerald-300"
@@ -50,5 +51,5 @@ export default function SecurityBadge() {
   );
 
   // The count is the badge. The three layers are the note under the pointer.
-  return hasTree ? <ThreeLayerNote className="inline-flex">{badge}</ThreeLayerNote> : badge;
+  return hasTree ? <ThreeLayerNote className="inline-flex">{badge}</ThreeLayerNote> : badge();
 }

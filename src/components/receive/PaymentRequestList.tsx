@@ -66,9 +66,12 @@ export default function PaymentRequestList({ version, onShowLink }: PaymentReque
 
   useEffect(() => {
     let cancelled = false;
-    // A slower read must not paint over a newer one for this same filter
-    // (the poll can overlap itself; a filter change cancels via cleanup).
+    // A filter change cancels a read in flight via cleanup. The poll asks for
+    // its next read only once this one has answered, so it never overlaps
+    // itself: on a fixed beat a read slower than the beat would be numbered
+    // out by the next, every time, and no request would ever be listed.
     let generation = 0;
+    let timer: ReturnType<typeof setTimeout>;
 
     async function loadRequests() {
       const ticket = ++generation;
@@ -82,11 +85,14 @@ export default function PaymentRequestList({ version, onShowLink }: PaymentReque
       }
     }
 
-    void loadRequests();
-    const id = window.setInterval(() => void loadRequests(), REFRESH_MS);
+    const poll = async () => {
+      await loadRequests();
+      if (!cancelled) timer = setTimeout(poll, REFRESH_MS);
+    };
+    void poll();
     return () => {
       cancelled = true;
-      window.clearInterval(id);
+      clearTimeout(timer);
     };
   }, [filter, version]);
 

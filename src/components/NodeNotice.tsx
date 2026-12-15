@@ -62,9 +62,14 @@ export default function NodeNotice() {
   const startingSince = useRef<number | null>(null);
   const [longStart, setLongStart] = useState(false);
 
+  /** Monotonic generation: an answer is shown only if no read began after it. */
+  const gen = useRef(0);
+
   const load = useCallback(() => {
-    invoke<NodeStatus>("daemon_status")
+    const mine = ++gen.current;
+    return invoke<NodeStatus>("daemon_status")
       .then((now) => {
+        if (mine !== gen.current) return;
         setStatus(now);
         if (now?.state === "starting") {
           startingSince.current ??= Date.now();
@@ -79,10 +84,22 @@ export default function NodeNotice() {
       });
   }, []);
 
+  // The next read is asked for only once this one has answered. A read an
+  // action asks for numbers out the poll's read in flight, so an older answer
+  // never paints over a newer one.
   useEffect(() => {
-    load();
-    const timer = setInterval(load, NODE_STATUS_POLL_MS);
-    return () => clearInterval(timer);
+    let closed = false;
+    let timer: ReturnType<typeof setTimeout>;
+    const poll = async () => {
+      await load();
+      if (!closed) timer = setTimeout(poll, NODE_STATUS_POLL_MS);
+    };
+    void poll();
+    return () => {
+      closed = true;
+      gen.current += 1;
+      clearTimeout(timer);
+    };
   }, [load]);
 
   // Each act names its command as a literal: the command-surface gate
@@ -96,7 +113,7 @@ export default function NodeNotice() {
       setError(String(e));
     } finally {
       setActing(false);
-      load();
+      void load();
     }
   }
   const replaceFound = () => act(() => invoke("replace_found_node"));

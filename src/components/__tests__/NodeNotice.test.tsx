@@ -1,4 +1,4 @@
-import { render, screen, fireEvent, waitFor } from "@testing-library/react";
+import { act, render, screen, fireEvent, waitFor } from "@testing-library/react";
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { invoke } from "@tauri-apps/api/core";
 import NodeNotice from "../NodeNotice";
@@ -34,6 +34,36 @@ beforeEach(() => {
 });
 
 describe("NodeNotice", () => {
+  /**
+   * The status is read again only once the last read has answered, so an
+   * older answer never lands after a newer one (Copilot on GUI #130). Red
+   * edit: read on a fixed `setInterval` (a second read starts while the
+   * first is in flight).
+   */
+  it("never reads the status over a read in flight", async () => {
+    vi.useFakeTimers();
+    try {
+      vi.mocked(invoke).mockImplementation((cmd: string) =>
+        cmd === "daemon_status"
+          ? new Promise((done) => setTimeout(() => done(node({ state: "running" })), 3_000))
+          : Promise.resolve(null),
+      );
+      render(<NodeNotice />);
+      const reads = () =>
+        vi.mocked(invoke).mock.calls.filter(([cmd]) => cmd === "daemon_status").length;
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(2_900);
+      });
+      expect(reads()).toBe(1);
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(2_200); // answered at 3 s, next read 2 s later
+      });
+      expect(reads()).toBe(2);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("says nothing while the wallet's node is starting or running", async () => {
     for (const state of ["idle", "starting", "running"] as const) {
       mockNode(node({ state }));

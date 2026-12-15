@@ -121,7 +121,7 @@ export default function TransactionHistory({
   const fetchHistory = useCallback(() => {
     const gen = ++loadGen.current;
     const requested: HistoryQuery = { direction, state, sinceHeight, attribution };
-    invoke<Transfers>("get_transfers", {
+    return invoke<Transfers>("get_transfers", {
       direction: requested.direction,
       state: requested.state,
       sinceHeight: requested.sinceHeight,
@@ -145,21 +145,30 @@ export default function TransactionHistory({
         ? { kind: "retrying", query: requested, message: current.message }
         : { kind: "loading", query: requested },
     );
-    fetchHistory();
+    void fetchHistory();
   }, [direction, state, sinceHeight, attribution, fetchHistory]);
 
+  // The next read is asked for only once this one has answered: on a fixed
+  // beat a read slower than the beat would be numbered out by the next, every
+  // time, and no rows would ever be shown (as BalanceCard and TorContext).
   useEffect(() => {
-    fetchHistory();
-    const id = window.setInterval(fetchHistory, REFRESH_MS);
-    const onFocus = () => {
-      fetchHistory();
+    let closed = false;
+    let timer: ReturnType<typeof setTimeout>;
+    const poll = async () => {
+      await fetchHistory();
+      if (!closed) timer = setTimeout(poll, REFRESH_MS);
     };
+    const onFocus = () => {
+      void fetchHistory();
+    };
+    void poll();
     window.addEventListener("focus", onFocus);
     return () => {
       // Invalidate in-flight applies on unmount or query change so a late
       // response cannot paint rows under a different filter.
+      closed = true;
       loadGen.current += 1;
-      window.clearInterval(id);
+      clearTimeout(timer);
       window.removeEventListener("focus", onFocus);
     };
   }, [fetchHistory]);

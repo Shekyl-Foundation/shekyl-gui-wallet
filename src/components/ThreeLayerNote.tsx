@@ -1,15 +1,23 @@
-import { useState, type ReactNode } from "react";
+import { useId, useState, type ReactNode } from "react";
 import { PROTECTION_LAYERS } from "../lib/protectionLayers";
 
-/** The three layers, shown while the pointer is on `children`. */
+/**
+ * The three layers, shown while the pointer or focus is on the trigger.
+ *
+ * `children` renders the trigger and gives it `aria-describedby={noteId}`,
+ * so a focused trigger is described by the note. The note is always in the
+ * page, hidden while closed, so the description is there before it opens.
+ * Escape hides it without moving focus.
+ */
 export default function ThreeLayerNote({
   children,
   className = "",
 }: {
-  children: ReactNode;
+  children: (noteId: string) => ReactNode;
   className?: string;
 }) {
   const [open, setOpen] = useState(false);
+  const noteId = useId();
 
   return (
     <span
@@ -18,28 +26,31 @@ export default function ThreeLayerNote({
       onMouseLeave={() => setOpen(false)}
       onFocus={() => setOpen(true)}
       onBlur={() => setOpen(false)}
+      onKeyDown={(event) => {
+        if (event.key === "Escape") setOpen(false);
+      }}
     >
-      {children}
-      {open && (
-        <span
-          role="tooltip"
-          className="absolute left-0 top-full z-30 mt-2 w-72 rounded-lg border border-purple-600/60 bg-purple-950 p-3 text-left shadow-lg"
-        >
-          <span className="block text-[10px] font-semibold text-purple-100">
-            Three protections on every spend
-          </span>
-          <ol className="mt-2 space-y-1.5">
-            {PROTECTION_LAYERS.map((layer, index) => (
-              <li key={layer.name} className="text-[10px] leading-snug text-purple-200">
-                <span className="font-semibold text-purple-100">
-                  {index + 1}. {layer.name}.
-                </span>{" "}
-                {layer.text}
-              </li>
-            ))}
-          </ol>
+      {children(noteId)}
+      <span
+        id={noteId}
+        role="tooltip"
+        hidden={!open}
+        className="absolute left-0 top-full z-30 mt-2 w-72 rounded-lg border border-purple-600/60 bg-purple-950 p-3 text-left shadow-lg"
+      >
+        <span className="block text-[10px] font-semibold text-purple-100">
+          Three protections on every spend
         </span>
-      )}
+        <ol className="mt-2 space-y-1.5">
+          {PROTECTION_LAYERS.map((layer, index) => (
+            <li key={layer.name} className="text-[10px] leading-snug text-purple-200">
+              <span className="font-semibold text-purple-100">
+                {index + 1}. {layer.name}.
+              </span>{" "}
+              {layer.text}
+            </li>
+          ))}
+        </ol>
+      </span>
     </span>
   );
 }
