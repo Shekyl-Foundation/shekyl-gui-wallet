@@ -30,6 +30,7 @@ use shekyl_rpc_transport::channel::{
     BundleFileFault, PeerRoute, RemoteNode as CoreRemoteNode,
 };
 use shekyl_rpc_transport::DaemonTarget;
+use shekyl_rpc_types::operator::Command;
 
 use crate::account_root::AccountRoot;
 
@@ -99,7 +100,7 @@ pub(crate) fn no_bundle(network: Network) -> String {
     format!(
         "Import the node's bundle first. Its operator exports it on the node's computer with \
          `{}`.",
-        shekyl_rpc_client::bundle_show_command(network)
+        Command::BundleShow.invocation(network)
     )
 }
 
@@ -269,7 +270,7 @@ pub fn import_bundle(settings_dir: &Path, network: Network, source: &Path) -> Re
             "{} is not a node's bundle. Its operator exports the bundle on the node's computer \
              with `{}`.",
             source.display(),
-            shekyl_rpc_client::bundle_show_command(network)
+            Command::BundleShow.invocation(network)
         ),
     })?;
     let kept = bundle_path(settings_dir, network);
@@ -302,7 +303,10 @@ pub fn key_access(network: Network, key_file: &Path) -> Result<NodeAccess, Strin
     let (key, _origin) = load_or_create_client_key(key_file)?;
     let fingerprint = fingerprint_hex(key.public());
     Ok(NodeAccess {
-        command: shekyl_rpc_client::enrollment_command(network, &fingerprint),
+        command: Command::ClientAdd {
+            fingerprint: &fingerprint,
+        }
+        .invocation(network),
         fingerprint,
     })
 }
@@ -539,7 +543,10 @@ mod tests {
             let words = import_bundle(&dir.0, Network::Testnet, file).unwrap_err();
             assert!(words.contains("is not a node's bundle"), "{words}");
             assert!(
-                words.contains("`shekyl-cli --network testnet rpc bundle show`"),
+                words.contains(&format!(
+                    "`{}`",
+                    Command::BundleShow.invocation(Network::Testnet)
+                )),
                 "{words}"
             );
             assert!(!bundle_path(&dir.0, Network::Testnet).exists());
@@ -555,7 +562,7 @@ mod tests {
         for network in Network::ALL {
             let words = no_bundle(network);
             assert!(
-                words.contains(&format!("`shekyl-cli --network {network} rpc bundle show`")),
+                words.contains(&format!("`{}`", Command::BundleShow.invocation(network))),
                 "{words}"
             );
         }
@@ -571,9 +578,12 @@ mod tests {
         let again = key_access(Network::Testnet, &key).unwrap();
         assert_eq!(first, again);
         assert_eq!(first.fingerprint.len(), 64);
-        assert!(first.command.contains(&first.fingerprint), "{first:?}");
-        assert!(first
-            .command
-            .starts_with("shekyl-cli --network testnet rpc client add "));
+        assert_eq!(
+            first.command,
+            Command::ClientAdd {
+                fingerprint: &first.fingerprint
+            }
+            .invocation(Network::Testnet)
+        );
     }
 }

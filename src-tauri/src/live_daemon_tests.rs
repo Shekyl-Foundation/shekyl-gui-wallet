@@ -414,10 +414,16 @@ async fn a_missing_mining_grant_names_itself_and_the_command_that_adds_it() {
         .expect_err("mine_status is outside the wallet preset");
     let missing = refused.missing.expect("the grant is named");
     assert_eq!(missing.grant, "mining-control");
+    // The owner's line with no ceiling yet, then the ceiling it names.
     let prefix = format!(
-        "shekyl-cli --network {} rpc client set {} ",
-        Network::Regtest,
-        access.fingerprint
+        "{} ",
+        shekyl_rpc_types::operator::Command::ClientSet {
+            fingerprint: &access.fingerprint,
+            ceiling: shekyl_rpc_types::operator::Ceiling::Grants(
+                shekyl_rpc_grants::GrantSet::EMPTY
+            ),
+        }
+        .invocation(Network::Regtest)
     );
     let words: Vec<CeilingWord> = missing
         .command
