@@ -1,5 +1,6 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
+import { useLatestRead } from "../hooks/useLatestRead";
 import { describeError } from "../lib/errors";
 import { atomicAmount, blocksAsTime, formatSkl } from "../lib/format";
 import { useChainConstants } from "../hooks/useChainConstants";
@@ -43,37 +44,27 @@ function figure(atomic: string | undefined, read: BalanceRead, precision: 6 | 9 
 export default function BalanceCard() {
   const [read, setRead] = useState<BalanceRead>({ kind: "loading" });
   const constants = useChainConstants();
-  /** Monotonic generation so a late response cannot overwrite a retry. */
-  const gen = useRef(0);
-
-  /** Reads, and sets state only when the read answers. */
-  const fetchBalance = useCallback(() => {
-    const mine = ++gen.current;
-    invoke<Balance>("get_balance")
-      .then((balance) => {
-        if (mine === gen.current) setRead({ kind: "ready", balance });
-      })
-      .catch((err: unknown) => {
-        if (mine === gen.current) setRead({ kind: "fault", message: describeError(err) });
-      });
+  /** Reads once, and shows the answer only while it is the latest read. */
+  const readBalance = useCallback(async (current: () => boolean) => {
+    try {
+      const balance = await invoke<Balance>("get_balance");
+      if (current()) setRead({ kind: "ready", balance });
+    } catch (err: unknown) {
+      if (current()) setRead({ kind: "fault", message: describeError(err) });
+    }
   }, []);
+  const readNow = useLatestRead(readBalance, REFRESH_MS);
 
   /** A retry says it is reading again, then reads. */
   const retryBalance = useCallback(() => {
     setRead({ kind: "loading" });
-    fetchBalance();
-  }, [fetchBalance]);
+    readNow();
+  }, [readNow]);
 
   useEffect(() => {
-    fetchBalance();
-    const id = window.setInterval(fetchBalance, REFRESH_MS);
-    window.addEventListener("focus", fetchBalance);
-    return () => {
-      gen.current += 1;
-      window.clearInterval(id);
-      window.removeEventListener("focus", fetchBalance);
-    };
-  }, [fetchBalance]);
+    window.addEventListener("focus", readNow);
+    return () => window.removeEventListener("focus", readNow);
+  }, [readNow]);
 
   const balance = read.kind === "ready" ? read.balance : undefined;
   const stakingRead = balance?.staked !== undefined;

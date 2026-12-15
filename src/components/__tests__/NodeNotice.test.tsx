@@ -1,4 +1,4 @@
-import { render, screen, fireEvent, waitFor } from "@testing-library/react";
+import { act, render, screen, fireEvent, waitFor } from "@testing-library/react";
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { invoke } from "@tauri-apps/api/core";
 import NodeNotice from "../NodeNotice";
@@ -34,6 +34,70 @@ beforeEach(() => {
 });
 
 describe("NodeNotice", () => {
+  /**
+   * The status is read again only once the last read has answered, so an
+   * older answer never lands after a newer one (Copilot on GUI #130). Red
+   * edit: read on a fixed `setInterval` (a second read starts while the
+   * first is in flight).
+   */
+  it("never reads the status over a read in flight", async () => {
+    vi.useFakeTimers();
+    try {
+      vi.mocked(invoke).mockImplementation((cmd: string) =>
+        cmd === "daemon_status"
+          ? new Promise((done) => setTimeout(() => done(node({ state: "running" })), 3_000))
+          : Promise.resolve(null),
+      );
+      render(<NodeNotice />);
+      const reads = () =>
+        vi.mocked(invoke).mock.calls.filter(([cmd]) => cmd === "daemon_status").length;
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(2_900);
+      });
+      expect(reads()).toBe(1);
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(2_200); // answered at 3 s, next read 2 s later
+      });
+      expect(reads()).toBe(2);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  /**
+   * An act's read shows even when the beat falls due while it is in flight
+   * (Copilot on GUI #131): the beat would have numbered it out, and a failed
+   * beat read would have left the pre-act controls showing. Red edit: the
+   * act reads without clearing the beat (`readStatus` on its own number).
+   */
+  it("shows an act's read over a beat that falls due during it", async () => {
+    vi.useFakeTimers();
+    try {
+      let reads = 0;
+      vi.mocked(invoke).mockImplementation((cmd: string) => {
+        if (cmd !== "daemon_status") return Promise.resolve(null);
+        reads += 1;
+        if (reads === 1) return Promise.resolve(node({ state: "found", message: FOUND }));
+        if (reads === 2)
+          return new Promise((done) => setTimeout(() => done(node({ state: "stopping" })), 3_000));
+        return rejected("the node is not answering");
+      });
+      render(<NodeNotice />);
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(0);
+      });
+      fireEvent.click(screen.getByText("Stop it and start the wallet’s own"));
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(3_000);
+      });
+      expect(reads).toBe(2);
+      expect(screen.getByText("Stopping the node…")).toBeInTheDocument();
+      expect(screen.queryByText(FOUND)).toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("says nothing while the wallet's node is starting or running", async () => {
     for (const state of ["idle", "starting", "running"] as const) {
       mockNode(node({ state }));

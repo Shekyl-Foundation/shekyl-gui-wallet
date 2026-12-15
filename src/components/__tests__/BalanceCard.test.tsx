@@ -141,6 +141,30 @@ describe("BalanceCard", () => {
     expect(screen.queryByTestId("syncing")).not.toBeInTheDocument();
   });
 
+  /**
+   * A read slower than the beat is still shown, and no read is asked for
+   * while one is in flight (Copilot on GUI #130). Red edit: read on a fixed
+   * `setInterval` with the numbering kept: each slow answer is numbered out
+   * by the read begun behind it, and the card never leaves its dashes.
+   */
+  it("shows a read slower than its beat, and never reads over one in flight", async () => {
+    vi.useFakeTimers();
+    vi.mocked(invoke).mockImplementation((cmd: string) => {
+      if (cmd === "get_chain_constants") return Promise.resolve(CONSTANTS);
+      if (cmd !== "get_balance") return Promise.reject(new Error(`unexpected: ${cmd}`));
+      return new Promise((done) => setTimeout(() => done(FULL), 20_000));
+    });
+    render(<BalanceCard />);
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(19_000);
+    });
+    expect(vi.mocked(invoke).mock.calls.filter(([cmd]) => cmd === "get_balance")).toHaveLength(1);
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(1_000);
+    });
+    expect(screen.getByText("5.200000 SKL")).toBeInTheDocument();
+  });
+
   it("re-reads when the window regains focus", async () => {
     mockBalance({ ...FULL, syncing: "600000000" }, FULL);
     render(<BalanceCard />);
