@@ -2,6 +2,30 @@
 
 ## [Unreleased]
 
+## [3.1.0-alpha.13] - 2026-12-15
+
+Paired with shekyl-core `v3.1.0-alpha.13`: `scripts/release/core-release-ref`
+names that tag, and the release takes the bundled `shekyld` and Tor from its
+signed gitian archives.
+
+- **Remove what alpha.12 kept on testnet and stagenet, wallets included.**
+  shekyl-core alpha.13 is a regenesis on both: the genesis block now also
+  pays the six Foundation seed nodes, so each network has a new genesis
+  block and a new network id, alpha.12's chain does not continue, and its
+  testnet coins do not exist on the new chain. Remove the Shekyl data folder
+  (`~/.shekyl` on Linux, FreeBSD and macOS, `%LOCALAPPDATA%\Shekyl` on
+  Windows), which holds this wallet's `wallets` and its settings in
+  `shekyl-gui-wallet`. A node given alpha.12's data directory refuses it and
+  names the directory. Regtest's genesis is unchanged.
+- **The wallet and its node move together.** The bundled node is
+  shekyl-core alpha.13's, which answers daemon RPC 4.17 (alpha.12's answered
+  4.7). The wallet refuses a node of any other version before it reads
+  anything from it, so this wallet cannot use an alpha.12 node and the
+  alpha.12 wallet cannot use this one.
+- **The bundled Tor is 0.4.9.18 (Expert Bundle 16.0.4).** shekyl-core's
+  alpha.13 notes say what it fixes. The wallet starts only the pinned files,
+  so nothing is configured by hand.
+
 - **A stake's reply says `pending`, and a stake on a wallet that has not
   synced yet says so.** The stake's `state` is `pending`, the word the
   staking view uses for the same stake (shekyl-core wallet RPC 0.39.0).
