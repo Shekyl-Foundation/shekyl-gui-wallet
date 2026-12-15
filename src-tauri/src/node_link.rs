@@ -560,11 +560,16 @@ mod tests {
 
     /// A not-enrolled key and a revoked one say the operator's command,
     /// in core's one spelling, and no option name is spoken for any fault.
+    /// The expectation is the owner's line itself, not this file's helper,
+    /// so a helper that drifted from the owner fails here.
     #[test]
     fn channel_faults_are_said_without_option_names() {
         let fingerprint = [7u8; 32];
         let network = Network::Testnet;
-        let command = enrolling(network, fingerprint);
+        let command = Command::ClientAdd {
+            fingerprint: &hex::encode(fingerprint),
+        }
+        .invocation(network);
         for fault in [
             WalletChannelFault::NotEnrolled {
                 network,

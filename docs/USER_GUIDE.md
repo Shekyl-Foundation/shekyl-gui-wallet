@@ -746,8 +746,9 @@ An open wallet on an unlocked computer is an open wallet.
 - **To use a node on another computer**, its operator gives you two
   things, and you give them one:
   1. The node's bundle. They export it on the node's computer with
-     `shekyl-cli --network <network> rpc bundle show`, naming the
-     wallet's network; you import the file in **Settings**
+     `shekyl-cli rpc bundle show`; for a wallet that is not on mainnet,
+     `--network` names its network first (`shekyl-cli --network testnet
+     rpc bundle show`). You import the file in **Settings**
      with "Import the node's bundle…". It proves the node you reach is
      that node. To replace it, import again; while a wallet is open on
      that node, close the wallet first.
