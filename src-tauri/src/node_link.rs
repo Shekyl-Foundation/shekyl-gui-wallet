@@ -28,12 +28,11 @@
 
 use serde::Serialize;
 use shekyl_engine_core::Network;
-use shekyl_rpc_client::{
-    enrollment_command, ErrorClass, Rpc, RpcError, RpcMethod, WalletChannelFault,
-};
+use shekyl_rpc_client::{ErrorClass, Rpc, RpcError, RpcMethod, WalletChannelFault};
 use shekyl_rpc_grants::{Grant, GrantSet};
 use shekyl_rpc_transport::local::CALL_WITHIN;
 use shekyl_rpc_transport::{DaemonTarget, DaemonTransport, ResolvedDaemon};
+use shekyl_rpc_types::operator::{Ceiling, Command};
 
 use crate::remote_node::RemoteNode;
 
@@ -382,19 +381,25 @@ fn missing_grant(e: &RpcError, rpc: &DaemonTransport, door: &Door) -> Option<Mis
     };
     let (ceiling, _) = channel.granted()?;
     let access = crate::remote_node::key_access(door.network(), door.key_file()?).ok()?;
-    let fingerprint = hex_fingerprint(&access.fingerprint)?;
+    // The node's operator has no invocation in hand: the whole line, its
+    // network named (core's one spelling).
     Some(MissingGrant {
         grant: grant.name(),
-        command: shekyl_rpc_client::ceiling_command(
-            door.network(),
-            &fingerprint,
-            ceiling.union(GrantSet::of(&[grant])),
-        ),
+        command: Command::ClientSet {
+            fingerprint: &access.fingerprint,
+            ceiling: Ceiling::Grants(ceiling.union(GrantSet::of(&[grant]))),
+        }
+        .invocation(door.network()),
     })
 }
 
-fn hex_fingerprint(text: &str) -> Option<[u8; 32]> {
-    hex::decode(text).ok()?.try_into().ok()
+/// The line that enrolls `fingerprint` as a wallet on `network`'s node, as
+/// core's one owner spells it.
+fn enrolling(network: Network, fingerprint: [u8; 32]) -> String {
+    Command::ClientAdd {
+        fingerprint: &hex::encode(fingerprint),
+    }
+    .invocation(network)
 }
 
 /// A channel failure in the person's words (rule 81: no option names, no
@@ -408,14 +413,14 @@ pub(crate) fn channel_words(fault: WalletChannelFault) -> String {
         } => format!(
             "This node has not enrolled this wallet yet. On the node's computer, its operator \
              runs: {}",
-            enrollment_command(network, &hex::encode(fingerprint))
+            enrolling(network, fingerprint)
         ),
         WalletChannelFault::Revoked {
             network,
             fingerprint,
         } => format!(
             "This node no longer admits this wallet. To admit it again, its operator runs: {}",
-            enrollment_command(network, &hex::encode(fingerprint))
+            enrolling(network, fingerprint)
         ),
         WalletChannelFault::NotTheDaemon => "The node at this address did not prove it is the \
              node whose bundle you imported. Check the address, and import the bundle again \
@@ -555,15 +560,16 @@ mod tests {
 
     /// A not-enrolled key and a revoked one say the operator's command,
     /// in core's one spelling, and no option name is spoken for any fault.
+    /// The expectation is the owner's line itself, not this file's helper,
+    /// so a helper that drifted from the owner fails here.
     #[test]
     fn channel_faults_are_said_without_option_names() {
         let fingerprint = [7u8; 32];
         let network = Network::Testnet;
-        let command = enrollment_command(network, &hex::encode(fingerprint));
-        assert!(
-            command.starts_with("shekyl-cli --network testnet "),
-            "{command}"
-        );
+        let command = Command::ClientAdd {
+            fingerprint: &hex::encode(fingerprint),
+        }
+        .invocation(network);
         for fault in [
             WalletChannelFault::NotEnrolled {
                 network,
