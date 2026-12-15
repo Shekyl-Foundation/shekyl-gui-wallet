@@ -1,5 +1,6 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
+import { useLatestRead } from "../../hooks/useLatestRead";
 import { QrCode } from "lucide-react";
 import { formatSkl, SKL_DECIMALS } from "../../lib/format";
 import { describeError } from "../../lib/errors";
@@ -64,37 +65,31 @@ export default function PaymentRequestList({ version, onShowLink }: PaymentReque
     setLoad({ kind: "loading" });
   }
 
-  useEffect(() => {
-    let cancelled = false;
-    // A filter change cancels a read in flight via cleanup. The poll asks for
-    // its next read only once this one has answered, so it never overlaps
-    // itself: on a fixed beat a read slower than the beat would be numbered
-    // out by the next, every time, and no request would ever be listed.
-    let generation = 0;
-    let timer: ReturnType<typeof setTimeout>;
-
-    async function loadRequests() {
-      const ticket = ++generation;
+  /**
+   * Reads the requests under the current filter once, and shows the answer
+   * only while it is the latest read. A filter change is a new read: the old
+   * filter's answer stops counting.
+   */
+  const readRequests = useCallback(
+    async (current: () => boolean) => {
       try {
         const { payment_requests } = await invoke<PaymentRequests>("list_payment_requests", { filter });
-        if (cancelled || ticket !== generation) return;
-        setLoad({ kind: "ready", requests: payment_requests });
+        if (current()) setLoad({ kind: "ready", requests: payment_requests });
       } catch (e) {
-        if (cancelled || ticket !== generation) return;
-        setLoad({ kind: "fault", message: describeError(e) });
+        if (current()) setLoad({ kind: "fault", message: describeError(e) });
       }
-    }
+    },
+    [filter],
+  );
+  const readNow = useLatestRead(readRequests, REFRESH_MS);
 
-    const poll = async () => {
-      await loadRequests();
-      if (!cancelled) timer = setTimeout(poll, REFRESH_MS);
-    };
-    void poll();
-    return () => {
-      cancelled = true;
-      clearTimeout(timer);
-    };
-  }, [filter, version]);
+  // A new request bumps `version`: read at once rather than on the beat.
+  const versionRead = useRef(version);
+  useEffect(() => {
+    if (version === versionRead.current) return;
+    versionRead.current = version;
+    readNow();
+  }, [version, readNow]);
 
   const requests = load.kind === "ready" ? load.requests : [];
 

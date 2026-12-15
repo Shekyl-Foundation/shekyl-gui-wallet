@@ -1,5 +1,6 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
+import { useLatestRead } from "../../hooks/useLatestRead";
 import { ArrowUpRight, ArrowDownLeft, Tag } from "lucide-react";
 import { statusClass, statusLabel, statusTitle } from "../../lib/transactionStatus";
 import { atomicAmount, formatSkl } from "../../lib/format";
@@ -110,32 +111,31 @@ export default function TransactionHistory({
   const heldNow = (tx: Transfer) => held && tx.direction === "OUTGOING" && tx.state === "PENDING";
   const { direction, state, sinceHeight, attribution } = query;
   const [view, setView] = useState<HistoryView>({ kind: "loading", query });
-  /** Monotonic generation so overlapping loads discard stale results. */
-  const loadGen = useRef(0);
-
   /**
-   * Reads the history for the current query, and sets state only when the
-   * read answers. A new query needs no "loading" set here: `visible` below
-   * shows a view of another query as loading until this one answers.
+   * Reads the history for the current query once, and shows the answer only
+   * while it is the latest read. A new query is a new read: the old query's
+   * answer stops counting, so a late one cannot paint rows under a different
+   * filter. No "loading" is set here: `visible` below shows a view of another
+   * query as loading until this one answers.
    */
-  const fetchHistory = useCallback(() => {
-    const gen = ++loadGen.current;
-    const requested: HistoryQuery = { direction, state, sinceHeight, attribution };
-    return invoke<Transfers>("get_transfers", {
-      direction: requested.direction,
-      state: requested.state,
-      sinceHeight: requested.sinceHeight,
-      attribution: requested.attribution,
-    })
-      .then(({ transfers }) => {
-        if (gen !== loadGen.current) return;
-        setView({ kind: "ready", query: requested, transfers });
-      })
-      .catch((err: unknown) => {
-        if (gen !== loadGen.current) return;
-        setView({ kind: "fault", query: requested, message: loadErrorMessage(err) });
-      });
-  }, [direction, state, sinceHeight, attribution]);
+  const readHistory = useCallback(
+    async (current: () => boolean) => {
+      const requested: HistoryQuery = { direction, state, sinceHeight, attribution };
+      try {
+        const { transfers } = await invoke<Transfers>("get_transfers", {
+          direction: requested.direction,
+          state: requested.state,
+          sinceHeight: requested.sinceHeight,
+          attribution: requested.attribution,
+        });
+        if (current()) setView({ kind: "ready", query: requested, transfers });
+      } catch (err: unknown) {
+        if (current()) setView({ kind: "fault", query: requested, message: loadErrorMessage(err) });
+      }
+    },
+    [direction, state, sinceHeight, attribution],
+  );
+  const readNow = useLatestRead(readHistory, REFRESH_MS);
 
   /** A retry keeps the fault's sentence beside "Retrying…", then reads. */
   const retry = useCallback(() => {
@@ -145,33 +145,13 @@ export default function TransactionHistory({
         ? { kind: "retrying", query: requested, message: current.message }
         : { kind: "loading", query: requested },
     );
-    void fetchHistory();
-  }, [direction, state, sinceHeight, attribution, fetchHistory]);
+    readNow();
+  }, [direction, state, sinceHeight, attribution, readNow]);
 
-  // The next read is asked for only once this one has answered: on a fixed
-  // beat a read slower than the beat would be numbered out by the next, every
-  // time, and no rows would ever be shown (as BalanceCard and TorContext).
   useEffect(() => {
-    let closed = false;
-    let timer: ReturnType<typeof setTimeout>;
-    const poll = async () => {
-      await fetchHistory();
-      if (!closed) timer = setTimeout(poll, REFRESH_MS);
-    };
-    const onFocus = () => {
-      void fetchHistory();
-    };
-    void poll();
-    window.addEventListener("focus", onFocus);
-    return () => {
-      // Invalidate in-flight applies on unmount or query change so a late
-      // response cannot paint rows under a different filter.
-      closed = true;
-      loadGen.current += 1;
-      clearTimeout(timer);
-      window.removeEventListener("focus", onFocus);
-    };
-  }, [fetchHistory]);
+    window.addEventListener("focus", readNow);
+    return () => window.removeEventListener("focus", readNow);
+  }, [readNow]);
 
   const visible: HistoryView = sameQuery(view.query, query)
     ? view

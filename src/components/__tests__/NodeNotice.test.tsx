@@ -64,6 +64,40 @@ describe("NodeNotice", () => {
     }
   });
 
+  /**
+   * An act's read shows even when the beat falls due while it is in flight
+   * (Copilot on GUI #131): the beat would have numbered it out, and a failed
+   * beat read would have left the pre-act controls showing. Red edit: the
+   * act reads without clearing the beat (`readStatus` on its own number).
+   */
+  it("shows an act's read over a beat that falls due during it", async () => {
+    vi.useFakeTimers();
+    try {
+      let reads = 0;
+      vi.mocked(invoke).mockImplementation((cmd: string) => {
+        if (cmd !== "daemon_status") return Promise.resolve(null);
+        reads += 1;
+        if (reads === 1) return Promise.resolve(node({ state: "found", message: FOUND }));
+        if (reads === 2)
+          return new Promise((done) => setTimeout(() => done(node({ state: "stopping" })), 3_000));
+        return rejected("the node is not answering");
+      });
+      render(<NodeNotice />);
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(0);
+      });
+      fireEvent.click(screen.getByText("Stop it and start the wallet’s own"));
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(3_000);
+      });
+      expect(reads).toBe(2);
+      expect(screen.getByText("Stopping the node…")).toBeInTheDocument();
+      expect(screen.queryByText(FOUND)).toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("says nothing while the wallet's node is starting or running", async () => {
     for (const state of ["idle", "starting", "running"] as const) {
       mockNode(node({ state }));

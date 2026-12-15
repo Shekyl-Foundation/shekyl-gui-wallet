@@ -1,5 +1,6 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
+import { useLatestRead } from "../hooks/useLatestRead";
 import { describeError } from "../lib/errors";
 import { atomicAmount, blocksAsTime, formatSkl } from "../lib/format";
 import { useChainConstants } from "../hooks/useChainConstants";
@@ -43,50 +44,27 @@ function figure(atomic: string | undefined, read: BalanceRead, precision: 6 | 9 
 export default function BalanceCard() {
   const [read, setRead] = useState<BalanceRead>({ kind: "loading" });
   const constants = useChainConstants();
-  /** Monotonic generation so a late response cannot overwrite a retry. */
-  const gen = useRef(0);
-
-  /** Reads, and sets state only when the read answers. */
-  const fetchBalance = useCallback(() => {
-    const mine = ++gen.current;
-    return invoke<Balance>("get_balance")
-      .then((balance) => {
-        if (mine === gen.current) setRead({ kind: "ready", balance });
-      })
-      .catch((err: unknown) => {
-        if (mine === gen.current) setRead({ kind: "fault", message: describeError(err) });
-      });
+  /** Reads once, and shows the answer only while it is the latest read. */
+  const readBalance = useCallback(async (current: () => boolean) => {
+    try {
+      const balance = await invoke<Balance>("get_balance");
+      if (current()) setRead({ kind: "ready", balance });
+    } catch (err: unknown) {
+      if (current()) setRead({ kind: "fault", message: describeError(err) });
+    }
   }, []);
+  const readNow = useLatestRead(readBalance, REFRESH_MS);
 
   /** A retry says it is reading again, then reads. */
   const retryBalance = useCallback(() => {
     setRead({ kind: "loading" });
-    void fetchBalance();
-  }, [fetchBalance]);
+    readNow();
+  }, [readNow]);
 
-  // The next read is asked for only once this one has answered. On a fixed
-  // beat a read slower than the beat would be numbered out by the read begun
-  // behind it, every time, and the card would never show a balance (the
-  // finding on #71's Settings poll; TorContext reads the same way).
   useEffect(() => {
-    let closed = false;
-    let timer: ReturnType<typeof setTimeout>;
-    const poll = async () => {
-      await fetchBalance();
-      if (!closed) timer = setTimeout(poll, REFRESH_MS);
-    };
-    const onFocus = () => {
-      void fetchBalance();
-    };
-    void poll();
-    window.addEventListener("focus", onFocus);
-    return () => {
-      closed = true;
-      gen.current += 1;
-      clearTimeout(timer);
-      window.removeEventListener("focus", onFocus);
-    };
-  }, [fetchBalance]);
+    window.addEventListener("focus", readNow);
+    return () => window.removeEventListener("focus", readNow);
+  }, [readNow]);
 
   const balance = read.kind === "ready" ? read.balance : undefined;
   const stakingRead = balance?.staked !== undefined;

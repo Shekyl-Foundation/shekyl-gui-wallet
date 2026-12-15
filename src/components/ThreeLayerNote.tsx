@@ -1,4 +1,4 @@
-import { useId, useState, type ReactNode } from "react";
+import { useEffect, useId, useState, type ReactNode } from "react";
 import { PROTECTION_LAYERS } from "../lib/protectionLayers";
 
 /**
@@ -7,7 +7,8 @@ import { PROTECTION_LAYERS } from "../lib/protectionLayers";
  * `children` renders the trigger and gives it `aria-describedby={noteId}`,
  * so a focused trigger is described by the note. The note is always in the
  * page, hidden while closed, so the description is there before it opens.
- * Escape hides it without moving focus.
+ * While it is open, Escape hides it wherever focus is (it may have opened
+ * under the pointer with focus elsewhere), and focus does not move.
  */
 export default function ThreeLayerNote({
   children,
@@ -19,6 +20,15 @@ export default function ThreeLayerNote({
   const [open, setOpen] = useState(false);
   const noteId = useId();
 
+  useEffect(() => {
+    if (!open) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setOpen(false);
+    };
+    document.addEventListener("keydown", onKeyDown);
+    return () => document.removeEventListener("keydown", onKeyDown);
+  }, [open]);
+
   return (
     <span
       className={`relative ${className}`}
@@ -26,9 +36,6 @@ export default function ThreeLayerNote({
       onMouseLeave={() => setOpen(false)}
       onFocus={() => setOpen(true)}
       onBlur={() => setOpen(false)}
-      onKeyDown={(event) => {
-        if (event.key === "Escape") setOpen(false);
-      }}
     >
       {children(noteId)}
       <span

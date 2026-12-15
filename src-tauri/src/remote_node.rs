@@ -415,13 +415,20 @@ mod tests {
         );
     }
 
+    /// `VALID_ONION` with base32 character 52 changed (`n` to `o`). Characters
+    /// 52 and 53 encode checksum bits alone, so the key and the version are
+    /// `VALID_ONION`'s and only the checksum is wrong: the test isolates the
+    /// checksum check (a changed key byte would be refused as a point).
+    const BAD_CHECKSUM_ONION: &str =
+        "lbtgmztgmztgmztgmztgmztgmztgmztgmztgmztgmztgmztgmztmo5ad.onion:11029";
+
     /// An onion whose checksum is wrong is not an address, proxy or not.
     #[test]
     fn a_checksum_invalid_onion_is_not_an_endpoint() {
-        let broken = VALID_ONION.replacen('l', "m", 1);
+        let broken = BAD_CHECKSUM_ONION;
         for socks in [None, Some("127.0.0.1:9050")] {
             assert_eq!(
-                input(&broken, socks).route().unwrap_err(),
+                input(broken, socks).route().unwrap_err(),
                 ENDPOINT_EXPECTED,
                 "{socks:?}"
             );

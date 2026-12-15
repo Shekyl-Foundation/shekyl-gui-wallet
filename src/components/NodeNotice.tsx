@@ -1,5 +1,6 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
+import { useLatestRead } from "../hooks/useLatestRead";
 import { AlertTriangle, Loader2, ShieldAlert } from "lucide-react";
 import type { NodeStatus } from "../types/node";
 
@@ -62,45 +63,26 @@ export default function NodeNotice() {
   const startingSince = useRef<number | null>(null);
   const [longStart, setLongStart] = useState(false);
 
-  /** Monotonic generation: an answer is shown only if no read began after it. */
-  const gen = useRef(0);
-
-  const load = useCallback(() => {
-    const mine = ++gen.current;
-    return invoke<NodeStatus>("daemon_status")
-      .then((now) => {
-        if (mine !== gen.current) return;
-        setStatus(now);
-        if (now?.state === "starting") {
-          startingSince.current ??= Date.now();
-          setLongStart(Date.now() - startingSince.current >= STARTING_QUIET_MS);
-        } else {
-          startingSince.current = null;
-          setLongStart(false);
-        }
-      })
-      .catch(() => {
-        // The command is the app's own; a failure here has nothing to say.
-      });
+  /** Reads the status once, and shows it only while it is the latest read. */
+  const readStatus = useCallback(async (current: () => boolean) => {
+    try {
+      const now = await invoke<NodeStatus>("daemon_status");
+      if (!current()) return;
+      setStatus(now);
+      if (now?.state === "starting") {
+        startingSince.current ??= Date.now();
+        setLongStart(Date.now() - startingSince.current >= STARTING_QUIET_MS);
+      } else {
+        startingSince.current = null;
+        setLongStart(false);
+      }
+    } catch {
+      // The command is the app's own; a failure here has nothing to say.
+    }
   }, []);
-
-  // The next read is asked for only once this one has answered. A read an
-  // action asks for numbers out the poll's read in flight, so an older answer
-  // never paints over a newer one.
-  useEffect(() => {
-    let closed = false;
-    let timer: ReturnType<typeof setTimeout>;
-    const poll = async () => {
-      await load();
-      if (!closed) timer = setTimeout(poll, NODE_STATUS_POLL_MS);
-    };
-    void poll();
-    return () => {
-      closed = true;
-      gen.current += 1;
-      clearTimeout(timer);
-    };
-  }, [load]);
+  // An action's read is the latest: the beat waits for it, and never numbers
+  // it out (a failed beat read would leave the pre-action controls showing).
+  const readNow = useLatestRead(readStatus, NODE_STATUS_POLL_MS);
 
   // Each act names its command as a literal: the command-surface gate
   // reads the names from the source.
@@ -113,7 +95,7 @@ export default function NodeNotice() {
       setError(String(e));
     } finally {
       setActing(false);
-      void load();
+      readNow();
     }
   }
   const replaceFound = () => act(() => invoke("replace_found_node"));

@@ -28,6 +28,29 @@ describe("ThreeLayerNote", () => {
     expect(button).toHaveAccessibleDescription(/Three protections on every spend/);
   });
 
+  /**
+   * Opened under the pointer with focus elsewhere, Escape still hides it
+   * (Copilot on GUI #131). Red edit: listen for Escape on the wrapper only.
+   */
+  it("hides on Escape wherever focus is", () => {
+    render(
+      <>
+        <input aria-label="elsewhere" />
+        <ThreeLayerNote>
+          {(noteId) => <button aria-describedby={noteId}>3-layer</button>}
+        </ThreeLayerNote>
+      </>,
+    );
+    const elsewhere = screen.getByRole("textbox", { name: "elsewhere" });
+    const note = screen.getByRole("tooltip", { hidden: true });
+    act(() => elsewhere.focus());
+    fireEvent.mouseEnter(screen.getByRole("button", { name: "3-layer" }));
+    expect(note).toBeVisible();
+    fireEvent.keyDown(elsewhere, { key: "Escape" });
+    expect(note).not.toBeVisible();
+    expect(elsewhere).toHaveFocus();
+  });
+
   /** Focus opens it; Escape hides it and focus stays. Red edit: no Escape. */
   it("opens on focus and hides on Escape without moving focus", () => {
     const { button, note } = renderNote();
