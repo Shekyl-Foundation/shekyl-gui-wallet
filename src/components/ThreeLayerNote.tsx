@@ -38,25 +38,30 @@ export default function ThreeLayerNote({
       onBlur={() => setOpen(false)}
     >
       {children(noteId)}
+      {/* The space between the trigger and the card is the note's own
+          padding, not a margin: the pointer crossing it stays inside the
+          wrapper, so the note stays open while the pointer moves onto it. */}
       <span
         id={noteId}
         role="tooltip"
         hidden={!open}
-        className="absolute left-0 top-full z-30 mt-2 w-72 rounded-lg border border-purple-600/60 bg-purple-950 p-3 text-left shadow-lg"
+        className="absolute left-0 top-full z-30 w-72 pt-2 text-left"
       >
-        <span className="block text-[10px] font-semibold text-purple-100">
-          Three protections on every spend
+        <span className="block rounded-lg border border-purple-600/60 bg-purple-950 p-3 shadow-lg">
+          <span className="block text-[10px] font-semibold text-purple-100">
+            Three protections on every spend
+          </span>
+          <ol className="mt-2 space-y-1.5">
+            {PROTECTION_LAYERS.map((layer, index) => (
+              <li key={layer.name} className="text-[10px] leading-snug text-purple-200">
+                <span className="font-semibold text-purple-100">
+                  {index + 1}. {layer.name}.
+                </span>{" "}
+                {layer.text}
+              </li>
+            ))}
+          </ol>
         </span>
-        <ol className="mt-2 space-y-1.5">
-          {PROTECTION_LAYERS.map((layer, index) => (
-            <li key={layer.name} className="text-[10px] leading-snug text-purple-200">
-              <span className="font-semibold text-purple-100">
-                {index + 1}. {layer.name}.
-              </span>{" "}
-              {layer.text}
-            </li>
-          ))}
-        </ol>
       </span>
     </span>
   );
