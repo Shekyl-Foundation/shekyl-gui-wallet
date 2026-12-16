@@ -1,5 +1,5 @@
 ---
-description: The Tauri command surface is held to the wallet contract by a three-leg gate — name, consumer, stub. How to add, rename or delete a command.
+description: The Tauri command surface is held to the wallet contract by a four-leg gate — name, consumer, stub, tip gate. How to add, rename or delete a command.
 alwaysApply: true
 scope: gui
 ---
@@ -9,7 +9,7 @@ scope: gui
 `tauri::generate_handler![...]` in `src-tauri/src/lib.rs` is the wallet's
 entire command surface: what a page can invoke. It is held to the wallet
 contract (`shekyl-core/docs/api/wallet_rpc.yaml`, `x-shekyl-method-registry`)
-by `scripts/ci/check_command_surface.sh`, in three legs:
+by `scripts/ci/check_command_surface.sh`, in four legs:
 
 1. **Name.** Every registered command is a contract adapter — its name is a
    `SPECIFIED` method — or has a row in `scripts/ci/command_surface.conf`
@@ -25,6 +25,13 @@ by `scripts/ci/check_command_surface.sh`, in three legs:
    `Err(...)` or `return Err(...)`. An earlier `return Err` guarding a
    real tail is not one. An absent feature is absent from the UI, not a
    registered "not available".
+4. **Tip gate.** The contract marks each method `gate: AT_TIP` or
+   `gate: NONE`. A command that adapts an `AT_TIP` method — by name, by
+   `RENAME`, or as any input of a `COMPOSITE` — passes the tip gate in its
+   body (`at_tip::reached` or `at_tip::reached_in`), after checking its own
+   parameters and before it reads anything; a command that adapts only
+   `NONE` methods does not. `SHELL` commands adapt no method and are not
+   judged. A `SPECIFIED` method with no gate fails the check closed.
 
 Feature-gated registrations (`#[cfg(feature = "...")]`) are outside the
 default build: reported, not judged, except that a `REJECTED` name is refused
@@ -36,6 +43,9 @@ everywhere.
   such method, either it is app shell (add a `SHELL` row with the reason) or
   the contract is missing a method — which is a shekyl-core contract change,
   reviewed as one, not a GUI-only name.
+- **A method's gate changes:** the contract moved. Add or drop the
+  `at_tip` call in the command's body to match; the page already shows a
+  gate refusal as the wallet catching up (`src/lib/catchingUp.ts`).
 - **Renaming toward the contract:** delete the `RENAME` row in the same PR;
   a row for a name that no longer exists fails the gate as stale.
 - **Deleting a command:** delete its callers and its row in the same PR.

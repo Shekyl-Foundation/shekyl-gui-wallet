@@ -72,7 +72,7 @@ expect() {
 }
 
 fresh
-expect "control: the unmutated tree holds all three legs" 0 "three legs hold"
+expect "control: the unmutated tree holds all four legs" 0 "four legs hold"
 
 # Leg 2 + 3: the edit the gate was built for — re-adding a registered
 # refusal nothing calls.
@@ -91,7 +91,7 @@ expect "a page invokes a name that is not registered" 1 "UNREG   ghost_probe"
 # A test file beside its subject is not a consumer: an invoke there neither
 # satisfies the consumer leg for a dead command nor trips it for a ghost.
 fresh; printf '\nimport { invoke } from "@tauri-apps/api/core";\nexport const __probe = () => invoke("ghost_probe");\n' >"$WORK/tree/src/probe.test.tsx"
-expect "an invoke in a *.test.tsx file outside __tests__ is not a consumer" 0 "three legs hold"
+expect "an invoke in a *.test.tsx file outside __tests__ is not a consumer" 0 "four legs hold"
 fresh; register orphan_probe '    Ok(())'; allow orphan_probe
 printf '\nimport { invoke } from "@tauri-apps/api/core";\nexport const __probe = () => invoke("orphan_probe");\n' >"$WORK/tree/src/probe.spec.ts"
 expect "a *.spec.ts caller does not rescue a dead command" 1 "DEAD    orphan_probe"
@@ -126,7 +126,7 @@ replace_body get_wallet_dir '    if false {
         dir: String::new(),
         fallback_from: None,
     })'
-expect "an early return Err guarding a real multi-line tail" 0 "three legs hold"
+expect "an early return Err guarding a real multi-line tail" 0 "four legs hold"
 
 # Leg 2: a literal that can never be a command name is a call that can only
 # fail — read and flagged, not skipped for failing the name grammar.
@@ -167,10 +167,46 @@ fresh
 register orphan_probe '    Ok(())'
 allow orphan_probe
 printf '\nexport const __probe = () => invoke<Record<string, number>>("orphan_probe");\n' >>"$WORK/tree/$PAGE"
-expect "a nested generic literal is still a consumer" 0 "three legs hold"
+expect "a nested generic literal is still a consumer" 0 "four legs hold"
 fresh
 printf '\nexport const __probe = (n: string) => invoke<Record<string, number>>(n);\n' >>"$WORK/tree/$PAGE"
 expect "a computed name inside a nested generic fails closed" 2 "not a string literal"
+
+# Leg 4: a command adapting an AT_TIP method that no longer passes the gate.
+fresh
+python3 - "$WORK/tree/$CMDS" <<'PY'
+import pathlib, re, sys
+file = pathlib.Path(sys.argv[1])
+text = file.read_text()
+body = re.search(r'^pub async fn get_balance\(.*?^\}', text, re.S | re.M)
+assert body, "get_balance body"
+cut = re.sub(r'^.*at_tip::reached(_in)?\(.*\n', '', body.group(0), count=1, flags=re.M)
+assert cut != body.group(0), "get_balance passes no gate to remove"
+file.write_text(text[: body.start()] + cut + text[body.end() :])
+PY
+expect "an AT_TIP command that skips the tip gate" 1 "GATE    get_balance"
+
+# Leg 4: a command adapting only NONE methods that refuses behind the gate.
+fresh
+sed -i 's|^pub async fn get_primary_address(state: State<.*{$|&\n    crate::at_tip::reached_in(\&state).await?;|' "$WORK/tree/$CMDS"
+grep -q 'at_tip::reached_in' <(sed -n '/^pub async fn get_primary_address(/,/^}/p' "$WORK/tree/$CMDS") \
+  || { echo "FAIL: the NONE-gate probe did not land in get_primary_address" >&2; failed=1; }
+expect "a gate: NONE command that passes the tip gate" 1 "GATE    get_primary_address"
+
+# Rule 47: a SPECIFIED method the registry gives no gate fails closed; a
+# missing gate is not NONE.
+fresh
+mkdir -p "$WORK/core/docs/api"
+sed 's|^\(  get_balance: { status: SPECIFIED\), gate: AT_TIP }|\1 }|' "$CORE/docs/api/wallet_rpc.yaml" >"$WORK/core/docs/api/wallet_rpc.yaml"
+if cmp -s "$CORE/docs/api/wallet_rpc.yaml" "$WORK/core/docs/api/wallet_rpc.yaml"; then
+  echo "FAIL: the gate-less registry probe did not change get_balance's row" >&2; failed=1
+fi
+rc=0; out="$(COMMAND_SURFACE_ROOT="$WORK/tree" SHEKYL_CORE_ROOT="$WORK/core" "$GATE" 2>&1)" || rc=$?
+if [[ $rc -eq 2 ]] && grep -q "SPECIFIED method get_balance no gate" <<<"$out"; then
+  echo "PASS: a SPECIFIED method without a gate fails closed (rc=2)"
+else
+  echo "FAIL: a SPECIFIED method without a gate (want rc=2 + message, got rc=$rc)" >&2; printf '%s\n' "$out" >&2; failed=1
+fi
 
 # Fail closed without the contract.
 fresh
