@@ -856,10 +856,14 @@ mod tests {
         let bundled = TorFileCell::default();
         let file = std::env::current_exe().expect("the test binary is a file");
         name_serving_tor(&bundled, Some(file.clone()));
-        let named = format!("{:?}", bundled.get().expect("the bundled file is named"));
-        assert!(
-            named.contains(&*file.to_string_lossy()),
-            "the named Tor is the bundled file: {named}"
+        // `TorFile` carries no accessor, so both sides are its debug form: the
+        // same escaping on each, where a raw path against the escaped one
+        // never matches a Windows path's backslashes.
+        let expected = TorFile::from_option(Some(file)).expect("the test binary is absolute");
+        assert_eq!(
+            format!("{:?}", bundled.get().expect("the bundled file is named")),
+            format!("{expected:?}"),
+            "the named Tor is the bundled file"
         );
     }
 
