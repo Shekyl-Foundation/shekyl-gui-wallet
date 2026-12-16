@@ -21,71 +21,20 @@
 //! not queued behind it. A close while a command waits ends the wait as
 //! `REFRESH_CANCELLED`.
 //!
-//! The status read asks the same gate, under a deadline, where the wallet
-//! stands ([`standing`]): the header says syncing while the wallet is
-//! behind, and a node this wallet refuses closes the wallet.
-
-use std::time::Duration;
+//! The status read asks core where the wallet stands without waiting
+//! ([`standing`]): the header says syncing while the wallet is behind, and
+//! a node this wallet refuses closes the wallet.
 
 use serde::Serialize;
-use shekyl_engine_core::engine::sync::TipRefusal;
+use shekyl_engine_core::engine::sync::{TipPosition, TipRefusal};
 use shekyl_engine_core::Engine;
+use shekyl_types::BlockCount;
 use shekyl_wallet_contract::error::WalletRpcError;
 
 use crate::contract_error::ContractError;
-use crate::engine_errors::is_identity_refusal;
+use crate::engine_errors::{is_identity_failure, is_identity_refusal, map_tip_refusal};
 use crate::engine_session::SharedEngine;
 use crate::state::AppState;
-
-/// How long the status read waits on the gate before it reads the wallet
-/// as catching up.
-///
-/// **Rationale.** The gate answers at once for a wallet at the tip, far
-/// behind, or against a node that refuses it; it waits only while the sync
-/// leg scans the last few blocks, or while a chunk the leg scanned is
-/// merged. Either is the wallet catching up, and the header needs no more
-/// than that, so the status read does not wait the scan out.
-///
-/// **Bounds.** Under the header's fast poll (2 s, `DaemonContext.tsx`), so
-/// the poll keeps its beat; long enough that the node read in front of
-/// the gate answers on a slow link.
-const STATUS_GATE_WAIT: Duration = Duration::from_secs(1);
-
-/// Where the open wallet stands against its node, as the status read shows
-/// it.
-#[derive(Debug)]
-pub(crate) enum Standing {
-    /// At the node's tip, or the gate could not place the wallet because
-    /// of the node: one away or still syncing is the node's state, and the
-    /// status read shows it from its own read of the node.
-    NotBehind,
-    /// Behind the node: past the gate's wait bound, or the gate still
-    /// waiting on the sync leg when the deadline passed.
-    CatchingUp,
-    /// The node is one this wallet refuses (`VC-4`): the status read closes
-    /// the wallet, the same close a lock makes.
-    RefusesNode(TipRefusal),
-}
-
-/// Ask the gate where the wallet in `shared` stands, waiting no longer than
-/// [`STATUS_GATE_WAIT`]. The wait dropped at the deadline leaves only its
-/// request with the sync leg, which runs that pass anyway.
-pub(crate) async fn standing(shared: &SharedEngine) -> Standing {
-    standing_of(
-        tokio::time::timeout(STATUS_GATE_WAIT, Engine::answer_at_tip(shared))
-            .await
-            .ok(),
-    )
-}
-
-/// The gate's answer as a [`Standing`]; `None` is the deadline passing.
-fn standing_of(gate: Option<Result<(), TipRefusal>>) -> Standing {
-    match gate {
-        None | Some(Err(TipRefusal::Behind { .. })) => Standing::CatchingUp,
-        Some(Err(refusal)) if is_identity_refusal(&refusal) => Standing::RefusesNode(refusal),
-        Some(Ok(()) | Err(_)) => Standing::NotBehind,
-    }
-}
 
 /// Pass the gate for `shared`, or the contract's refusal.
 pub(crate) async fn reached(shared: &SharedEngine) -> Result<(), WalletRpcError> {
@@ -131,56 +80,122 @@ pub(crate) async fn reached_in(state: &AppState) -> Result<(), GatedError> {
         .map_err(|refusal| GatedError::Gate(ContractError::from_rpc(refusal)))
 }
 
+/// Where the open wallet stands against its node, as the status read shows
+/// it.
+#[derive(Debug)]
+pub(crate) enum Standing {
+    /// At the node's tip, or core could not place the wallet because of
+    /// the node: one away or still syncing is the node's state, and the
+    /// status read shows it from its own read of the node.
+    NotBehind,
+    /// Behind the node by any number of blocks.
+    CatchingUp,
+    /// The node is one this wallet refuses (`VC-4`), met by core's read of
+    /// the node or by the sync leg's newest pass: the status read closes
+    /// the wallet, the same close a lock makes. The words are the
+    /// contract's, for the log.
+    RefusesNode(String),
+}
+
+/// Where the wallet in `shared` stands, from core's position read, which
+/// never waits on the sync leg (`Engine::tip_position`).
+pub(crate) async fn standing(shared: &SharedEngine) -> Standing {
+    standing_of(Engine::tip_position(shared).await)
+}
+
+/// Core's position read as a [`Standing`].
+fn standing_of(position: Result<TipPosition, TipRefusal>) -> Standing {
+    match position {
+        Ok(TipPosition {
+            leg_failure: Some(failure),
+            ..
+        }) if is_identity_failure(&failure) => {
+            Standing::RefusesNode(map_tip_refusal(TipRefusal::Pass(failure)))
+        }
+        Ok(position) if position.blocks_behind > BlockCount::ZERO => Standing::CatchingUp,
+        Ok(_) => Standing::NotBehind,
+        Err(refusal) if is_identity_refusal(&refusal) => {
+            Standing::RefusesNode(map_tip_refusal(refusal))
+        }
+        Err(_) => Standing::NotBehind,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use std::sync::Arc;
 
-    use shekyl_engine_core::IoError;
+    use shekyl_engine_core::{IoError, RefreshError};
     use shekyl_rpc_client::{DaemonFault, IdentityMismatch, Network};
-    use shekyl_types::{BlockCount, ChainCount};
+    use shekyl_types::ChainCount;
 
     use super::*;
 
-    fn node(fault: DaemonFault) -> TipRefusal {
-        TipRefusal::Node(Arc::new(IoError::Daemon {
+    fn daemon_io(fault: DaemonFault) -> IoError {
+        IoError::Daemon {
             fault,
             detail: String::new(),
-        }))
+        }
     }
 
-    /// The status read closes the wallet only for a node it refuses, says
-    /// syncing only for a wallet behind, and leaves every other state of
-    /// the node to its own read. Red edits: drop the identity arm, and a
-    /// refused node leaves the wallet open; read the deadline as not
-    /// behind, and a wallet mid-scan shows synced.
-    #[test]
-    fn the_status_read_closes_for_a_refused_node_and_syncs_while_behind() {
-        let refused = node(DaemonFault::Identity(IdentityMismatch::Network {
+    fn identity() -> DaemonFault {
+        DaemonFault::Identity(IdentityMismatch::Network {
             ours: Network::Testnet,
             theirs: Network::Mainnet,
-        }));
-        assert!(matches!(
-            standing_of(Some(Err(refused))),
-            Standing::RefusesNode(_)
-        ));
-        let behind = TipRefusal::Behind {
-            wallet_height: ChainCount::from_raw(100),
+        })
+    }
+
+    fn at(behind: u64, leg_failure: Option<DaemonFault>) -> Result<TipPosition, TipRefusal> {
+        Ok(TipPosition {
+            wallet_height: ChainCount::from_raw(1300 - behind),
             node_height: ChainCount::from_raw(1300),
-            blocks_behind: BlockCount::from_raw(1200),
-        };
-        assert!(matches!(
-            standing_of(Some(Err(behind))),
-            Standing::CatchingUp
-        ));
-        assert!(matches!(standing_of(None), Standing::CatchingUp));
+            blocks_behind: BlockCount::from_raw(behind),
+            leg_failure: leg_failure.map(|f| Arc::new(RefreshError::Io(daemon_io(f)))),
+        })
+    }
+
+    /// The status read closes the wallet only for a node it refuses, met by
+    /// core's node read or by the leg's newest pass; says syncing for a
+    /// wallet behind by any number of blocks; and leaves every other state
+    /// of the node to its own read. Red edits: drop either identity arm, and
+    /// a refused node leaves the wallet open; read a wallet one block behind
+    /// as at the tip, and the header shows synced mid-scan.
+    #[test]
+    fn the_status_read_closes_for_a_refused_node_and_syncs_while_behind() {
+        let refused = [
+            Err(TipRefusal::Node(Arc::new(daemon_io(identity())))),
+            at(0, Some(identity())),
+            at(1200, Some(identity())),
+        ];
+        for position in refused {
+            assert!(
+                matches!(standing_of(position), Standing::RefusesNode(_)),
+                "a node this wallet refuses closes it"
+            );
+        }
+        for behind in [1, 1200] {
+            assert!(matches!(
+                standing_of(at(behind, None)),
+                Standing::CatchingUp
+            ));
+        }
+        assert!(
+            matches!(
+                standing_of(at(40, Some(DaemonFault::Unreachable))),
+                Standing::CatchingUp
+            ),
+            "a pass that failed for an outage is still a wallet behind"
+        );
         for not_behind in [
-            Ok(()),
-            Err(node(DaemonFault::Unreachable)),
+            at(0, None),
+            at(0, Some(DaemonFault::Unreachable)),
+            Err(TipRefusal::Node(Arc::new(daemon_io(
+                DaemonFault::Unreachable,
+            )))),
             Err(TipRefusal::NodeSyncing),
-            Err(TipRefusal::Stopped),
         ] {
             assert!(
-                matches!(standing_of(Some(not_behind)), Standing::NotBehind),
+                matches!(standing_of(not_behind), Standing::NotBehind),
                 "only a refused node or a wallet behind changes the status"
             );
         }

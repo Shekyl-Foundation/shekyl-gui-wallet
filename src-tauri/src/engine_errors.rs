@@ -158,11 +158,16 @@ pub(crate) fn map_tip_refusal(e: TipRefusal) -> String {
 pub(crate) fn is_identity_refusal(e: &TipRefusal) -> bool {
     match e {
         TipRefusal::Node(io) => is_identity_fault(io),
-        TipRefusal::Pass(refresh) => {
-            matches!(refresh.as_ref(), RefreshError::Io(io) if is_identity_fault(io))
-        }
+        TipRefusal::Pass(refresh) => is_identity_failure(refresh),
         _ => false,
     }
+}
+
+/// Whether a pass of the sync leg failed because the daemon is not one this
+/// wallet can use (`VC-4`): the leg's failure a status read finds in
+/// [`shekyl_engine_core::engine::sync::TipPosition::leg_failure`].
+pub(crate) fn is_identity_failure(e: &RefreshError) -> bool {
+    matches!(e, RefreshError::Io(io) if is_identity_fault(io))
 }
 
 const fn is_identity_fault(e: &IoError) -> bool {
