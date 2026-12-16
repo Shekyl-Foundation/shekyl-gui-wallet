@@ -202,6 +202,28 @@ jobs:
       # tests that need a live `shekyld` sidecar are marked `#[ignore]` and
       # run only in the release build (see the "Backend integration tests"
       # step in release.yml), so this CI job stays fast and daemon-free.
+      # Two units must never write one output file (cargo issue 6313): the
+      # library once collided with itself and the binary linked a
+      # half-written copy. The controls first: a gate that cannot go red is
+      # not one.
+      # Uncoloured: the toolchain step sets CARGO_TERM_COLOR=always, and the
+      # check refuses a log with escape sequences in it.
+      - name: One unit per output file — negative controls
+        env:
+          CARGO_TERM_COLOR: never
+        run: scripts/ci/test_check_no_output_collision.sh
+
+      # The build first, its stderr kept in a file the check reads; the run
+      # after it compiles nothing more.
       - name: Rust unit tests
         working-directory: src-tauri
-        run: cargo test
+        env:
+          CARGO_TERM_COLOR: never
+        run: |
+          log="$RUNNER_TEMP/cargo-test-build.log"
+          rc=0
+          cargo test --no-run 2>"$log" || rc=$?
+          cat "$log" >&2
+          [ "$rc" -eq 0 ] || exit "$rc"
+          ../scripts/ci/check_no_output_collision.sh "$log"
+          cargo test

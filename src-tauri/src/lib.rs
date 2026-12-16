@@ -112,7 +112,6 @@ async fn release_window<R: tauri::Runtime>(window: &tauri::Window<R>) {
     dm.inner().clone().shutdown().await;
 }
 
-#[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     // The first statement, before the root is made, a window opened or a
     // wallet unlocked: no core, no same-account tracer, and the panic hook

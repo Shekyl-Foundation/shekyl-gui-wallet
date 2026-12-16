@@ -7,9 +7,17 @@ license = "BSD-3-Clause"
 repository = "https://github.com/Shekyl-Foundation/shekyl-gui-wallet"
 edition = "2021"
 
+# An rlib only. The abort profiles below make `cargo test` build this library
+# twice, with panic=abort for the binary and panic=unwind for the tests. A
+# cdylib or staticlib crate type takes the hash out of the library's file
+# names, so the two builds write the same files at once and the binary links
+# whichever lands, now and then a half-written or unwind one (cargo issue
+# 6313). CI fails on the collision (scripts/ci/check_no_output_collision.sh).
+# A mobile build would need its library in a crate of its own, not a crate
+# type added here.
 [lib]
 name = "shekyl_wallet_lib"
-crate-type = ["staticlib", "cdylib", "rlib"]
+crate-type = ["rlib"]
 
 # Rule 45: a single-package tree sets `unsafe_code` here, so the level
 # reaches every target (the library, the binary, the tests and the build

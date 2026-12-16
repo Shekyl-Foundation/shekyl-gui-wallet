@@ -2,6 +2,9 @@
 
 ## [Unreleased]
 
+- Build: the wallet's library is an rlib only, so `cargo test` no longer
+  writes two builds of it to one file; CI fails on such a collision.
+
 ## [3.1.0-alpha.13] - 2026-12-15
 
 Paired with shekyl-core `v3.1.0-alpha.13`: `scripts/release/core-release-ref`
