@@ -35,6 +35,7 @@ use std::sync::Arc;
 use tauri::Manager;
 
 mod account_root;
+mod at_tip;
 mod balance;
 mod chain_constants;
 mod clipboard;

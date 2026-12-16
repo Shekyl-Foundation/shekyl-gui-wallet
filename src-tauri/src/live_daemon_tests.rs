@@ -488,18 +488,11 @@ async fn a_wallet_on_a_genesis_only_chain_has_scanned_nothing() {
         .await
         .expect("a wallet created against the bundled node");
     let shared = session.shared_engine().expect("the wallet is open");
-    // Create returns while its catch-up holds the refresh slot. Join that
-    // one, then start the refresh this test checks.
-    session.finish_catch_up().await;
-    let summary = shekyl_engine_core::Engine::start_refresh(
-        shared.clone(),
-        shekyl_engine_core::RefreshOptions::default(),
-    )
-    .await
-    .expect("a refresh starts")
-    .join()
-    .await
-    .expect("the wallet refreshes against the bundled node");
+    // The sync leg follows the chain from the open; the refresh asks it to
+    // reach the node's tip as it stands now.
+    let summary = shekyl_engine_core::Engine::refresh_to_tip(&shared)
+        .await
+        .expect("the wallet refreshes against the bundled node");
     let synced = shared
         .read()
         .await

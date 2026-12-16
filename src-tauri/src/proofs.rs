@@ -81,8 +81,11 @@ pub async fn get_tx_proof(
 ) -> Result<TxProofOut, ContractError> {
     let txid = contract_error::require_tx_hash(&txid, TXID_FIELD)?;
     let shared = open_engine(&state).await?;
+    let decoded = proof_address(&address, shared.read().await.network())?;
+    crate::at_tip::reached(&shared)
+        .await
+        .map_err(ContractError::from_rpc)?;
     let engine = shared.read().await;
-    let decoded = proof_address(&address, engine.network())?;
     let generated = engine
         .get_tx_proof(txid, &decoded, message.as_deref().unwrap_or(""))
         .await
@@ -104,6 +107,9 @@ pub async fn get_reserve_proof(
         return Err(ContractError::invalid("amount must be positive"));
     }
     let shared = open_engine(&state).await?;
+    crate::at_tip::reached(&shared)
+        .await
+        .map_err(ContractError::from_rpc)?;
     let engine = shared.read().await;
     let generated = engine
         .get_reserve_proof(amount, message.as_deref().unwrap_or(""))

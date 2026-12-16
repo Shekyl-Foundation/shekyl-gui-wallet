@@ -10,7 +10,11 @@
 use serde::Serialize;
 use tauri::State;
 
+use tracing::warn;
+
+use crate::at_tip::Standing;
 use crate::daemon_rpc;
+use crate::engine_errors::map_tip_refusal;
 use crate::node_link::Remedy;
 use crate::state::AppState;
 use shekyl_rpc_client::wire::DaemonStatus;
@@ -27,8 +31,10 @@ pub struct WalletStatus {
     pub network: String,
     /// The node's own flag that it has caught up (`daemon_status`).
     pub synced: bool,
-    /// This wallet's own scan is still running. The header says syncing
-    /// while this is true, even when [`Self::synced`] is.
+    /// This wallet is behind its node: the tip gate refuses it as behind,
+    /// or is still waiting on core's sync leg ([`crate::at_tip::standing`]).
+    /// The header says syncing while this is true, even when
+    /// [`Self::synced`] is.
     pub catching_up: bool,
     /// Why the node refuses this wallet at every read, and what ends it
     /// ([`crate::node_link::Refused::remedy`]); `None` when the node
@@ -53,17 +59,22 @@ pub async fn get_wallet_status(
 ) -> Result<WalletStatus, String> {
     // One door for the read and its labels: a change of node in between
     // never names one node's status with another's network or address.
-    // A scan that finished by refusing the node closes the wallet here,
-    // the same close a lock uses. The open call returned while the scan
-    // was still running, so this read is what sees the refusal.
-    let refused = state.engine.lock().await.catch_up_refused_identity().await;
-    if refused {
-        // A close that cannot finish leaves the wallet open with its
-        // catch-up started again; that scan meets the same refusal, and
-        // the next status read closes the wallet then.
+    // The tip gate says where the wallet stands. A node this wallet refuses
+    // closes the wallet here, the same close a lock uses: the open
+    // returned without one, against a node that was away, so this read is
+    // what meets the refusal. The session lock is let go before the gate.
+    let shared = state.engine.lock().await.shared_engine();
+    let standing = match shared {
+        Some(shared) => Some(crate::at_tip::standing(&shared).await),
+        None => None,
+    };
+    let catching_up = matches!(standing, Some(Standing::CatchingUp));
+    if let Some(Standing::RefusesNode(refusal)) = standing {
+        warn!(error = %map_tip_refusal(refusal), "the wallet refuses its node; closing it");
+        // A close that cannot finish leaves the wallet open, and the next
+        // status read meets the same refusal and closes it then.
         let _ = crate::lifecycle::close_wallet_in(&state, &node).await;
     }
-    let catching_up = state.engine.lock().await.is_catching_up();
     let door = daemon_rpc::node_door(&state, &node).await;
     let wallet_open = *state.wallet_open.read().await;
     let wallet_name = state.wallet_name.read().await.clone();

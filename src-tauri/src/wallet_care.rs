@@ -5,12 +5,19 @@
 
 //! Password change, refresh, and rescan.
 //!
+//! Core's sync leg is the wallet's only scanner: it follows the chain on
+//! its own while the wallet is open. Refresh asks it to reach the node's
+//! tip as it stands now and returns when it has; rescan has it stop at its
+//! next chunk boundary, empty what the scan built, and scan again from the
+//! wallet's floor. Both refuse at once when the node cannot be read or is
+//! still synchronizing.
+//!
 //! Refresh and rescan share counters and are still different results.
 //! Only a refresh can report the height a reorg rewound to. A rescan
 //! rebuilds from the wallet's scan floor, so it has no fork to name.
 
 use serde::Serialize;
-use shekyl_engine_core::{Credentials, Engine, RefreshOptions};
+use shekyl_engine_core::{Credentials, Engine};
 use shekyl_wallet_contract::error::WalletRpcError;
 use tauri::State;
 use zeroize::Zeroizing;
@@ -41,10 +48,9 @@ pub struct RescanOut {
 #[tauri::command]
 pub async fn refresh(state: State<'_, AppState>) -> Result<RefreshOut, ContractError> {
     let shared = open_engine(&state).await?;
-    let handle = Engine::start_refresh(shared.clone(), RefreshOptions::default())
+    let summary = Engine::refresh_to_tip(&shared)
         .await
         .map_err(ContractError::from_engine)?;
-    let summary = handle.join().await.map_err(ContractError::from_engine)?;
     Ok(RefreshOut {
         blocks_processed: summary.blocks_processed,
         transfers_detected: count_as_u64(summary.transfers_detected),
@@ -59,14 +65,9 @@ pub async fn refresh(state: State<'_, AppState>) -> Result<RefreshOut, ContractE
 #[tauri::command]
 pub async fn rescan_blockchain(state: State<'_, AppState>) -> Result<RescanOut, ContractError> {
     let shared = open_engine(&state).await?;
-    let handle = Engine::start_rescan(shared.clone(), RefreshOptions::default())
+    let summary = Engine::rescan_from_floor(&shared)
         .await
         .map_err(ContractError::from_engine)?;
-    let summary = handle
-        .join()
-        .await
-        .map_err(WalletRpcError::from_rescan_scan_failure)
-        .map_err(ContractError::from_rpc)?;
     Ok(RescanOut {
         blocks_processed: summary.blocks_processed,
         transfers_detected: count_as_u64(summary.transfers_detected),

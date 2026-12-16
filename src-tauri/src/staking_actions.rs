@@ -85,6 +85,9 @@ pub async fn drain(
         ));
     }
     let shared = open_engine(&state).await?;
+    crate::at_tip::reached(&shared)
+        .await
+        .map_err(ContractError::from_rpc)?;
     let outcome = StakeFacade::drain_to_principal(shared, payment)
         .await
         .map_err(ContractError::from_engine)?;
@@ -98,6 +101,9 @@ pub async fn unstake(state: State<'_, AppState>) -> Result<UnstakeReceipt, Contr
     // refuses its first call without a dial (`-29213`), and the withdraw of
     // a planned stake, which calls nothing, goes ahead (Rick, 2026-12-10).
     let shared = open_engine(&state).await?;
+    crate::at_tip::reached(&shared)
+        .await
+        .map_err(ContractError::from_rpc)?;
     let outcome = StakeFacade::unstake(shared)
         .await
         .map_err(ContractError::from_engine)?;
@@ -107,6 +113,9 @@ pub async fn unstake(state: State<'_, AppState>) -> Result<UnstakeReceipt, Contr
 #[tauri::command]
 pub async fn collect_unstaked(state: State<'_, AppState>) -> Result<CollectReceipt, ContractError> {
     let shared = open_engine(&state).await?;
+    crate::at_tip::reached(&shared)
+        .await
+        .map_err(ContractError::from_rpc)?;
     let outcome = StakeFacade::collect_unstaked(shared)
         .await
         .map_err(ContractError::from_engine)?;

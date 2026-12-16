@@ -40,7 +40,6 @@ use crate::staking_view::StakingView;
 use crate::state::NetworkType;
 use crate::transfer_history::{self, IncomingFact, TransferRow};
 
-mod catch_up;
 mod close;
 mod stake_reopen;
 mod tasks;
@@ -82,8 +81,6 @@ pub struct EngineSession {
     base_path: Option<PathBuf>,
     network: Option<Network>,
     daemon_node: Option<EngineNode>,
-    /// Chain scan started when the wallet opened.
-    catch_up: catch_up::CatchUp,
 }
 
 /// A password for a test's throwaway wallet, drawn fresh for each one and
@@ -112,7 +109,6 @@ impl EngineSession {
             base_path: None,
             network: None,
             daemon_node: None,
-            catch_up: catch_up::CatchUp::new(),
         }
     }
 
@@ -269,7 +265,8 @@ impl EngineSession {
     /// Shared tail of create and restore, once a [`WalletSeed`] exists.
     ///
     /// The seed and the password are dropped after `Engine::create` returns
-    /// and before catch-up, so they do not sit in memory through refresh.
+    /// and before the wallet is shared, so they do not sit in memory while
+    /// the sync leg scans.
     async fn install_full(&mut self, install: FullWalletInstall) -> Result<Capability, String> {
         let FullWalletInstall {
             name,
@@ -301,10 +298,9 @@ impl EngineSession {
         drop(password);
         let capability = engine.capability();
         let (shared, tasks) = wrap_and_start_tasks(engine, &self.tor_file()).await?;
+        // Same as open: the page returns now, and the sync leg the wrap
+        // started scans the chain.
         self.remember_open(&name, base, network, &daemon_node, shared, tasks);
-        // Same as open: the page returns now. Waiting here is the freeze
-        // on a long chain, and the window thread cannot close through it.
-        self.begin_catch_up().await;
         Ok(capability)
     }
 
@@ -372,13 +368,11 @@ impl EngineSession {
         let facts = WalletFacts::opened(engine.capability(), ledger);
 
         let (shared, tasks) = wrap_and_start_tasks(engine, &self.tor_file()).await?;
+        // The page opens now. The sync leg the wrap started scans the chain
+        // on the cadence driver, never under the session lock, and the
+        // header says syncing while the wallet is behind the node
+        // (`get_wallet_status`).
         self.remember_open(name, base, engine_net, daemon_node, shared, tasks);
-        // The page opens now. The scan keeps going, and the header says
-        // syncing while the node, or this wallet, is still catching up.
-        // Waiting here held the session lock for the whole scan, and the
-        // window's close runs on the UI thread and waits for that lock, so
-        // the desktop reported the wallet as not responding.
-        self.begin_catch_up().await;
         Ok(facts)
     }
 
@@ -526,28 +520,6 @@ impl EngineSession {
             .get()
             .cloned()
             .unwrap_or_else(TorFile::discover)
-    }
-
-    /// Start the catch-up and return. The scan runs on [`Self::catch_up`].
-    async fn begin_catch_up(&mut self) {
-        self.catch_up.begin(self.engine.clone()).await;
-    }
-
-    /// Cancel the catch-up, if one is running, and wait until its task
-    /// has released the engine.
-    pub(crate) async fn finish_catch_up(&mut self) {
-        self.catch_up.finish().await;
-    }
-
-    /// The wallet's own scan is still running.
-    pub(crate) fn is_catching_up(&self) -> bool {
-        self.catch_up.is_running()
-    }
-
-    /// The scan finished by refusing the node. The status read then closes
-    /// the wallet the same way a lock does.
-    pub(crate) async fn catch_up_refused_identity(&mut self) -> bool {
-        self.catch_up.refused_identity().await
     }
 
     pub async fn primary_address(&self) -> Result<String, String> {

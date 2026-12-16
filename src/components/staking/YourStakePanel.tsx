@@ -7,6 +7,7 @@ import {
   blockNumberOfCount,
   formatSklCompact,
 } from "../../lib/format";
+import { catchingUp, catchingUpWords, type CatchingUp } from "../../lib/catchingUp";
 import type { StakingView } from "../../types/daemon";
 
 /**
@@ -19,6 +20,7 @@ import type { StakingView } from "../../types/daemon";
 type StakeViewLoad =
   | { kind: "loading" }
   | { kind: "ready"; view: StakingView }
+  | { kind: "catching-up"; state: CatchingUp }
   | { kind: "fault" };
 
 export interface YourStakePanelProps {
@@ -69,6 +71,13 @@ export default function YourStakePanel({ refreshKey }: YourStakePanelProps) {
       })
       .catch((err: unknown) => {
         if (cancelled) return;
+        // The wallet catching up is a state, not a fault: say so, and the
+        // next refresh reads again.
+        const waiting = catchingUp(err);
+        if (waiting) {
+          setLoad({ kind: "catching-up", state: waiting });
+          return;
+        }
         // Operator diagnostics: seal/version/open faults arrive as strings
         // from the Tauri boundary; keep them in the webview console so a
         // support session can see *why* the panel is fail-closed without
@@ -91,7 +100,11 @@ export default function YourStakePanel({ refreshKey }: YourStakePanelProps) {
         <h2 className="text-sm font-semibold text-purple-200">Your stake</h2>
       </div>
 
-      {load.kind === "fault" ? (
+      {load.kind === "catching-up" ? (
+        <p className="text-xs text-purple-200" role="status" data-testid="catching-up">
+          {catchingUpWords(load.state)}
+        </p>
+      ) : load.kind === "fault" ? (
         <p className="text-xs text-red-300">
           Staking state could not be read. This is a read fault, not an empty
           stake — retrying on the next refresh.

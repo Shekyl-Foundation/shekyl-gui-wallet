@@ -18,11 +18,15 @@ use crate::engine_session::SharedEngine;
 use crate::send;
 use crate::state::AppState;
 
-/// A contract failure, as the page reads it (`code` + `message`).
+/// A contract failure, as the page reads it (`code` + `message`, and the
+/// contract's `data` when the code carries any: `WALLET_BEHIND`'s
+/// `blocks_behind`, for one).
 #[derive(Debug, Serialize)]
 pub struct ContractError {
     pub code: &'static str,
     pub message: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub data: Option<serde_json::Value>,
 }
 
 impl ContractError {
@@ -30,6 +34,7 @@ impl ContractError {
         Self {
             code: err.code().name(),
             message: err.message(),
+            data: err.data(),
         }
     }
 

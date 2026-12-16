@@ -184,6 +184,10 @@ pub struct SendError {
     pub code: &'static str,
     pub message: String,
     pub reservation: Reservation,
+    /// The contract's `data` when the code carries any (`WALLET_BEHIND`'s
+    /// `blocks_behind`, for one).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub data: Option<serde_json::Value>,
 }
 
 impl SendError {
@@ -194,6 +198,7 @@ impl SendError {
             code: WalletRpcErrorCode::InvalidParams.name(),
             message,
             reservation: Reservation::Gone,
+            data: None,
         }
     }
 
@@ -207,6 +212,7 @@ impl SendError {
         Self {
             code: err.code().name(),
             message: err.message(),
+            data: err.data(),
             reservation,
         }
     }
@@ -281,6 +287,9 @@ pub async fn build_pending_tx(
     validate::validate_amount(amount.to_atomic_units().to_raw()).map_err(SendError::invalid)?;
     let priority = parse_priority(&priority)?;
     let shared = shared_engine(&state).await?;
+    crate::at_tip::reached(&shared)
+        .await
+        .map_err(|e| SendError::from_contract(e, Reservation::Gone))?;
     let request = TxRequest {
         recipients: vec![TxRecipient {
             destination: TxDestination::Address(address),

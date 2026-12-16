@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { useLatestRead } from "../hooks/useLatestRead";
+import { catchingUp, catchingUpWords, type CatchingUp } from "../lib/catchingUp";
 import { describeError } from "../lib/errors";
 import { atomicAmount, blocksAsTime, formatSkl } from "../lib/format";
 import { useChainConstants } from "../hooks/useChainConstants";
@@ -17,7 +18,11 @@ const STAKING_UNAVAILABLE =
  */
 const REFRESH_MS = 15_000;
 
-type BalanceRead = { kind: "loading" } | { kind: "ready"; balance: Balance } | { kind: "fault"; message: string };
+type BalanceRead =
+  | { kind: "loading" }
+  | { kind: "ready"; balance: Balance }
+  | { kind: "catching-up"; state: CatchingUp }
+  | { kind: "fault"; message: string };
 
 /**
  * One figure's three render states: no figure (still loading, or the read
@@ -50,7 +55,9 @@ export default function BalanceCard() {
       const balance = await invoke<Balance>("get_balance");
       if (current()) setRead({ kind: "ready", balance });
     } catch (err: unknown) {
-      if (current()) setRead({ kind: "fault", message: describeError(err) });
+      if (!current()) return;
+      const state = catchingUp(err);
+      setRead(state ? { kind: "catching-up", state } : { kind: "fault", message: describeError(err) });
     }
   }, []);
   const readNow = useLatestRead(readBalance, REFRESH_MS);
@@ -153,6 +160,12 @@ export default function BalanceCard() {
           data-testid="unspendable"
         >
           Unspendable: {figure(unspendable, read, 9)}
+        </p>
+      )}
+
+      {read.kind === "catching-up" && (
+        <p className="text-xs text-purple-200" role="status" data-testid="catching-up">
+          {catchingUpWords(read.state)}
         </p>
       )}
 

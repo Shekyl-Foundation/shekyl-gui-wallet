@@ -40,6 +40,9 @@ pub async fn get_transfer_by_id(
     let lookup = transfer_id::parse_lookup_id(&pasted)
         .ok_or_else(|| ContractError::invalid(transfer_id::LOOKUP_ID_GRAMMAR))?;
     let shared = open_engine(&state).await?;
+    crate::at_tip::reached(&shared)
+        .await
+        .map_err(ContractError::from_rpc)?;
     let engine = shared.read().await;
     let ledger = engine.ledger();
     let locks = ledger.spend_locks();

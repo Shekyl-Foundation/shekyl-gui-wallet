@@ -30,7 +30,12 @@ function scanSentence(
   return `${label} finished: ${result.blocks_processed} blocks, ${result.transfers_detected} transfers, ${where}.`;
 }
 
-/** Password change, and a manual refresh or rescan beside background sync. */
+/**
+ * Password change, and a refresh or rescan on demand. Core's sync leg
+ * follows the chain on its own once the wallet is open; "Refresh now" asks
+ * it to reach the node's tip as it stands, and "Rebuild history" asks it to
+ * scan again from the wallet's floor. Each returns the pass that did it.
+ */
 export default function WalletCare() {
   const [oldPassword, setOldPassword] = useState("");
   const [newPassword, setNewPassword] = useState("");

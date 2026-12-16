@@ -41,6 +41,7 @@
 use serde::{Deserialize, Serialize};
 use tauri::State;
 
+use crate::at_tip::GatedError;
 use crate::balance::Balance;
 use crate::daemon_rpc;
 use crate::drain_balance::DrainBalance;
@@ -267,13 +268,14 @@ pub async fn stake(
     node: State<'_, std::sync::Arc<crate::daemon_manager::DaemonManager>>,
     amount: AtomicUnitsString,
     password: String,
-) -> Result<StakeOutcome, String> {
+) -> Result<StakeOutcome, GatedError> {
     let amount = amount.to_atomic_units();
     validate::validate_amount(amount.to_raw())?;
     validate::validate_password(&password)?;
     if !*state.wallet_open.read().await {
         return Err("No wallet is open".into());
     }
+    crate::at_tip::reached_in(&state).await?;
     let mut eng = state.engine.lock().await;
     if !eng.is_open() {
         return Err("no wallet is open on the Engine backend".into());
@@ -282,7 +284,7 @@ pub async fn stake(
     // A stake whose reopen could not open the wallet again leaves none
     // open; the flags then say so, under the same guard.
     crate::lifecycle::publish_if_closed(&state, &node, &eng).await;
-    staked
+    staked.map_err(GatedError::from)
 }
 
 // ─── Wallet data commands ────────────────────────────────────────────────────
@@ -290,10 +292,11 @@ pub async fn stake(
 /// The contract's `get_balance`. A closed wallet is a non-value — an error
 /// the card renders as "—" — never a fabricated zero balance (rule 82).
 #[tauri::command]
-pub async fn get_balance(state: State<'_, AppState>) -> Result<Balance, String> {
+pub async fn get_balance(state: State<'_, AppState>) -> Result<Balance, GatedError> {
     if !*state.wallet_open.read().await {
         return Err("No wallet is open".into());
     }
+    crate::at_tip::reached_in(&state).await?;
     let eng = state.engine.lock().await;
     if !eng.is_open() {
         return Err("No wallet is open".into());
@@ -310,15 +313,16 @@ pub async fn get_balance(state: State<'_, AppState>) -> Result<Balance, String> 
 /// `Ready { spendable: 0 }`. Transient anchor lag surfaces as `Syncing`; a
 /// non-transient read fault propagates as `Err(String)`.
 #[tauri::command]
-pub async fn get_drain_balance(state: State<'_, AppState>) -> Result<DrainBalance, String> {
+pub async fn get_drain_balance(state: State<'_, AppState>) -> Result<DrainBalance, GatedError> {
     if !*state.wallet_open.read().await {
         return Err("No wallet is open".into());
     }
+    crate::at_tip::reached_in(&state).await?;
     let eng = state.engine.lock().await;
     if !eng.is_open() {
         return Err("No wallet is open".into());
     }
-    eng.drain_balance().await
+    Ok(eng.drain_balance().await?)
 }
 
 /// Authoritative staking read (`StakeFacade::staking_read_view`, WI-RPC-1).
@@ -330,15 +334,16 @@ pub async fn get_drain_balance(state: State<'_, AppState>) -> Result<DrainBalanc
 /// (rule 82). An open non-staker wallet is an honest all-zero / empty view
 /// from the core.
 #[tauri::command]
-pub async fn get_staking_view(state: State<'_, AppState>) -> Result<StakingView, String> {
+pub async fn get_staking_view(state: State<'_, AppState>) -> Result<StakingView, GatedError> {
     if !*state.wallet_open.read().await {
         return Err("No wallet is open".into());
     }
+    crate::at_tip::reached_in(&state).await?;
     let eng = state.engine.lock().await;
     if !eng.is_open() {
         return Err("No wallet is open".into());
     }
-    eng.staking_view().await
+    Ok(eng.staking_view().await?)
 }
 
 /// The contract's `GetPrimaryAddressResult`: one address, no index — Shekyl
