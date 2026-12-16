@@ -206,13 +206,19 @@ jobs:
       # library once collided with itself and the binary linked a
       # half-written copy. The controls first: a gate that cannot go red is
       # not one.
+      # Uncoloured: the toolchain step sets CARGO_TERM_COLOR=always, and the
+      # check refuses a log with escape sequences in it.
       - name: One unit per output file — negative controls
+        env:
+          CARGO_TERM_COLOR: never
         run: scripts/ci/test_check_no_output_collision.sh
 
       # The build first, its stderr kept in a file the check reads; the run
       # after it compiles nothing more.
       - name: Rust unit tests
         working-directory: src-tauri
+        env:
+          CARGO_TERM_COLOR: never
         run: |
           log="$RUNNER_TEMP/cargo-test-build.log"
           rc=0

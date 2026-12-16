@@ -15,10 +15,12 @@
 #   control: the library is an rlib only; cargo must build it and the
 #            check must pass.
 #   subject: a log that built no library unit tests; the check must fail.
+#   colour:  the rlib-only build with CARGO_TERM_COLOR=always; the check
+#            must refuse the log as unreadable, not judge it.
 #
-# The builds colour their output as CI's do (CARGO_TERM_COLOR=always), so
-# the check reads the text CI gives it. The scratch crate has no
-# dependencies and builds in seconds.
+# Each build sets its own colour, so the controls do not depend on the
+# caller's environment (CI's toolchain step sets CARGO_TERM_COLOR=always).
+# The scratch crate has no dependencies and builds in seconds.
 
 set -euo pipefail
 
@@ -54,9 +56,10 @@ EOF
 }
 
 fail=0
+# build <name> [colour]: colour is never unless given.
 build() {
   local rc=0
-  (cd "$CRATE" && CARGO_TERM_COLOR=always CARGO_TARGET_DIR="$WORK/target" cargo test --no-run) 2>"$WORK/$1.log" || rc=$?
+  (cd "$CRATE" && CARGO_TERM_COLOR="${2:-never}" CARGO_TARGET_DIR="$WORK/target" cargo test --no-run) 2>"$WORK/$1.log" || rc=$?
   return "$rc"
 }
 
@@ -90,15 +93,30 @@ else
   echo "ok   control: an rlib-only library passes the check"
 fi
 
-# subject: the control's log, in plain text, with the library's unit tests
-# taken out.
-sed 's/\x1b\[[0-9;]*m//g' "$WORK/control.log" >"$WORK/control.plain"
-grep -v 'Executable unittests src/lib.rs' "$WORK/control.plain" >"$WORK/subject.log" || true
-if "$GATE" "$WORK/subject.log" >/dev/null 2>&1; then
+# subject: the control's log with the library's unit tests taken out.
+grep -v 'Executable unittests src/lib.rs' "$WORK/control.log" >"$WORK/subject.log" || true
+if "$GATE" "$WORK/subject.log" >/dev/null 2>"$WORK/subject.verdict"; then
   echo "FAIL subject: a log with no library unit tests passed the check" >&2
+  fail=1
+elif ! grep -q "never built the library's unit tests" "$WORK/subject.verdict"; then
+  echo "FAIL subject: a log with no library unit tests failed the check, but not for that:" >&2
+  cat "$WORK/subject.verdict" >&2
   fail=1
 else
   echo "ok   subject: a log with no library unit tests fails the check"
+fi
+
+# colour: the same rlib-only crate, its log coloured.
+build colour always || true
+if "$GATE" "$WORK/colour.log" >/dev/null 2>"$WORK/colour.verdict"; then
+  echo "FAIL colour: a coloured log passed the check" >&2
+  fail=1
+elif ! grep -q 'is coloured (it holds escape sequences)' "$WORK/colour.verdict"; then
+  echo "FAIL colour: a coloured log failed the check, but not as unreadable:" >&2
+  cat "$WORK/colour.verdict" >&2
+  fail=1
+else
+  echo "ok   colour: a coloured log is refused as unreadable"
 fi
 
 if [ "$fail" -ne 0 ]; then
