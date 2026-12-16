@@ -10,12 +10,15 @@
 # the check meets cargo's own warning, not a copy of its text:
 #
 #   red:     the library is also a cdylib, so two units write one file;
-#            the check must fail.
+#            the check must fail on the collision itself, not on anything
+#            else in the log.
 #   control: the library is an rlib only; cargo must build it and the
 #            check must pass.
 #   subject: a log that built no library unit tests; the check must fail.
 #
-# The scratch crate has no dependencies and builds in seconds.
+# The builds colour their output as CI's do (CARGO_TERM_COLOR=always), so
+# the check reads the text CI gives it. The scratch crate has no
+# dependencies and builds in seconds.
 
 set -euo pipefail
 
@@ -53,7 +56,7 @@ EOF
 fail=0
 build() {
   local rc=0
-  (cd "$CRATE" && CARGO_TARGET_DIR="$WORK/target" cargo test --no-run) 2>"$WORK/$1.log" || rc=$?
+  (cd "$CRATE" && CARGO_TERM_COLOR=always CARGO_TARGET_DIR="$WORK/target" cargo test --no-run) 2>"$WORK/$1.log" || rc=$?
   return "$rc"
 }
 
@@ -61,11 +64,15 @@ build() {
 # strategy); the check reads the log either way.
 manifest '["cdylib", "rlib"]'
 build red || true
-if "$GATE" "$WORK/red.log" >/dev/null 2>&1; then
+if "$GATE" "$WORK/red.log" >/dev/null 2>"$WORK/red.verdict"; then
   echo "FAIL red: a cdylib beside the rlib passed the check" >&2
   fail=1
+elif ! grep -q 'from two units (cargo issue 6313)' "$WORK/red.verdict"; then
+  echo "FAIL red: a cdylib beside the rlib failed the check, but not as a collision:" >&2
+  cat "$WORK/red.verdict" >&2
+  fail=1
 else
-  echo "ok   red: a cdylib beside the rlib fails the check"
+  echo "ok   red: a cdylib beside the rlib fails the check as a collision"
 fi
 
 # control
@@ -83,8 +90,10 @@ else
   echo "ok   control: an rlib-only library passes the check"
 fi
 
-# subject: the control's log with the library's unit tests taken out.
-grep -v 'Executable unittests src/lib.rs' "$WORK/control.log" >"$WORK/subject.log" || true
+# subject: the control's log, in plain text, with the library's unit tests
+# taken out.
+sed 's/\x1b\[[0-9;]*m//g' "$WORK/control.log" >"$WORK/control.plain"
+grep -v 'Executable unittests src/lib.rs' "$WORK/control.plain" >"$WORK/subject.log" || true
 if "$GATE" "$WORK/subject.log" >/dev/null 2>&1; then
   echo "FAIL subject: a log with no library unit tests passed the check" >&2
   fail=1
