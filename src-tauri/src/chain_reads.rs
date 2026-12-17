@@ -23,14 +23,7 @@ use crate::state::AppState;
 /// the card renders as "—" — never a fabricated zero balance (rule 82).
 #[tauri::command]
 pub async fn get_balance(state: State<'_, AppState>) -> Result<Balance, GatedError> {
-    if !*state.wallet_open.read().await {
-        return Err("No wallet is open".into());
-    }
-    crate::at_tip::reached_in(&state).await?;
-    let eng = state.engine.lock().await;
-    if !eng.is_open() {
-        return Err("No wallet is open".into());
-    }
+    let eng = crate::at_tip::open_at_tip(&state).await?;
     Ok(Balance::from(eng.balance_view().await?))
 }
 
@@ -44,14 +37,7 @@ pub async fn get_balance(state: State<'_, AppState>) -> Result<Balance, GatedErr
 /// non-transient read fault propagates as `Err(String)`.
 #[tauri::command]
 pub async fn get_drain_balance(state: State<'_, AppState>) -> Result<DrainBalance, GatedError> {
-    if !*state.wallet_open.read().await {
-        return Err("No wallet is open".into());
-    }
-    crate::at_tip::reached_in(&state).await?;
-    let eng = state.engine.lock().await;
-    if !eng.is_open() {
-        return Err("No wallet is open".into());
-    }
+    let eng = crate::at_tip::open_at_tip(&state).await?;
     Ok(eng.drain_balance().await?)
 }
 
@@ -65,13 +51,6 @@ pub async fn get_drain_balance(state: State<'_, AppState>) -> Result<DrainBalanc
 /// from the core.
 #[tauri::command]
 pub async fn get_staking_view(state: State<'_, AppState>) -> Result<StakingView, GatedError> {
-    if !*state.wallet_open.read().await {
-        return Err("No wallet is open".into());
-    }
-    crate::at_tip::reached_in(&state).await?;
-    let eng = state.engine.lock().await;
-    if !eng.is_open() {
-        return Err("No wallet is open".into());
-    }
+    let eng = crate::at_tip::open_at_tip(&state).await?;
     Ok(eng.staking_view().await?)
 }

@@ -181,7 +181,7 @@ file = pathlib.Path(sys.argv[1])
 text = file.read_text()
 body = re.search(r'^pub async fn get_balance\(.*?^\}', text, re.S | re.M)
 assert body, "get_balance body"
-cut = re.sub(r'^.*at_tip::reached(_in)?\(.*\n', '', body.group(0), count=1, flags=re.M)
+cut = re.sub(r'^.*at_tip::(reached(_in)?|open_at_tip)\(.*\n', '', body.group(0), count=1, flags=re.M)
 assert cut != body.group(0), "get_balance passes no gate to remove"
 file.write_text(text[: body.start()] + cut + text[body.end() :])
 PY
@@ -196,7 +196,7 @@ file = pathlib.Path(sys.argv[1])
 text = file.read_text()
 body = re.search(r'^pub async fn get_balance\(.*?^\}', text, re.S | re.M)
 assert body, "get_balance body"
-cut = re.sub(r'[^\n]*at_tip::reached(_in)?\([^\n]*', sys.argv[2], body.group(0), count=1)
+cut = re.sub(r'[^\n]*at_tip::(reached(_in)?|open_at_tip)\([^\n]*', sys.argv[2], body.group(0), count=1)
 assert cut != body.group(0), "get_balance passes no gate to comment out"
 file.write_text(text[: body.start()] + cut + text[body.end() :])
 PY

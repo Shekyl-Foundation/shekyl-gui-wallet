@@ -45,28 +45,61 @@ pub(crate) async fn reached(shared: &SharedEngine) -> Result<(), WalletRpcError>
         .map_err(WalletRpcError::from)
 }
 
-/// The failure of a gated command whose own failures are text: the gate's
-/// refusal keeps the contract's code and data, so the page can tell a
-/// wallet catching up from a fault; every other failure stays the text it
-/// was.
+/// One refusal shape for a gated command: `code` when the contract names
+/// one, the sentence, and `data` when the code carries any.
+///
+/// A command's own failure has no contract code. It is still this struct,
+/// so a page reads one object whether the wallet is catching up or the
+/// read itself failed.
 #[derive(Debug, Serialize)]
-#[serde(untagged)]
-pub enum GatedError {
-    /// The gate refused: the contract's code, sentence and data.
-    Gate(ContractError),
-    /// The command's own failure, as text.
-    Text(String),
+pub struct GatedError {
+    /// The contract's code name, when this is a contract refusal.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub code: Option<&'static str>,
+    /// The sentence to show.
+    pub message: String,
+    /// The contract's `data`, when the code carries any.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub data: Option<serde_json::Value>,
+}
+
+impl GatedError {
+    /// No wallet is open. The code is the contract's; the sentence is the
+    /// one the pages already show.
+    pub(crate) fn closed() -> Self {
+        Self {
+            code: Some(WalletRpcError::WalletNotOpen.code().name()),
+            message: "No wallet is open".to_owned(),
+            data: None,
+        }
+    }
+
+    fn contract(err: ContractError) -> Self {
+        Self {
+            code: Some(err.code),
+            message: err.message,
+            data: err.data,
+        }
+    }
+
+    fn sentence(message: impl Into<String>) -> Self {
+        Self {
+            code: None,
+            message: message.into(),
+            data: None,
+        }
+    }
 }
 
 impl From<String> for GatedError {
     fn from(text: String) -> Self {
-        Self::Text(text)
+        Self::sentence(text)
     }
 }
 
 impl From<&str> for GatedError {
     fn from(text: &str) -> Self {
-        Self::Text(text.to_owned())
+        Self::sentence(text)
     }
 }
 
@@ -75,11 +108,27 @@ impl From<&str> for GatedError {
 pub(crate) async fn reached_in(state: &AppState) -> Result<(), GatedError> {
     let shared = state.engine.lock().await.shared_engine();
     let Some(shared) = shared else {
-        return Err("No wallet is open".into());
+        return Err(GatedError::closed());
     };
     reached(&shared)
         .await
-        .map_err(|refusal| GatedError::Gate(ContractError::from_rpc(refusal)))
+        .map_err(|refusal| GatedError::contract(ContractError::from_rpc(refusal)))
+}
+
+/// The open wallet, after the gate. A closed wallet is refused before the
+/// wait and again after it: the wallet can close while the leg catches up.
+pub(crate) async fn open_at_tip(
+    state: &AppState,
+) -> Result<tokio::sync::MutexGuard<'_, crate::engine_session::EngineSession>, GatedError> {
+    if !*state.wallet_open.read().await {
+        return Err(GatedError::closed());
+    }
+    reached_in(state).await?;
+    let session = state.engine.lock().await;
+    if !session.is_open() {
+        return Err(GatedError::closed());
+    }
+    Ok(session)
 }
 
 /// Where the open wallet stands against its node, as the status read shows

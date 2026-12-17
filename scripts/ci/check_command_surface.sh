@@ -37,7 +37,8 @@
 #                    The contract marks each method `gate: AT_TIP` or
 #                    `gate: NONE`; a command adapting an AT_TIP method (or
 #                    renaming one, or composing any) passes the tip gate in
-#                    its body (`at_tip::reached` / `at_tip::reached_in`), and
+#                    its body (`at_tip::reached`, `at_tip::reached_in`, or
+#                    `at_tip::open_at_tip`, which passes `reached_in`), and
 #                    one adapting only NONE methods does not. SHELL commands
 #                    adapt no method and are not judged.
 #
@@ -306,7 +307,7 @@ for name in "${ORDER[@]}"; do
   body=$(body_of "$name") || continue  # NOBODY is leg 3's finding
   # Code alone: a call in a comment or a string passes no gate.
   code=$(perl -0777 -pe 's{"(?:[^"\\]|\\.)*"|//[^\n]*|/\*.*?\*/}{}gs' <<<"$body")
-  if grep -qE 'at_tip::reached(_in)?\(' <<<"$code"; then passes=1; else passes=0; fi
+  if grep -qE 'at_tip::(reached(_in)?|open_at_tip)\(' <<<"$code"; then passes=1; else passes=0; fi
   if [[ -n $at_tip && $passes -eq 0 ]]; then
     flag GATE "$name" "adapts $at_tip (gate: AT_TIP) but never passes at_tip::reached"
   elif [[ -z $at_tip && $passes -eq 1 ]]; then
