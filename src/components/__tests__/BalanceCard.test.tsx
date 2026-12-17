@@ -174,19 +174,17 @@ describe("BalanceCard", () => {
    * failure, and the card shows a fault with a retry.
    */
   it("shows a wallet catching up as a state, not a fault, until a read answers", async () => {
-    const reads: object[] = [
-      {
-        code: "WALLET_BEHIND",
-        message: "syncing: 1200 blocks behind",
-        data: { wallet_height: 100, daemon_height: 1300, blocks_behind: 1200 },
-      },
-      FULL,
-    ];
+    const behind = {
+      code: "WALLET_BEHIND",
+      message: "syncing: 1200 blocks behind",
+      data: { wallet_height: 100, daemon_height: 1300, blocks_behind: 1200 },
+    };
+    let reads = 0;
     vi.mocked(invoke).mockImplementation((cmd: string) => {
       if (cmd === "get_chain_constants") return Promise.resolve(CONSTANTS);
       if (cmd !== "get_balance") return Promise.reject(new Error(`unexpected: ${cmd}`));
-      const read = reads.shift();
-      return read === FULL ? Promise.resolve(FULL) : rejected(read);
+      reads += 1;
+      return reads === 1 ? rejected(behind) : Promise.resolve(FULL);
     });
     render(<BalanceCard />);
     expect(await screen.findByTestId("catching-up")).toHaveTextContent("1,200 blocks to go");
