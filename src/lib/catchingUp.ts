@@ -5,7 +5,9 @@
  * the contract's `WALLET_BEHIND` or `DAEMON_SYNCING`. Neither is a fault:
  * the wallet is catching up on its own and the answer comes once it has
  * (rule 82). A page shows these words in place of the figure or the
- * result, without a "try again", and keeps reading on its beat.
+ * result, without a "try again", and keeps reading on its beat. A wallet
+ * whose scans are failing is refused with that failure's own code instead,
+ * and a page shows it as any other fault.
  */
 export type CatchingUp =
   | { kind: "behind"; blocksBehind: number }

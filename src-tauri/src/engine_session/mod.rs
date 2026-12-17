@@ -22,9 +22,9 @@ use crate::engine_daemon::{make_daemon, EngineNode};
 use crate::engine_errors::{map_open_err, map_stake_err, open_refusal, OpenRefusal};
 use shekyl_crypto_pq::wallet_envelope::KdfParams;
 use shekyl_engine_core::{
-    BalanceView, Capability, CapabilityInput, Credentials, DaemonClient, DrainBalanceReadError,
-    Engine, EngineCreateParams, Network, OpenedEngine, SoloSigner, StakeFacade, StakePosture,
-    TorFile,
+    creation_floor, BalanceView, Capability, CapabilityInput, Credentials, DaemonClient,
+    DrainBalanceReadError, Engine, EngineCreateParams, Network, OpenedEngine, SoloSigner,
+    StakeFacade, StakePosture, TorFile,
 };
 use shekyl_engine_file::paths::keys_path_from;
 use shekyl_engine_file::SafetyOverrides;
@@ -191,7 +191,8 @@ impl EngineSession {
     /// out once as its 24 BIP-39 words — the same on every network.
     ///
     /// The daemon is asked before the seed is drawn. A refused daemon must
-    /// not mint words the person never sees.
+    /// not mint words the person never sees. The scan starts at core's
+    /// [`creation_floor`]: nothing was paid to this wallet before it existed.
     pub async fn create(
         &mut self,
         wallet_dir: &Path,
@@ -205,6 +206,7 @@ impl EngineSession {
         let password = Zeroizing::new(password.as_bytes().to_vec());
         let engine_net = map_network(network);
         let daemon = make_daemon(daemon_node, engine_net).await?;
+        let restore_height = creation_floor(&daemon).await;
         let (seed, backup) = seed_phrase::generate()?;
         let capability = self
             .install_full(FullWalletInstall {
@@ -215,7 +217,7 @@ impl EngineSession {
                 daemon_node: daemon_node.clone(),
                 daemon,
                 creation_timestamp: unix_now_secs(),
-                restore_height: 0,
+                restore_height,
                 seed,
             })
             .await?;
@@ -225,6 +227,7 @@ impl EngineSession {
         Ok(CreatedSession {
             backup,
             facts: WalletFacts::created(capability),
+            restore_height,
         })
     }
 
@@ -807,6 +810,8 @@ impl WalletFacts {
 pub struct CreatedSession {
     pub backup: SeedBackup,
     pub facts: WalletFacts,
+    /// The height the new wallet's scan starts at.
+    pub restore_height: u32,
 }
 
 #[cfg(test)]

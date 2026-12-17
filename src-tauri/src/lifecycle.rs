@@ -14,7 +14,8 @@
 //! cache-hit open; present for a higher restore floor and for an open that
 //! rebuilt the ledger (`OpenedEngine::Restored`, including a zero floor).
 //! `create_wallet` adds the backup exactly once — `mnemonic`, the seed's 24
-//! BIP-39 words, on every network — and the session keeps no copy of it.
+//! BIP-39 words, on every network — and the session keeps no copy of it. Its
+//! reply also says where the new wallet's scan starts (`restore_height`).
 
 use std::sync::Arc;
 
@@ -63,6 +64,10 @@ pub struct OpenedWallet {
 pub struct CreatedWallet {
     pub wallet: WalletHandle,
     pub mnemonic: String,
+    /// Where the new wallet's scan starts, as core chose it
+    /// (`shekyl_engine_core::creation_floor`): a little below the node's
+    /// height, or 0 on a short chain or with no node to read.
+    pub restore_height: u32,
 }
 
 /// The contract's spellings for a handle.
@@ -144,6 +149,7 @@ pub async fn create_wallet(
     Ok(CreatedWallet {
         wallet,
         mnemonic: created.backup.into_mnemonic(),
+        restore_height: created.restore_height,
     })
 }
 

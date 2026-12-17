@@ -75,9 +75,11 @@ fn created_wallet_carries_the_24_words_on_every_network() {
         let created = serde_json::to_value(CreatedWallet {
             wallet: wallet_handle("alice".into(), network, &facts),
             mnemonic: words.clone(),
+            restore_height: 30,
         })
         .unwrap();
         assert_eq!(created["mnemonic"], words.as_str(), "{network:?}");
+        assert_eq!(created["restore_height"], 30, "{network:?}");
         assert_eq!(created["wallet"]["network"], network_str(network));
         assert!(
             created.get("raw_seed_hex").is_none(),
@@ -498,6 +500,90 @@ async fn a_restored_wallet_s_height_is_its_birthday_until_a_scan_passes_it() {
     assert_eq!(scanned.expect("a chain count").to_raw(), 0);
     assert_eq!(crate::wallet_care::synced_height(&shared).await, 500);
     drop(shared);
+    eng.close().await.expect("it closes");
+}
+
+/// **A new wallet's scan starts where core says, and a restored one's where
+/// the person says.** On a long chain a created wallet starts at core's
+/// `creation_floor`, reports it, and stands there before any scan; with no
+/// node to read it starts at genesis. A restore on the same chain with no
+/// height given starts at genesis, because a restored wallet has a past. Red
+/// edits: create with a restore height of 0; read `creation_floor` in
+/// `install_full`, which a restore shares.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_new_wallet_starts_near_the_tip_and_a_restored_one_does_not() {
+    use shekyl_engine_core::{creation_floor, Network};
+    use shekyl_rpc_transport::fake_owner::{ChainState, FakeOwner};
+
+    const LONG: u64 = 100_000;
+    let long = FakeOwner::holding(Network::Testnet, LONG, ChainState::Synchronized);
+    let on_long = EngineNode::Owner(long.target());
+    let floor = creation_floor(
+        &crate::engine_daemon::make_daemon(&on_long, Network::Testnet)
+            .await
+            .expect("the node accepts this wallet"),
+    )
+    .await;
+    assert!(
+        floor > 0 && u64::from(floor) < LONG,
+        "the subject: a chain past the window, floor {floor}"
+    );
+
+    let (_dir, state, _node) = offline("create-floor").await;
+    let password = engine_session::test_password();
+    let wallet_dir = state.wallet_dir().await.unwrap();
+    let mut eng = state.engine.lock().await;
+    let created = eng
+        .create(
+            &wallet_dir,
+            "new",
+            &password,
+            NetworkType::Testnet,
+            &on_long,
+        )
+        .await
+        .expect("a wallet made on a long chain");
+    assert_eq!(created.restore_height, floor);
+    let shared = eng.shared_engine().expect("the wallet is open");
+    assert_eq!(
+        crate::wallet_care::synced_height(&shared).await,
+        u64::from(floor),
+        "the wallet keeps the height it reported"
+    );
+    drop(shared);
+    let words = Zeroizing::new(created.backup.into_mnemonic());
+    eng.close().await.expect("it closes");
+
+    let restored = eng
+        .restore_from_seed(
+            &wallet_dir,
+            "restored",
+            seed_phrase::seed_from_phrase(words.as_str()).unwrap(),
+            &password,
+            0,
+            NetworkType::Testnet,
+            &on_long,
+        )
+        .await
+        .expect("the same words restored with no height");
+    assert_eq!(restored.restore_height_hint, None, "from genesis");
+    let shared = eng.shared_engine().expect("the wallet is open");
+    assert_eq!(crate::wallet_care::synced_height(&shared).await, 0);
+    drop(shared);
+    eng.close().await.expect("it closes");
+
+    let absent = FakeOwner::absent(Network::Testnet);
+    let offline = eng
+        .create(
+            &wallet_dir,
+            "offline",
+            &password,
+            NetworkType::Testnet,
+            &EngineNode::Owner(absent.target()),
+        )
+        .await
+        .expect("a wallet made with no node");
+    assert_eq!(offline.restore_height, 0);
     eng.close().await.expect("it closes");
 }
 

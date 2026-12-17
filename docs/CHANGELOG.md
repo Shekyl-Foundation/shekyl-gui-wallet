@@ -12,8 +12,14 @@
   a wallet a few blocks behind waits for them, and one further behind says
   it is catching up, with how many blocks it has to go, in place of a
   figure. A node still syncing says so the same way. The header says
-  syncing while the wallet is behind its node. "Refresh now" and "Rebuild
-  history" ask core's sync leg to do the scan.
+  syncing while the wallet is behind its node. A wallet whose scans are
+  failing says what failed, not that it is catching up. "Refresh now" and
+  "Rebuild history" ask core's sync leg to do the scan.
+- **A new wallet starts near the tip of the chain.** Nothing can have been
+  paid to a wallet before it existed, so a created wallet scans from a
+  little below its node's height and not from the first block. With no node
+  to read, or on a short chain, it scans from the first block. A restored
+  wallet still scans from the height given, or from the first block.
 
 ## [3.1.0-alpha.13] - 2026-12-15
 

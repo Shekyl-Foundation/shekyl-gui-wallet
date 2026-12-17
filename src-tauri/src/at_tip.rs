@@ -13,7 +13,9 @@
 //! anything. A wallet at the node's tip passes at once; one a few blocks
 //! behind waits while core's sync leg catches it up, then passes; one
 //! further behind is refused as `WALLET_BEHIND`, with how far behind it is,
-//! and the page shows it catching up. A node still synchronizing is
+//! and the page shows it catching up; if its scans are failing it is refused
+//! with the scan's own failure, which the page shows as a fault, because
+//! waiting does not help there. A node still synchronizing is
 //! `DAEMON_SYNCING`; an unreachable or refused one keeps its own code.
 //!
 //! The caller passes the engine it cloned out of the session: the session

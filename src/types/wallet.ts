@@ -111,6 +111,8 @@ export function openRefusalAction(
 export interface CreatedWalletWire {
   wallet: WalletHandle;
   mnemonic?: string;
+  /** The height the new wallet's scan starts at, as core chose it. */
+  restore_height: number;
 }
 
 /** `create_wallet` after the wire object has been checked: the 24-word phrase. */
