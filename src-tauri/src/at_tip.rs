@@ -67,10 +67,12 @@ pub(crate) struct Gated {
 }
 
 impl Gated {
-    /// The wallet the gate checked, for a call that hands it on to core,
-    /// which reads under its own guard.
-    pub(crate) fn into_engine(self) -> SharedEngine {
-        self.engine
+    /// The wallet the gate checked, with the pass checked again, for a call
+    /// that hands it on to core, which takes its own guards. What remains
+    /// open is the hand-off, between this check and core's first guard.
+    pub(crate) async fn checked(self) -> Result<SharedEngine, WalletRpcError> {
+        drop(self.read().await?);
+        Ok(self.engine)
     }
 
     /// The engine's read guard, with the gate checked again under it.
@@ -155,21 +157,23 @@ pub(crate) struct OpenAtTip<'a, P = TipPass> {
     pass: P,
 }
 
-impl<'a, P> OpenAtTip<'a, P> {
-    /// The session, for a call that hands the engine on to core, which
-    /// reads under its own guard (the drain figure, a stake).
-    pub(crate) fn into_session(self) -> MutexGuard<'a, EngineSession> {
-        self.session
-    }
-
-    /// The session, to look at in a test.
-    #[cfg(test)]
+impl<P> OpenAtTip<'_, P> {
+    /// The session, for a read core makes under its own guards; the pass is
+    /// checked after it ([`Self::read`]).
     pub(crate) fn session(&self) -> &EngineSession {
         &self.session
     }
 }
 
-impl OpenAtTip<'_> {
+impl<'a> OpenAtTip<'a> {
+    /// The session, with the pass checked again, for a call that hands the
+    /// engine on to core, which takes its own guards (a stake). What remains
+    /// open is the hand-off, between this check and core's first guard.
+    pub(crate) async fn checked(self) -> Result<MutexGuard<'a, EngineSession>, GatedError> {
+        drop(self.read().await?);
+        Ok(self.session)
+    }
+
     /// The open engine's read guard, with the gate checked again under it:
     /// a rescan reset since the gate passed refuses as behind.
     pub(crate) async fn read(&self) -> Result<RwLockReadGuard<'_, Engine<SoloSigner>>, GatedError> {

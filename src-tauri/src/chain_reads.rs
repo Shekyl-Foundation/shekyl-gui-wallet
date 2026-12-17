@@ -39,9 +39,13 @@ pub async fn get_balance(state: State<'_, AppState>) -> Result<Balance, GatedErr
 /// non-transient read fault is refused with its own sentence.
 #[tauri::command]
 pub async fn get_drain_balance(state: State<'_, AppState>) -> Result<DrainBalance, GatedError> {
-    // Core's drain figure reads under its own guard, as wallet-rpc's does.
-    let eng = crate::at_tip::open_at_tip(&state).await?.into_session();
-    Ok(eng.drain_balance().await?)
+    // Core sums the figure under its own guards. The pass is checked after
+    // it, so a rescan's reset since the gate refuses the read; one after
+    // the check changes nothing read.
+    let open = crate::at_tip::open_at_tip(&state).await?;
+    let figure = open.session().drain_balance().await;
+    drop(open.read().await?);
+    Ok(figure?)
 }
 
 /// Authoritative staking read (`StakeFacade::staking_read_view`, WI-RPC-1).

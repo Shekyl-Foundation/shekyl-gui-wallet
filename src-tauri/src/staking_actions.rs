@@ -87,7 +87,9 @@ pub async fn drain(
     let shared = crate::at_tip::reached(open_engine(&state).await?)
         .await
         .map_err(ContractError::from_rpc)?
-        .into_engine();
+        .checked()
+        .await
+        .map_err(ContractError::from_rpc)?;
     let outcome = StakeFacade::drain_to_principal(shared, payment)
         .await
         .map_err(ContractError::from_engine)?;
@@ -103,7 +105,9 @@ pub async fn unstake(state: State<'_, AppState>) -> Result<UnstakeReceipt, Contr
     let shared = crate::at_tip::reached(open_engine(&state).await?)
         .await
         .map_err(ContractError::from_rpc)?
-        .into_engine();
+        .checked()
+        .await
+        .map_err(ContractError::from_rpc)?;
     let outcome = StakeFacade::unstake(shared)
         .await
         .map_err(ContractError::from_engine)?;
@@ -115,7 +119,9 @@ pub async fn collect_unstaked(state: State<'_, AppState>) -> Result<CollectRecei
     let shared = crate::at_tip::reached(open_engine(&state).await?)
         .await
         .map_err(ContractError::from_rpc)?
-        .into_engine();
+        .checked()
+        .await
+        .map_err(ContractError::from_rpc)?;
     let outcome = StakeFacade::collect_unstaked(shared)
         .await
         .map_err(ContractError::from_engine)?;

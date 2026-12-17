@@ -269,7 +269,7 @@ pub async fn stake(
     let amount = amount.to_atomic_units();
     validate::validate_amount(amount.to_raw())?;
     validate::validate_password(&password)?;
-    let mut eng = crate::at_tip::open_at_tip(&state).await?.into_session();
+    let mut eng = crate::at_tip::open_at_tip(&state).await?.checked().await?;
     let staked = eng.stake(&password, amount).await;
     // A stake whose reopen could not open the wallet again leaves none
     // open; the flags then say so, under the same guard.
