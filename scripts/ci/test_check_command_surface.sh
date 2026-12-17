@@ -19,6 +19,7 @@ trap 'rm -rf "$WORK"' EXIT
 
 LIB=src-tauri/src/lib.rs
 CMDS=src-tauri/src/commands.rs
+READS=src-tauri/src/chain_reads.rs
 CONF=scripts/ci/command_surface.conf
 PAGE=src/pages/Settings.tsx
 
@@ -174,7 +175,7 @@ expect "a computed name inside a nested generic fails closed" 2 "not a string li
 
 # Leg 4: a command adapting an AT_TIP method that no longer passes the gate.
 fresh
-python3 - "$WORK/tree/$CMDS" <<'PY'
+python3 - "$WORK/tree/$READS" <<'PY'
 import pathlib, re, sys
 file = pathlib.Path(sys.argv[1])
 text = file.read_text()

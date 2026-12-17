@@ -2,6 +2,7 @@ import { render, screen } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { invoke } from "@tauri-apps/api/core";
 import YourStakePanel from "../YourStakePanel";
+import { rejected } from "../../../test/tauri";
 
 beforeEach(() => {
   vi.mocked(invoke).mockReset();
@@ -16,7 +17,7 @@ describe("YourStakePanel", () => {
   it("shows a syncing node as a state, not a read fault", async () => {
     vi.mocked(invoke).mockImplementation((cmd: string) =>
       cmd === "get_staking_view"
-        ? Promise.reject({ code: "DAEMON_SYNCING", message: "daemon is syncing" })
+        ? rejected({ code: "DAEMON_SYNCING", message: "daemon is syncing" })
         : Promise.reject(new Error(`unexpected: ${cmd}`)),
     );
     render(<YourStakePanel />);

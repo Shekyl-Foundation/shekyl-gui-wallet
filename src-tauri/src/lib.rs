@@ -38,6 +38,7 @@ mod account_root;
 mod at_tip;
 mod balance;
 mod chain_constants;
+mod chain_reads;
 mod clipboard;
 mod commands;
 mod contract_error;
@@ -224,9 +225,9 @@ pub fn run() {
             tx_journal::abandon_tx,
             transfer_lookup::get_transfer_by_id,
             // Wallet data
-            commands::get_balance,
-            commands::get_drain_balance,
-            commands::get_staking_view,
+            chain_reads::get_balance,
+            chain_reads::get_drain_balance,
+            chain_reads::get_staking_view,
             commands::get_primary_address,
             send::get_default_fee_priority,
             send::build_pending_tx,

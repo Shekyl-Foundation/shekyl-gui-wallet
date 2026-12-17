@@ -24,6 +24,8 @@ src-tauri/src/
   state.rs            // AppState, network enum
   engine_session.rs   // thin Engine lifecycle shell
   commands.rs         // thin Tauri adaptors (prefer not to grow)
+  at_tip.rs           // the tip gate in front of every chain-state command
+  chain_reads.rs      // get_balance / get_drain_balance / get_staking_view
   transfer_history.rs // send/receive history projection (Serialize DTO)
   transfer_lookup.rs  // get_transfer_by_id (contract id grammar, one side)
   staking_view.rs     // WI-RPC-1 staking read projection

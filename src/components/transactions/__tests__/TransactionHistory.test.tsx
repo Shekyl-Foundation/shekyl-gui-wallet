@@ -2,6 +2,7 @@ import { act, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { invoke } from "@tauri-apps/api/core";
 import TransactionHistory, { type HistoryQuery } from "../TransactionHistory";
+import { rejected } from "../../../test/tauri";
 
 const ALL: HistoryQuery = {
   direction: undefined,
@@ -51,7 +52,7 @@ describe("TransactionHistory", () => {
   it("shows a wallet catching up, not an empty or failed history", async () => {
     vi.mocked(invoke).mockImplementation((cmd: string) =>
       cmd === "get_transfers"
-        ? Promise.reject({
+        ? rejected({
             code: "WALLET_BEHIND",
             message: "syncing: 1200 blocks behind",
             data: { wallet_height: 100, daemon_height: 1300, blocks_behind: 1200 },
