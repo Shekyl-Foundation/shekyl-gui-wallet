@@ -205,6 +205,23 @@ mod tests {
         })
     }
 
+    /// A page reads one object for every refusal: a closed wallet has the
+    /// contract's code beside its sentence, and the command's own failure
+    /// has the sentence alone, with no null fields. Red edit: drop either
+    /// `skip_serializing_if`, and the page is sent a null.
+    #[test]
+    fn every_refusal_is_one_object_with_a_sentence() {
+        let wire = |refusal: GatedError| serde_json::to_value(refusal).expect("serializes");
+        assert_eq!(
+            wire(GatedError::closed()),
+            serde_json::json!({ "code": "WALLET_NOT_OPEN", "message": "No wallet is open" })
+        );
+        assert_eq!(
+            wire("the seal could not be read".into()),
+            serde_json::json!({ "message": "the seal could not be read" })
+        );
+    }
+
     /// The status read closes the wallet only for a node it refuses, met by
     /// core's node read or by the leg's newest pass; says syncing for a
     /// wallet behind by any number of blocks; and leaves every other state

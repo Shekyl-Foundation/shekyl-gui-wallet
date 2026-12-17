@@ -79,8 +79,8 @@ export default function YourStakePanel({ refreshKey }: YourStakePanelProps) {
           setLoad({ kind: "catching-up", state: waiting });
           return;
         }
-        // Operator diagnostics: seal/version/open faults arrive as strings
-        // from the Tauri boundary; keep them in the webview console so a
+        // Operator diagnostics: seal/version/open faults arrive as a
+        // sentence with no contract code; keep them in the webview console so a
         // support session can see *why* the panel is fail-closed without
         // putting protocol detail into the user-facing copy (rule 81/82). The
         // contract's own refusal is written for the person: that one is shown.

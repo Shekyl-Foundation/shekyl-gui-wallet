@@ -66,17 +66,20 @@ describe("TransactionHistory", () => {
   });
 
   /**
-   * A wallet whose scans are failing is refused with what failed, in the
-   * contract's words, and the page shows them. Red edit: read only text and
-   * `Error`s in `loadErrorMessage`, and the reason is lost.
+   * A refused history says why, in the refusal's own sentence: a contract
+   * refusal carries a code beside it, the wallet's own read failure does
+   * not. Red edit: require the code in `loadErrorMessage`, and the second
+   * reason is lost.
    */
-  it("says the contract's reason for a refused history", async () => {
-    const message = "The node did not answer. Start it and try again.";
+  it.each([
+    { code: "DAEMON_UNREACHABLE", message: "The node did not answer. Start it and try again." },
+    { message: "The wallet's history could not be read." },
+  ])("says why a history was refused: $message", async (refusal) => {
     vi.mocked(invoke).mockImplementation((cmd: string) =>
-      cmd === "get_transfers" ? rejected({ code: "DAEMON_UNREACHABLE", message }) : Promise.resolve(null),
+      cmd === "get_transfers" ? rejected(refusal) : Promise.resolve(null),
     );
     render(<TransactionHistory query={ALL} onLookup={() => {}} />);
-    expect(await screen.findByText(message)).toBeInTheDocument();
+    expect(await screen.findByText(refusal.message)).toBeInTheDocument();
     expect(screen.queryByText(/Could not load transactions/)).not.toBeInTheDocument();
   });
 });

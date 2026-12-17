@@ -31,10 +31,10 @@ pub async fn get_balance(state: State<'_, AppState>) -> Result<Balance, GatedErr
 ///
 /// Returns the single wire DTO from [`crate::drain_balance`] — no second
 /// identity map. A closed / not-yet-open wallet is a *non-value*, not a zero:
-/// it returns `Err("No wallet is open")` so the frontend `.catch` renders
+/// it is refused with `WALLET_NOT_OPEN` so the frontend `.catch` renders
 /// "—". An *open* wallet with no P-scan seal is an honest
 /// `Ready { spendable: 0 }`. Transient anchor lag surfaces as `Syncing`; a
-/// non-transient read fault propagates as `Err(String)`.
+/// non-transient read fault is refused with its own sentence.
 #[tauri::command]
 pub async fn get_drain_balance(state: State<'_, AppState>) -> Result<DrainBalance, GatedError> {
     let eng = crate::at_tip::open_at_tip(&state).await?;
@@ -45,7 +45,7 @@ pub async fn get_drain_balance(state: State<'_, AppState>) -> Result<DrainBalanc
 ///
 /// Returns the single wire DTO from [`crate::staking_view`] — no second
 /// identity map. Fail-closed like `get_drain_balance`: a closed wallet and a
-/// corrupt / version-mismatched seal are both `Err(String)` — the frontend
+/// corrupt / version-mismatched seal are both refused — the frontend
 /// `.catch` renders a non-value, never "nothing staked" over a bad read
 /// (rule 82). An open non-staker wallet is an honest all-zero / empty view
 /// from the core.
