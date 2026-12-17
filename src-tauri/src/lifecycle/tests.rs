@@ -464,6 +464,43 @@ async fn a_restore_under_a_name_in_use_says_what_to_do_and_changes_nothing() {
     eng.close().await.expect("it closes");
 }
 
+/// **The height a refresh reports is core's one wallet height.** A wallet
+/// restored at height 500 that has scanned nothing stands at 500, its
+/// birthday floor, as the tip gate, the CLI and the wallet RPC count it; its
+/// scanned count is 0. Red edit: in `wallet_care::synced_height`, return
+/// the ledger's `synced_count`.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_restored_wallet_s_height_is_its_birthday_until_a_scan_passes_it() {
+    let (_dir, state, node) = offline("restore-height").await;
+    let password = engine_session::test_password();
+    let wallet_dir = state.wallet_dir().await.unwrap();
+    let daemon = EngineNode::of(&state, &node).await;
+    let mut eng = state.engine.lock().await;
+    let created = eng
+        .create(&wallet_dir, "w", &password, NetworkType::Testnet, &daemon)
+        .await
+        .expect("a wallet made offline");
+    let words = Zeroizing::new(created.backup.into_mnemonic());
+    eng.close().await.expect("it closes");
+    eng.restore_from_seed(
+        &wallet_dir,
+        "w2",
+        seed_phrase::seed_from_phrase(words.as_str()).unwrap(),
+        &password,
+        500,
+        NetworkType::Testnet,
+        &daemon,
+    )
+    .await
+    .expect("the same words restored at a height");
+    let shared = eng.shared_engine().expect("the wallet is open");
+    let scanned = shared.read().await.ledger().ledger.synced_count();
+    assert_eq!(scanned.expect("a chain count").to_raw(), 0);
+    assert_eq!(crate::wallet_care::synced_height(&shared).await, 500);
+    drop(shared);
+    eng.close().await.expect("it closes");
+}
+
 /// **With a wallet open, the node it uses does not change under it.**
 /// The open wallet's engine keeps the node it was opened on, so a
 /// change of node is refused in words until the wallet is closed;

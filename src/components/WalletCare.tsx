@@ -23,7 +23,7 @@ function scanSentence(
   label: string,
   result: { blocks_processed: number; transfers_detected: number; synced_height: number },
 ): string {
-  // `synced_height` is the contract's count (`LedgerBlock::synced_count`).
+  // `synced_height` is the contract's count (core's `Engine::wallet_position`).
   const block = blockNumberOfCount(result.synced_height);
   const where =
     block === null ? "nothing scanned yet" : `synced to block ${block.toLocaleString()}`;
