@@ -13,7 +13,8 @@
 //! aggregate (`shekyl_wallet_contract::shard_view::fetch_shard_view`, the
 //! same call `shekyl-wallet-rpc` serves), and this edge draws candidate.v1
 //! from it because a page cannot. The daemon's refusals arrive as the
-//! contract's codes — `SHARD_STILL_OPEN`, `SHARD_UNAVAILABLE`,
+//! contract's codes — `SHARD_STILL_OPEN`, `SHARD_NOT_FINAL`,
+//! `SHARD_NO_HOLDER`, `SHARD_UNAVAILABLE`, `SHARD_VIEW_BUSY`,
 //! `SHARD_VIEW_NOT_OFFERED` — so a card shows a state, never an empty frame.
 
 use base64::{engine::general_purpose::STANDARD, Engine as _};
@@ -29,7 +30,7 @@ use crate::shard_visual::{
     cache_digest, cache_dir_in, recipe_for, render_cached, DEFAULT_SIZE, MAX_SIZE, MIN_SIZE,
 };
 use crate::state::AppState;
-use shekyl_rpc_client::wire::archival::{Coverage, CoverageShard};
+use shekyl_rpc_client::wire::archival::{Coverage, CoverageShard, UnfinalShard};
 use shekyl_rpc_client::wire::ShardCoverage;
 use shekyl_rpc_types::kinds::NoParams;
 use shekyl_units::AtomicUnitsString;
@@ -45,6 +46,28 @@ pub struct ShardCoverageList {
     pub budget_atomic: Option<AtomicUnitsString>,
     pub sigma_work_milli: Option<u64>,
     pub shards: Vec<ShardCoverageRow>,
+    /// The shards that have closed and are not final yet, outside the list a
+    /// bond can hold.
+    pub unfinal_shards: Vec<UnfinalShardRow>,
+}
+
+/// A closed shard the chain can still undo: nobody holds it before
+/// `final_height`.
+#[derive(Debug, Serialize)]
+pub struct UnfinalShardRow {
+    pub shard_id: u64,
+    pub closing_height: u64,
+    pub final_height: u64,
+}
+
+impl From<UnfinalShard> for UnfinalShardRow {
+    fn from(row: UnfinalShard) -> Self {
+        Self {
+            shard_id: row.id.0,
+            closing_height: row.closing_height.0,
+            final_height: row.final_height.0,
+        }
+    }
 }
 
 /// One shard on this edge. The profit is an `AtomicUnitsString` (the
@@ -54,7 +77,8 @@ pub struct ShardCoverageList {
 pub struct ShardCoverageRow {
     pub shard_id: u64,
     pub bonded_count: u64,
-    pub served_count: u64,
+    /// `null` for a shard no settlement pass has priced, never zero.
+    pub served_count: Option<u64>,
     pub freeze_height: u64,
     pub join_scarcity_micro: u64,
     pub expected_profit_atomic: Option<AtomicUnitsString>,
@@ -65,7 +89,7 @@ impl From<CoverageShard> for ShardCoverageRow {
         Self {
             shard_id: row.id.0,
             bonded_count: row.bonded_count.0,
-            served_count: row.served_count.0,
+            served_count: row.served_count.0.map(|count| count.0),
             freeze_height: row.freeze_height.0,
             join_scarcity_micro: row.scarcity.0,
             expected_profit_atomic: row.profit.0,
@@ -150,6 +174,7 @@ fn coverage_list_from_rpc(res: Coverage) -> ShardCoverageList {
         budget_atomic: res.budget.0,
         sigma_work_milli: res.work.0.map(|w| w.0),
         shards,
+        unfinal_shards: res.unfinal.into_iter().map(UnfinalShardRow::from).collect(),
     }
 }
 
@@ -222,6 +247,7 @@ mod tests {
                 "scarcity": 1,
                 "profit": profit,
             }],
+            "unfinal": [],
         }))
         .expect("a 4.0 coverage reply")
     }
@@ -264,5 +290,44 @@ mod tests {
             let profit = &row["expected_profit_atomic"];
             assert!(profit.is_null() || profit.is_string(), "{profit}");
         }
+        // The vector holds a shard no pass has priced and one not final.
+        let served = |i: usize| &v["shards"][i]["served_count"];
+        assert!(served(0).is_u64(), "{v}");
+        assert!(served(1).is_null(), "an unpriced shard is not zero: {v}");
+        let unfinal = &v["unfinal_shards"][0];
+        for field in ["shard_id", "closing_height", "final_height"] {
+            assert!(unfinal[field].is_u64(), "{field}: {unfinal}");
+        }
+    }
+
+    /// The page reads these fields of the refusal's `data` by name
+    /// (`src/lib/shardFetch.ts`). Red edit: drop `data` in
+    /// `ContractError::from_rpc`.
+    #[test]
+    fn a_refused_view_carries_what_the_card_reads() {
+        use shekyl_rpc_types::shard_refusal::{AttemptOutcome, FetchFailed};
+        let failed = FetchFailed::new(1, vec![AttemptOutcome::Timeout, AttemptOutcome::Missing])
+            .expect("one holder, two attempts");
+        let summary = failed.summary();
+        let refused = |err| serde_json::to_value(ContractError::from_rpc(err)).unwrap();
+
+        let unavailable = refused(WalletRpcError::ShardUnavailable {
+            shard_id: 7,
+            failed,
+        });
+        assert_eq!(unavailable["code"], "SHARD_UNAVAILABLE");
+        assert_eq!(unavailable["data"]["detail"], summary.as_str());
+
+        let not_final = refused(WalletRpcError::ShardNotFinal {
+            shard_id: 7,
+            close_height: 868,
+            final_height: 1_588,
+            current_height: 947,
+        });
+        assert_eq!(not_final["code"], "SHARD_NOT_FINAL");
+        assert_eq!(not_final["data"]["final_height"], 1_588);
+
+        let no_holder = refused(WalletRpcError::ShardNoHolder { shard_id: 7 });
+        assert_eq!(no_holder["code"], "SHARD_NO_HOLDER");
     }
 }

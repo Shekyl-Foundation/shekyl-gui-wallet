@@ -1,60 +1,23 @@
 import { describe, expect, it } from "vitest";
-import { fetchFailure, finality, outcomeWords, triedWords } from "../shardFetch";
+import { fetchSummary, finalHeight } from "../shardFetch";
 
-const data = {
-  shard_id: 2,
-  holders: 2,
-  attempts: 3,
-  outcomes: ["timeout", "timeout", "missing"],
-  detail: "Two holders were asked and neither sent the archive.",
-};
-
-describe("fetchFailure", () => {
-  it("keeps holders and attempts apart, and the outcomes in order", () => {
-    const failure = fetchFailure({ code: "SHARD_UNAVAILABLE", message: "m", data });
-    expect(failure).toEqual({
-      summary: data.detail,
-      holders: 2,
-      attempts: 3,
-      outcomes: ["timeout", "timeout", "missing"],
-    });
-    expect(failure && triedWords(failure)).toBe("3 attempts, 2 holders");
-    expect(triedWords({ summary: "", holders: 1, attempts: 1, outcomes: [] })).toBe("1 attempt, 1 holder");
-  });
-
-  it("is null for a refusal without the whole explanation, never a guessed count", () => {
-    for (const bad of [
-      undefined,
-      null,
-      { detail: "x" },
-      { ...data, holders: "2" },
-      { ...data, attempts: -1 },
-      { ...data, outcomes: ["timeout", 7] },
-      { ...data, detail: undefined },
-    ]) {
-      expect(fetchFailure({ code: "SHARD_UNAVAILABLE", message: "m", data: bad })).toBeNull();
+describe("fetchSummary", () => {
+  it("is core's sentence, or null when the refusal carries none", () => {
+    const detail = "2 holders tried in 3 attempts: no answer in time; no answer in time; did not have the shard";
+    expect(fetchSummary({ code: "SHARD_UNAVAILABLE", message: "m", data: { detail } })).toBe(detail);
+    for (const bad of [undefined, null, {}, { detail: "" }, { detail: 7 }]) {
+      expect(fetchSummary({ code: "SHARD_UNAVAILABLE", message: "m", data: bad })).toBeNull();
     }
-    expect(fetchFailure("text")).toBeNull();
+    expect(fetchSummary("text")).toBeNull();
   });
 });
 
-describe("outcomeWords", () => {
-  it("says a known outcome in plain words and never shows an unknown word", () => {
-    expect(outcomeWords("timeout")).toBe("timed out");
-    expect(outcomeWords("missing")).toBe("did not have this archive");
-    for (const unknown of ["new-word", "constructor", ""]) {
-      expect(outcomeWords(unknown)).toBe("failed for another reason");
+describe("finalHeight", () => {
+  it("is the block, or null when the refusal names none", () => {
+    expect(finalHeight({ data: { final_height: 1588 } })).toBe(1588);
+    for (const bad of [{}, { final_height: "1588" }, { final_height: -1 }, { final_height: 1.5 }]) {
+      expect(finalHeight({ data: bad })).toBeNull();
     }
-  });
-});
-
-describe("finality", () => {
-  it("reads both heights, or neither", () => {
-    expect(finality({ data: { final_height: 1588, current_height: 1000 } })).toEqual({
-      finalHeight: 1588,
-      currentHeight: 1000,
-    });
-    expect(finality({ data: { final_height: 1588 } })).toBeNull();
-    expect(finality("text")).toBeNull();
+    expect(finalHeight("text")).toBeNull();
   });
 });

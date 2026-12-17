@@ -222,17 +222,19 @@ describe("Shards", () => {
     renderShards();
     await user.click(await screen.findByRole("button", { name: /Archive #2/i }));
     expect(await screen.findByText(words)).toBeInTheDocument();
-    expect(screen.queryByLabelText("How each attempt ended")).toBeNull();
+    expect(screen.queryByText(/could not be fetched/)).toBeNull();
   });
 
-  it("explains a failed fetch in full: the summary, the counts and each attempt in order", async () => {
+  // Red edit: drop the summary, and the card says only that it failed.
+  it("explains a failed fetch in full, in core's words", async () => {
     const user = userEvent.setup();
+    const detail = "2 holders tried in 3 attempts: no answer in time; no answer in time; did not have the shard";
     const data = {
       shard_id: 2,
       holders: 2,
-      attempts: 4,
-      outcomes: ["timeout", "missing", "timeout", "a-word-from-a-later-core"],
-      detail: "Two holders were asked and neither sent the archive.",
+      attempts: 3,
+      outcomes: ["timeout", "timeout", "missing"],
+      detail,
     };
     vi.mocked(invoke).mockImplementation(answering((cmd: string) => {
       if (cmd === "list_shards") return SAMPLE_LIST;
@@ -241,15 +243,9 @@ describe("Shards", () => {
     }));
     renderShards();
     await user.click(await screen.findByRole("button", { name: /Archive #2/i }));
-    expect(await screen.findByText(data.detail)).toBeInTheDocument();
-    expect(screen.getByText("4 attempts, 2 holders")).toBeInTheDocument();
-    const attempts = within(screen.getByLabelText("How each attempt ended")).getAllByRole("listitem");
-    expect(attempts.map((li) => li.textContent)).toEqual([
-      "timed out",
-      "did not have this archive",
-      "timed out",
-      "failed for another reason",
-    ]);
+    expect(
+      await screen.findByText(`This archive could not be fetched: ${detail}. Try again later.`),
+    ).toBeInTheDocument();
   });
 
   it("lists a closed archive with the block it is final from, and no card to pick", async () => {

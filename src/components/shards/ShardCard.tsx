@@ -3,7 +3,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { AlertTriangle, Clock, Hourglass, ImageIcon, Loader2, UserX, WifiOff } from "lucide-react";
 import { describeError } from "../../lib/errors";
 import { formatSklCompact } from "../../lib/format";
-import { fetchFailure, finality, outcomeWords, triedWords, type FetchFailure } from "../../lib/shardFetch";
+import { fetchSummary, finalHeight } from "../../lib/shardFetch";
 import {
   SHARD_NO_HOLDER,
   SHARD_NOT_FINAL,
@@ -33,7 +33,7 @@ export type ShardFrame =
   | { kind: "still_open" }
   | { kind: "not_final"; finalHeight: number | null }
   | { kind: "no_holder" }
-  | { kind: "unavailable"; message: string; failure: FetchFailure | null }
+  | { kind: "unavailable"; message: string }
   | { kind: "busy" }
   | { kind: "not_offered"; message: string }
   | { kind: "fault"; message: string };
@@ -48,11 +48,11 @@ function frameFromRefusal(err: unknown): ShardFrame {
     case SHARD_STILL_OPEN:
       return { kind: "still_open" };
     case SHARD_NOT_FINAL:
-      return { kind: "not_final", finalHeight: finality(err)?.finalHeight ?? null };
+      return { kind: "not_final", finalHeight: finalHeight(err) };
     case SHARD_NO_HOLDER:
       return { kind: "no_holder" };
     case SHARD_UNAVAILABLE:
-      return { kind: "unavailable", message, failure: fetchFailure(err) };
+      return { kind: "unavailable", message: fetchSummary(err) ?? message };
     case SHARD_VIEW_BUSY:
       return { kind: "busy" };
     case SHARD_VIEW_NOT_OFFERED:
@@ -215,8 +215,8 @@ export default function ShardCard({
 
 /**
  * Why there is no picture, in words on the card, for the states that name a
- * next step. A failed fetch gives the whole explanation: the wallet's
- * summary, how much was tried, and how each attempt ended, in order.
+ * next step. A failed fetch gives core's whole account: how many holders
+ * were tried, in how many attempts, and how each attempt ended.
  */
 function ShardFrameWords({ frame }: { frame: ShardFrame }) {
   switch (frame.kind) {
@@ -243,19 +243,7 @@ function ShardFrameWords({ frame }: { frame: ShardFrame }) {
       );
     case "unavailable":
       return (
-        <div className="space-y-1 text-xs text-amber-200">
-          <p>{frame.failure?.summary ?? frame.message}</p>
-          {frame.failure && (
-            <>
-              <p className="text-purple-300">{triedWords(frame.failure)}</p>
-              <ol className="list-inside list-decimal text-purple-300" aria-label="How each attempt ended">
-                {frame.failure.outcomes.map((outcome, i) => (
-                  <li key={i}>{outcomeWords(outcome)}</li>
-                ))}
-              </ol>
-            </>
-          )}
-        </div>
+        <p className="text-xs text-amber-200">This archive could not be fetched: {frame.message}. Try again later.</p>
       );
     case "idle":
     case "fetching":
