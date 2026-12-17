@@ -27,15 +27,19 @@
 //! ([`standing`]): the header says syncing while the wallet is behind, and
 //! a node this wallet refuses closes the wallet.
 
+use std::future::Future;
+use std::sync::Arc;
+
 use serde::Serialize;
 use shekyl_engine_core::engine::sync::{TipPosition, TipRefusal};
 use shekyl_engine_core::Engine;
 use shekyl_types::BlockCount;
 use shekyl_wallet_contract::error::WalletRpcError;
+use tokio::sync::MutexGuard;
 
 use crate::contract_error::ContractError;
 use crate::engine_errors::{is_identity_failure, is_identity_refusal, map_tip_refusal};
-use crate::engine_session::SharedEngine;
+use crate::engine_session::{EngineSession, SharedEngine};
 use crate::state::AppState;
 
 /// Pass the gate for `shared`, or the contract's refusal.
@@ -74,6 +78,11 @@ impl GatedError {
         }
     }
 
+    /// Whether this is the refusal for no wallet open.
+    pub(crate) fn is_closed(&self) -> bool {
+        self.code == Some(WalletRpcError::WalletNotOpen.code().name())
+    }
+
     fn contract(err: ContractError) -> Self {
         Self {
             code: Some(err.code),
@@ -103,32 +112,51 @@ impl From<&str> for GatedError {
     }
 }
 
-/// Pass the gate for the wallet open in `state`. The engine is cloned out
-/// of the session and the session lock let go before the wait.
-pub(crate) async fn reached_in(state: &AppState) -> Result<(), GatedError> {
-    let shared = state.engine.lock().await.shared_engine();
-    let Some(shared) = shared else {
-        return Err(GatedError::closed());
-    };
-    reached(&shared)
-        .await
-        .map_err(|refusal| GatedError::contract(ContractError::from_rpc(refusal)))
-}
-
 /// The open wallet, after the gate. A closed wallet is refused before the
 /// wait and again after it: the wallet can close while the leg catches up.
 pub(crate) async fn open_at_tip(
     state: &AppState,
-) -> Result<tokio::sync::MutexGuard<'_, crate::engine_session::EngineSession>, GatedError> {
+) -> Result<MutexGuard<'_, EngineSession>, GatedError> {
+    open_at_tip_with(state, |shared| async move { reached(&shared).await }).await
+}
+
+/// [`open_at_tip`], with the gate given, so a test can close and open
+/// wallets while it waits.
+///
+/// The gate waits without the session lock, so the wallet it passed can
+/// close and another open before the lock is taken again. The session is
+/// returned only while it holds the engine that passed; a wallet opened
+/// meanwhile passes the gate in its turn, and none is read unchecked.
+pub(crate) async fn open_at_tip_with<G, F>(
+    state: &AppState,
+    mut gate: G,
+) -> Result<MutexGuard<'_, EngineSession>, GatedError>
+where
+    G: FnMut(SharedEngine) -> F,
+    F: Future<Output = Result<(), WalletRpcError>>,
+{
     if !*state.wallet_open.read().await {
         return Err(GatedError::closed());
     }
-    reached_in(state).await?;
-    let session = state.engine.lock().await;
-    if !session.is_open() {
-        return Err(GatedError::closed());
+    let mut shared = state
+        .engine
+        .lock()
+        .await
+        .shared_engine()
+        .ok_or_else(GatedError::closed)?;
+    loop {
+        let gated = Arc::downgrade(&shared);
+        // The gate takes the engine and drops it, so a close that comes
+        // after the wait is not refused for a clone held here.
+        gate(shared)
+            .await
+            .map_err(|refusal| GatedError::contract(ContractError::from_rpc(refusal)))?;
+        let session = state.engine.lock().await;
+        if session.holds(&gated) {
+            return Ok(session);
+        }
+        shared = session.shared_engine().ok_or_else(GatedError::closed)?;
     }
-    Ok(session)
 }
 
 /// Where the open wallet stands against its node, as the status read shows

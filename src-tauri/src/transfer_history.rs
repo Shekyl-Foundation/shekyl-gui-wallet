@@ -226,14 +226,11 @@ pub async fn get_transfers(
         since_height,
         attribution,
     };
-    if !*app.wallet_open.read().await {
-        return Ok(Transfers { transfers: vec![] });
-    }
-    crate::at_tip::reached_in(&app).await?;
-    let eng = app.engine.lock().await;
-    if !eng.is_open() {
-        return Ok(Transfers { transfers: vec![] });
-    }
+    let eng = match crate::at_tip::open_at_tip(&app).await {
+        Ok(eng) => eng,
+        Err(refusal) if refusal.is_closed() => return Ok(Transfers { transfers: vec![] }),
+        Err(refusal) => return Err(refusal),
+    };
     let transfers = eng
         .list_transfers()
         .await?

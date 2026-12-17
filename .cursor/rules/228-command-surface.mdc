@@ -28,7 +28,8 @@ by `scripts/ci/check_command_surface.sh`, in four legs:
 4. **Tip gate.** The contract marks each method `gate: AT_TIP` or
    `gate: NONE`. A command that adapts an `AT_TIP` method — by name, by
    `RENAME`, or as any input of a `COMPOSITE` — passes the tip gate in its
-   body (`at_tip::reached` or `at_tip::reached_in`), after checking its own
+   body (`at_tip::reached`, or `at_tip::open_at_tip`, which also returns the
+   session only while it holds the wallet that passed), after checking its own
    parameters and before it reads anything; a command that adapts only
    `NONE` methods does not. `SHELL` commands adapt no method and are not
    judged. A `SPECIFIED` method with no gate fails the check closed.

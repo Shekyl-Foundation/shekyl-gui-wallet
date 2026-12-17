@@ -120,6 +120,53 @@ async fn a_refusal_closes_only_the_wallet_it_was_read_for() {
     assert!(!*state.wallet_open.read().await);
 }
 
+/// **A gated read has only a wallet that passed the gate.** The gate waits
+/// without the session lock, so the wallet it passed can close and another
+/// open before the read takes the session; that one passes the gate too
+/// before the read has it. Red edit: return the session in
+/// `open_at_tip_with` when any wallet is open, without the `holds` check.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_gated_read_has_only_a_wallet_that_passed_the_gate() {
+    let (_dir, state, node) = offline("gate-reopen").await;
+    let password = engine_session::test_password();
+    {
+        let mut eng = state.engine.lock().await;
+        let daemon = EngineNode::of(&state, &node).await;
+        let wallet_dir = state.wallet_dir().await.unwrap();
+        eng.create(&wallet_dir, "w", &password, NetworkType::Testnet, &daemon)
+            .await
+            .expect("a wallet made offline");
+    }
+    assert!(close_wallet_in(&state, &node).await.expect("it closes"));
+    open_wallet_in(&state, &node, "w".into(), password.clone())
+        .await
+        .expect("the wallet opens");
+
+    let mut gated = Vec::new();
+    let session = crate::at_tip::open_at_tip_with(&state, |shared| {
+        gated.push(Arc::downgrade(&shared));
+        let reopen = gated.len() == 1;
+        let (state, node, password) = (&state, &node, password.clone());
+        async move {
+            drop(shared);
+            if reopen {
+                assert!(close_wallet_in(state, node).await.expect("it closes"));
+                open_wallet_in(state, node, "w".into(), password)
+                    .await
+                    .expect("it opens again, on an engine of its own");
+            }
+            Ok(())
+        }
+    })
+    .await
+    .expect("the wallet open now passes");
+    assert_eq!(gated.len(), 2, "the wallet opened meanwhile was gated");
+    assert!(session.holds(&gated[1]), "the read has the one that passed");
+    assert!(!session.holds(&gated[0]));
+    drop(session);
+    assert!(close_wallet_in(&state, &node).await.expect("it closes"));
+}
+
 /// **A close whose save cannot land leaves the wallet open, as it was.**
 /// The state file is written whole and renamed into place; a directory
 /// standing where it goes refuses that rename, for any account, root

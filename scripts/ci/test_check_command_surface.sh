@@ -181,7 +181,7 @@ file = pathlib.Path(sys.argv[1])
 text = file.read_text()
 body = re.search(r'^pub async fn get_balance\(.*?^\}', text, re.S | re.M)
 assert body, "get_balance body"
-cut = re.sub(r'^.*at_tip::(reached(_in)?|open_at_tip)\(.*\n', '', body.group(0), count=1, flags=re.M)
+cut = re.sub(r'^.*at_tip::(reached|open_at_tip)\(.*\n', '', body.group(0), count=1, flags=re.M)
 assert cut != body.group(0), "get_balance passes no gate to remove"
 file.write_text(text[: body.start()] + cut + text[body.end() :])
 PY
@@ -196,7 +196,7 @@ file = pathlib.Path(sys.argv[1])
 text = file.read_text()
 body = re.search(r'^pub async fn get_balance\(.*?^\}', text, re.S | re.M)
 assert body, "get_balance body"
-cut = re.sub(r'[^\n]*at_tip::(reached(_in)?|open_at_tip)\([^\n]*', sys.argv[2], body.group(0), count=1)
+cut = re.sub(r'[^\n]*at_tip::(reached|open_at_tip)\([^\n]*', sys.argv[2], body.group(0), count=1)
 assert cut != body.group(0), "get_balance passes no gate to comment out"
 file.write_text(text[: body.start()] + cut + text[body.end() :])
 PY
@@ -205,8 +205,8 @@ done
 
 # Leg 4: a command adapting only NONE methods that refuses behind the gate.
 fresh
-sed -i 's|^pub async fn get_primary_address(state: State<.*{$|&\n    crate::at_tip::reached_in(\&state).await?;|' "$WORK/tree/$CMDS"
-grep -q 'at_tip::reached_in' <(sed -n '/^pub async fn get_primary_address(/,/^}/p' "$WORK/tree/$CMDS") \
+sed -i 's|^pub async fn get_primary_address(state: State<.*{$|&\n    let _gated = crate::at_tip::open_at_tip(\&state).await?;|' "$WORK/tree/$CMDS"
+grep -q 'at_tip::open_at_tip' <(sed -n '/^pub async fn get_primary_address(/,/^}/p' "$WORK/tree/$CMDS") \
   || { echo "FAIL: the NONE-gate probe did not land in get_primary_address" >&2; failed=1; }
 expect "a gate: NONE command that passes the tip gate" 1 "GATE    get_primary_address"
 
