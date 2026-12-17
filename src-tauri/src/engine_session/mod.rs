@@ -15,7 +15,7 @@
 //! `{name}.wallet` + `{name}.wallet.keys` under the configured wallet dir.
 
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, OnceLock};
+use std::sync::{Arc, OnceLock, Weak};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use crate::engine_daemon::{make_daemon, EngineNode};
@@ -48,6 +48,10 @@ use tasks::{wrap_and_start_tasks, OpenTasks};
 
 /// Shared Engine handle (same shape as wallet-rpc `SharedEngine`).
 pub type SharedEngine = Arc<RwLock<Engine<SoloSigner>>>;
+
+/// A name for one open engine that does not keep it open: a close takes the
+/// engine back whoever holds one.
+pub(crate) type WeakEngine = Weak<RwLock<Engine<SoloSigner>>>;
 
 /// The Tor a stake's serving host runs, named once when the app starts:
 /// the bundled one, or none, and then core discovers one (`TorFile`).
@@ -117,6 +121,14 @@ impl EngineSession {
     /// take the engine's own read guard (the same shape as wallet-rpc).
     pub fn shared_engine(&self) -> Option<SharedEngine> {
         self.engine.clone()
+    }
+
+    /// Whether `engine` is the one open now. The `Weak` keeps its address
+    /// from being used again, so another wallet's engine never matches.
+    pub(crate) fn holds(&self, engine: &WeakEngine) -> bool {
+        self.engine
+            .as_ref()
+            .is_some_and(|open| std::ptr::eq(Arc::as_ptr(open), engine.as_ptr()))
     }
 
     /// The open wallet's network, `None` with no wallet open.

@@ -7,6 +7,8 @@
 //! caught up, from one read through one door, or why the node refuses this
 //! wallet when it refuses every read.
 
+use std::sync::Arc;
+
 use serde::Serialize;
 use tauri::State;
 
@@ -62,18 +64,25 @@ pub async fn get_wallet_status(
     // A node this wallet refuses closes the wallet here, the same close a
     // lock uses: the open returned without one, against a node that was
     // away, so this read is what meets the refusal. The session lock is let
-    // go before core is asked.
+    // go before core is asked, so the close names the engine it was asked
+    // about: a wallet opened meanwhile is not the one refused.
     let shared = state.engine.lock().await.shared_engine();
-    let standing = match shared {
-        Some(shared) => Some(crate::at_tip::standing(&shared).await),
-        None => None,
-    };
-    let catching_up = matches!(standing, Some(Standing::CatchingUp));
-    if let Some(Standing::RefusesNode(words)) = standing {
-        warn!(error = %words, "the wallet refuses its node; closing it");
-        // A close that cannot finish leaves the wallet open, and the next
-        // status read meets the same refusal and closes it then.
-        let _ = crate::lifecycle::close_wallet_in(&state, &node).await;
+    let mut catching_up = false;
+    if let Some(shared) = shared {
+        let standing = crate::at_tip::standing(&shared).await;
+        // Let go before the close, which needs the engine to itself.
+        let asked = Arc::downgrade(&shared);
+        drop(shared);
+        match standing {
+            Standing::CatchingUp => catching_up = true,
+            Standing::NotBehind => {}
+            Standing::RefusesNode(words) => {
+                warn!(error = %words, "the wallet refuses its node; closing it");
+                // A close that cannot finish leaves the wallet open, and the
+                // next status read meets the same refusal and closes it then.
+                let _ = crate::lifecycle::close_refused_wallet(&state, &node, &asked).await;
+            }
+        }
     }
     let door = daemon_rpc::node_door(&state, &node).await;
     let wallet_open = *state.wallet_open.read().await;

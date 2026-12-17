@@ -80,6 +80,46 @@ async fn a_close_another_task_holds_leaves_the_wallet_open_as_it_was() {
     assert!(close_wallet_in(&state, &node).await.expect("it closes"));
 }
 
+/// **A refused node closes the wallet that met it, and no other.** The status
+/// read asks core without the session guard, so the wallet it asked about
+/// can be closed and another opened before the answer. The second wallet
+/// stays open; a refusal of the second closes it. Red edit: drop the `holds`
+/// check in `close_refused_wallet`.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_refusal_closes_only_the_wallet_it_was_read_for() {
+    let (_dir, state, node) = offline("close-refused").await;
+    let password = engine_session::test_password();
+    {
+        let mut eng = state.engine.lock().await;
+        let daemon = EngineNode::of(&state, &node).await;
+        let wallet_dir = state.wallet_dir().await.unwrap();
+        eng.create(&wallet_dir, "w", &password, NetworkType::Testnet, &daemon)
+            .await
+            .expect("a wallet made offline");
+    }
+    let open_now = || async {
+        let shared = state.engine.lock().await.shared_engine();
+        Arc::downgrade(&shared.expect("a wallet is open"))
+    };
+    let first = open_now().await;
+    assert!(close_wallet_in(&state, &node).await.expect("it closes"));
+    open_wallet_in(&state, &node, "w".into(), password)
+        .await
+        .expect("it opens again, on an engine of its own");
+
+    assert!(!close_refused_wallet(&state, &node, &first)
+        .await
+        .expect("nothing to close"));
+    assert!(state.engine.lock().await.is_open(), "the open one stays");
+
+    let second = open_now().await;
+    assert!(close_refused_wallet(&state, &node, &second)
+        .await
+        .expect("the refused one closes"));
+    assert!(!state.engine.lock().await.is_open());
+    assert!(!*state.wallet_open.read().await);
+}
+
 /// **A close whose save cannot land leaves the wallet open, as it was.**
 /// The state file is written whole and renamed into place; a directory
 /// standing where it goes refuses that rename, for any account, root

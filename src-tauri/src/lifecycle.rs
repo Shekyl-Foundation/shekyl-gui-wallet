@@ -233,8 +233,32 @@ pub(crate) async fn close_wallet_in(
     state: &AppState,
     node: &Arc<DaemonManager>,
 ) -> Result<bool, String> {
-    // The session guard, held until the manager has been told.
-    let mut eng = state.engine.lock().await;
+    let eng = state.engine.lock().await;
+    close_guarded(state, node, eng).await
+}
+
+/// Close the wallet whose engine is `refused`, for a node it refuses. The
+/// refusal was read without the session guard: if that wallet has closed
+/// since, whatever is open now is another wallet and stays open.
+pub(crate) async fn close_refused_wallet(
+    state: &AppState,
+    node: &Arc<DaemonManager>,
+    refused: &engine_session::WeakEngine,
+) -> Result<bool, String> {
+    let eng = state.engine.lock().await;
+    if !eng.holds(refused) {
+        return Ok(false);
+    }
+    close_guarded(state, node, eng).await
+}
+
+/// Close what the session holds, under its guard, held until the manager
+/// has been told.
+async fn close_guarded(
+    state: &AppState,
+    node: &Arc<DaemonManager>,
+    mut eng: tokio::sync::MutexGuard<'_, engine_session::EngineSession>,
+) -> Result<bool, String> {
     let closed = eng.close().await;
     // A close that could not finish left the wallet open, and the flags say
     // so; the refusal is returned for the page to show.
