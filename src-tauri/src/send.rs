@@ -307,11 +307,13 @@ pub async fn build_pending_tx(
     rid: Option<String>,
 ) -> Result<BuiltPendingTx, SendError> {
     let request = tx_request(address, amount, &priority, rid.as_deref())?;
-    let shared = shared_engine(&state).await?;
-    crate::at_tip::reached(&shared)
+    let gated = crate::at_tip::reached(shared_engine(&state).await?)
         .await
         .map_err(|e| SendError::from_contract(e, Reservation::Gone))?;
-    let engine = shared.read().await;
+    let engine = gated
+        .read()
+        .await
+        .map_err(|e| SendError::from_contract(e, Reservation::Gone))?;
     let pending = engine
         .build_pending_tx(&request)
         .await

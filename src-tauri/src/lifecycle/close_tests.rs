@@ -143,7 +143,7 @@ async fn a_gated_read_has_only_a_wallet_that_passed_the_gate() {
         .expect("the wallet opens");
 
     let mut gated = Vec::new();
-    let session = crate::at_tip::open_at_tip_with(&state, |shared| {
+    let open = crate::at_tip::open_at_tip_with(&state, |shared| {
         gated.push(Arc::downgrade(&shared));
         let reopen = gated.len() == 1;
         let (state, node, password) = (&state, &node, password.clone());
@@ -155,15 +155,18 @@ async fn a_gated_read_has_only_a_wallet_that_passed_the_gate() {
                     .await
                     .expect("it opens again, on an engine of its own");
             }
-            Ok(())
+            Ok::<(), shekyl_wallet_contract::error::WalletRpcError>(())
         }
     })
     .await
     .expect("the wallet open now passes");
     assert_eq!(gated.len(), 2, "the wallet opened meanwhile was gated");
-    assert!(session.holds(&gated[1]), "the read has the one that passed");
-    assert!(!session.holds(&gated[0]));
-    drop(session);
+    assert!(
+        open.session().holds(&gated[1]),
+        "the read has the one that passed"
+    );
+    assert!(!open.session().holds(&gated[0]));
+    drop(open);
     assert!(close_wallet_in(&state, &node).await.expect("it closes"));
 }
 

@@ -84,10 +84,10 @@ pub async fn drain(
             "the amount must be greater than zero",
         ));
     }
-    let shared = open_engine(&state).await?;
-    crate::at_tip::reached(&shared)
+    let shared = crate::at_tip::reached(open_engine(&state).await?)
         .await
-        .map_err(ContractError::from_rpc)?;
+        .map_err(ContractError::from_rpc)?
+        .into_engine();
     let outcome = StakeFacade::drain_to_principal(shared, payment)
         .await
         .map_err(ContractError::from_engine)?;
@@ -100,10 +100,10 @@ pub async fn unstake(state: State<'_, AppState>) -> Result<UnstakeReceipt, Contr
     // clone of "this computer"'s one connection: a peer check latched since
     // refuses its first call without a dial (`-29213`), and the withdraw of
     // a planned stake, which calls nothing, goes ahead (Rick, 2026-12-10).
-    let shared = open_engine(&state).await?;
-    crate::at_tip::reached(&shared)
+    let shared = crate::at_tip::reached(open_engine(&state).await?)
         .await
-        .map_err(ContractError::from_rpc)?;
+        .map_err(ContractError::from_rpc)?
+        .into_engine();
     let outcome = StakeFacade::unstake(shared)
         .await
         .map_err(ContractError::from_engine)?;
@@ -112,10 +112,10 @@ pub async fn unstake(state: State<'_, AppState>) -> Result<UnstakeReceipt, Contr
 
 #[tauri::command]
 pub async fn collect_unstaked(state: State<'_, AppState>) -> Result<CollectReceipt, ContractError> {
-    let shared = open_engine(&state).await?;
-    crate::at_tip::reached(&shared)
+    let shared = crate::at_tip::reached(open_engine(&state).await?)
         .await
-        .map_err(ContractError::from_rpc)?;
+        .map_err(ContractError::from_rpc)?
+        .into_engine();
     let outcome = StakeFacade::collect_unstaked(shared)
         .await
         .map_err(ContractError::from_engine)?;

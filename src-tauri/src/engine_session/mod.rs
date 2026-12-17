@@ -123,6 +123,11 @@ impl EngineSession {
         self.engine.clone()
     }
 
+    /// The open engine, borrowed for a read under the session lock.
+    pub(crate) fn engine(&self) -> Option<&SharedEngine> {
+        self.engine.as_ref()
+    }
+
     /// Whether `engine` is the one open now. The `Weak` keeps its address
     /// from being used again, so another wallet's engine never matches.
     pub(crate) fn holds(&self, engine: &WeakEngine) -> bool {
@@ -557,13 +562,11 @@ impl EngineSession {
     /// distinct on [`Self::staking_view`].
     ///
     /// Small synchronous file I/O on the staking leg, hence `block_in_place`.
-    pub async fn balance_view(&self) -> Result<BalanceView, String> {
-        let shared = self
-            .engine
-            .as_ref()
-            .ok_or_else(|| "No wallet is open".to_string())?;
-        let g = shared.read().await;
-        tokio::task::block_in_place(|| g.stake().balance_view()).map_err(|e| e.to_string())
+    ///
+    /// Read under the guard the tip gate's pass was checked with
+    /// ([`crate::at_tip::OpenAtTip::read`]).
+    pub(crate) fn balance_view(engine: &Engine<SoloSigner>) -> Result<BalanceView, String> {
+        tokio::task::block_in_place(|| engine.stake().balance_view()).map_err(|e| e.to_string())
     }
 
     /// F-D2 aggregate drainable-`P` read (DS-PR-3 PR-B; `ARCHIVAL_DRAIN_SEND_FD2.md`
@@ -609,27 +612,22 @@ impl EngineSession {
     ///
     /// Projection to the wire DTO lives in [`crate::staking_view`] — this
     /// method is open-guard + core call only.
-    pub async fn staking_view(&self) -> Result<StakingView, String> {
-        let shared = self
-            .engine
-            .as_ref()
-            .ok_or_else(|| "No wallet is open".to_string())?;
-        let g = shared.read().await;
-        let view = tokio::task::block_in_place(|| g.stake().staking_read_view())
+    ///
+    /// Read under the guard the tip gate's pass was checked with
+    /// ([`crate::at_tip::OpenAtTip::read`]).
+    pub(crate) fn staking_view(engine: &Engine<SoloSigner>) -> Result<StakingView, String> {
+        let view = tokio::task::block_in_place(|| engine.stake().staking_read_view())
             .map_err(|e| format!("staking view: {e}"))?;
         Ok(StakingView::from(view))
     }
 
     /// Project receive ledger + send journal into a transaction list.
     ///
-    /// See [`transfer_history`] for the PR-SJ-2 projection rules.
-    pub async fn list_transfers(&self) -> Result<Vec<TransferRow>, String> {
-        let shared = self
-            .engine
-            .as_ref()
-            .ok_or_else(|| "No wallet is open".to_string())?;
-        let g = shared.read().await;
-        let ledger = g.ledger();
+    /// See [`transfer_history`] for the PR-SJ-2 projection rules. Read under
+    /// the guard the tip gate's pass was checked with
+    /// ([`crate::at_tip::OpenAtTip::read`]).
+    pub(crate) fn list_transfers(engine: &Engine<SoloSigner>) -> Result<Vec<TransferRow>, String> {
+        let ledger = engine.ledger();
         // PR-SJ-1b: the F14 awaiting-confirmation state is journal-derived on
         // demand (the persisted TransferDetails field was retired); derive the
         // lock map once and thread it through the incoming projection.

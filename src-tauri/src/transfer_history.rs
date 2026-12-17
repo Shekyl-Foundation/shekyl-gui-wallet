@@ -226,14 +226,13 @@ pub async fn get_transfers(
         since_height,
         attribution,
     };
-    let eng = match crate::at_tip::open_at_tip(&app).await {
-        Ok(eng) => eng,
+    let open = match crate::at_tip::open_at_tip(&app).await {
+        Ok(open) => open,
         Err(refusal) if refusal.is_closed() => return Ok(Transfers { transfers: vec![] }),
         Err(refusal) => return Err(refusal),
     };
-    let transfers = eng
-        .list_transfers()
-        .await?
+    let engine = open.read().await?;
+    let transfers = crate::engine_session::EngineSession::list_transfers(&engine)?
         .into_iter()
         .filter(|row| filter.keeps(row))
         .collect();

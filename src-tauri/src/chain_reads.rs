@@ -16,6 +16,7 @@ use tauri::State;
 use crate::at_tip::GatedError;
 use crate::balance::Balance;
 use crate::drain_balance::DrainBalance;
+use crate::engine_session::EngineSession;
 use crate::staking_view::StakingView;
 use crate::state::AppState;
 
@@ -23,8 +24,9 @@ use crate::state::AppState;
 /// the card renders as "—" — never a fabricated zero balance (rule 82).
 #[tauri::command]
 pub async fn get_balance(state: State<'_, AppState>) -> Result<Balance, GatedError> {
-    let eng = crate::at_tip::open_at_tip(&state).await?;
-    Ok(Balance::from(eng.balance_view().await?))
+    let open = crate::at_tip::open_at_tip(&state).await?;
+    let engine = open.read().await?;
+    Ok(Balance::from(EngineSession::balance_view(&engine)?))
 }
 
 /// F-D2 aggregate drainable-`P` read (DS-PR-3 PR-B). Staker-only figure.
@@ -37,7 +39,8 @@ pub async fn get_balance(state: State<'_, AppState>) -> Result<Balance, GatedErr
 /// non-transient read fault is refused with its own sentence.
 #[tauri::command]
 pub async fn get_drain_balance(state: State<'_, AppState>) -> Result<DrainBalance, GatedError> {
-    let eng = crate::at_tip::open_at_tip(&state).await?;
+    // Core's drain figure reads under its own guard, as wallet-rpc's does.
+    let eng = crate::at_tip::open_at_tip(&state).await?.into_session();
     Ok(eng.drain_balance().await?)
 }
 
@@ -51,6 +54,7 @@ pub async fn get_drain_balance(state: State<'_, AppState>) -> Result<DrainBalanc
 /// from the core.
 #[tauri::command]
 pub async fn get_staking_view(state: State<'_, AppState>) -> Result<StakingView, GatedError> {
-    let eng = crate::at_tip::open_at_tip(&state).await?;
-    Ok(eng.staking_view().await?)
+    let open = crate::at_tip::open_at_tip(&state).await?;
+    let engine = open.read().await?;
+    Ok(EngineSession::staking_view(&engine)?)
 }
