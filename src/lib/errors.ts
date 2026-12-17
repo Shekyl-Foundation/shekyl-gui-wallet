@@ -23,3 +23,14 @@ export function describeError(err: unknown): string {
   }
   return String(err);
 }
+
+/**
+ * The sentence of a wallet contract refusal (`{ code, message }`), or `null`
+ * for anything else. Core writes it for a person, with the remedy, so a page
+ * that keeps other failures' text off the screen still shows this one.
+ */
+export function contractSentence(err: unknown): string | null {
+  if (typeof err !== "object" || err === null) return null;
+  const { code, message } = err as { code?: unknown; message?: unknown };
+  return typeof code === "string" && typeof message === "string" && message.trim() !== "" ? message : null;
+}

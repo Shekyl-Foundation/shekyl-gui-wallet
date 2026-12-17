@@ -7,6 +7,7 @@ import { atomicAmount, formatSkl } from "../../lib/format";
 import { HELD_LABEL, HELD_TITLE, pendingIsHeld, sendsNow } from "../../lib/sendWords";
 import { useTor } from "../../context/useTor";
 import { catchingUp, catchingUpWords, type CatchingUp } from "../../lib/catchingUp";
+import { contractSentence } from "../../lib/errors";
 import type {
   ReceiveAttribution,
   ReceiveAttributionKind,
@@ -86,6 +87,8 @@ function emptyHistoryCopy(query: HistoryQuery): { title: string; detail: string 
 }
 
 function loadErrorMessage(err: unknown): string {
+  const refused = contractSentence(err);
+  if (refused) return refused;
   if (typeof err === "string" && err.trim()) return err;
   if (err instanceof Error && err.message.trim()) return err.message;
   return "Could not load transactions. Try again, or reopen the wallet if this keeps happening.";

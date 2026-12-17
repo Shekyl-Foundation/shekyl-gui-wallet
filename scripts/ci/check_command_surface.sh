@@ -304,7 +304,9 @@ for name in "${ORDER[@]}"; do
     [[ ${GATE[$m]} == AT_TIP ]] && at_tip="${at_tip:+$at_tip }$m"
   done
   body=$(body_of "$name") || continue  # NOBODY is leg 3's finding
-  if grep -qE 'at_tip::reached(_in)?\(' <<<"$body"; then passes=1; else passes=0; fi
+  # Code alone: a call in a comment or a string passes no gate.
+  code=$(perl -0777 -pe 's{"(?:[^"\\]|\\.)*"|//[^\n]*|/\*.*?\*/}{}gs' <<<"$body")
+  if grep -qE 'at_tip::reached(_in)?\(' <<<"$code"; then passes=1; else passes=0; fi
   if [[ -n $at_tip && $passes -eq 0 ]]; then
     flag GATE "$name" "adapts $at_tip (gate: AT_TIP) but never passes at_tip::reached"
   elif [[ -z $at_tip && $passes -eq 1 ]]; then

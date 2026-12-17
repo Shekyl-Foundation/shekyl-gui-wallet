@@ -64,4 +64,19 @@ describe("TransactionHistory", () => {
     expect(screen.queryByText("No transactions yet")).not.toBeInTheDocument();
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
   });
+
+  /**
+   * A wallet whose scans are failing is refused with what failed, in the
+   * contract's words, and the page shows them. Red edit: read only text and
+   * `Error`s in `loadErrorMessage`, and the reason is lost.
+   */
+  it("says the contract's reason for a refused history", async () => {
+    const message = "The node did not answer. Start it and try again.";
+    vi.mocked(invoke).mockImplementation((cmd: string) =>
+      cmd === "get_transfers" ? rejected({ code: "DAEMON_UNREACHABLE", message }) : Promise.resolve(null),
+    );
+    render(<TransactionHistory query={ALL} onLookup={() => {}} />);
+    expect(await screen.findByText(message)).toBeInTheDocument();
+    expect(screen.queryByText(/Could not load transactions/)).not.toBeInTheDocument();
+  });
 });

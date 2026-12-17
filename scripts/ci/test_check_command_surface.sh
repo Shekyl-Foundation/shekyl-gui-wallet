@@ -187,6 +187,22 @@ file.write_text(text[: body.start()] + cut + text[body.end() :])
 PY
 expect "an AT_TIP command that skips the tip gate" 1 "GATE    get_balance"
 
+# The same gate commented out, by line or by block, is no gate.
+for form in '// \g<0>' '/* \g<0> */'; do
+  fresh
+  python3 - "$WORK/tree/$READS" "$form" <<'PY'
+import pathlib, re, sys
+file = pathlib.Path(sys.argv[1])
+text = file.read_text()
+body = re.search(r'^pub async fn get_balance\(.*?^\}', text, re.S | re.M)
+assert body, "get_balance body"
+cut = re.sub(r'[^\n]*at_tip::reached(_in)?\([^\n]*', sys.argv[2], body.group(0), count=1)
+assert cut != body.group(0), "get_balance passes no gate to comment out"
+file.write_text(text[: body.start()] + cut + text[body.end() :])
+PY
+  expect "an AT_TIP command whose tip gate is commented out (${form%% *})" 1 "GATE    get_balance"
+done
+
 # Leg 4: a command adapting only NONE methods that refuses behind the gate.
 fresh
 sed -i 's|^pub async fn get_primary_address(state: State<.*{$|&\n    crate::at_tip::reached_in(\&state).await?;|' "$WORK/tree/$CMDS"
