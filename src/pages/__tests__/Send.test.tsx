@@ -542,12 +542,13 @@ describe("Send — the amount, read as it is typed", () => {
 
 /**
  * **The address field shows the start of an address on the wallet's own
- * network.** On testnet it reads "tshekyl1...", on mainnet "shekyl1...";
- * before the network is known it names what it wants. Red edit: put the
+ * network, with the prefix core gave the status.** On testnet it reads
+ * "tshekyl1...", on mainnet "shekyl1..."; before the status is known it
+ * names what it wants. Red edit: put the
  * fixed "shekyl1..." placeholder back.
  */
 describe("Send — the address placeholder follows the network", () => {
-  function onNetwork(network: string | null) {
+  function onNetwork(network: string | null, addressPrefix = "") {
     const status: WalletStatus | null =
       network === null
         ? null
@@ -557,6 +558,7 @@ describe("Send — the address placeholder follows the network", () => {
             wallet_name: "w",
             remote_endpoint: null,
             network,
+            address_prefix: addressPrefix,
             synced: true,
             catching_up: false,
             refusal: null,
@@ -583,10 +585,10 @@ describe("Send — the address placeholder follows the network", () => {
   }
 
   it.each([
-    ["testnet", "tshekyl1..."],
-    ["mainnet", "shekyl1..."],
-  ])("on %s it reads %s", (network, placeholder) => {
-    expect(onNetwork(network)).toHaveAttribute("placeholder", placeholder);
+    ["testnet", "tshekyl", "tshekyl1..."],
+    ["mainnet", "shekyl", "shekyl1..."],
+  ])("on %s it reads the status's prefix", (network, prefix, placeholder) => {
+    expect(onNetwork(network, prefix)).toHaveAttribute("placeholder", placeholder);
   });
 
   it("before the network is known it suggests no network's prefix", () => {

@@ -53,7 +53,7 @@ function checkedPayment(result: TxCheck): ProofNotice {
 
 /** Prove or check one payment. Its fields are not the reserve panel's. */
 export default function PaymentProof() {
-  const network = useDaemon().status?.network;
+  const addressPrefix = useDaemon().status?.address_prefix;
   const [txid, setTxid] = useState("");
   const [address, setAddress] = useState("");
   const [message, setMessage] = useState("");
@@ -82,7 +82,7 @@ export default function PaymentProof() {
         <input
           id="payment-address"
           className="input"
-          placeholder={addressPlaceholder(network)}
+          placeholder={addressPlaceholder(addressPrefix)}
           value={address}
           onChange={edit(setAddress)}
         />

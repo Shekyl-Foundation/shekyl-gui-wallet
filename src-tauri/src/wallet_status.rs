@@ -30,6 +30,11 @@ pub struct WalletStatus {
     /// for this computer's node.
     pub remote_endpoint: Option<String>,
     pub network: String,
+    /// The prefix [`Self::network`]'s addresses start with, as core spells
+    /// it (`Prefixes::classical`). An empty address field shows it, so the
+    /// wallet keeps no copy of core's prefixes to drift when core adds a
+    /// network.
+    pub address_prefix: &'static str,
     /// The node's own flag that it has caught up (`daemon_status`).
     pub synced: bool,
     /// This wallet is behind its node by any number of blocks
@@ -126,6 +131,7 @@ fn wallet_status(
         wallet_name,
         remote_endpoint: door.remote_endpoint(),
         network: door.network_name().into(),
+        address_prefix: door.network().prefixes().classical,
         synced,
         catching_up: false,
         refusal,
@@ -139,9 +145,11 @@ mod tests {
     /// **A node that refuses this wallet at every read is said with its
     /// words and what ends it; one that is away is not.** The status is
     /// labelled with the door the read went through, never a second read
-    /// of the pointing. Red edits: in `wallet_status`, drop the refusal
+    /// of the pointing, and carries core's address prefix for that door's
+    /// network. Red edits: in `wallet_status`, drop the refusal
     /// (`None` for every failure, as before), keep it whatever `remedy`
-    /// says, or say every remedy as `ConnectAgain`.
+    /// says, or say every remedy as `ConnectAgain`; give every network
+    /// mainnet's prefix.
     #[test]
     fn a_status_says_a_refusal_only_when_every_read_meets_it() {
         use crate::daemon_rpc::NodeDoor;
@@ -167,6 +175,11 @@ mod tests {
         assert!(answered.connected && answered.synced);
         assert_eq!(answered.refusal, None);
         assert_eq!(answered.network, "stagenet", "the door's network");
+        assert_eq!(
+            answered.address_prefix,
+            Network::Stagenet.prefixes().classical,
+            "core's prefix for the door's network"
+        );
         assert_eq!(answered.remote_endpoint, None);
 
         for remedy in [Remedy::ConnectAgain, Remedy::Restart] {
@@ -193,5 +206,6 @@ mod tests {
         assert!(!away.connected);
         assert_eq!(away.refusal, None, "asked again at the next read");
         assert_eq!(away.network, "testnet");
+        assert_eq!(away.address_prefix, "tshekyl", "a testnet address's prefix");
     }
 }

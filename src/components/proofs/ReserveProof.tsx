@@ -36,7 +36,7 @@ function checkedReserve(result: ReserveCheck): ProofNotice {
 
 /** Prove or check one reserve. Its fields are not the payment panel's. */
 export default function ReserveProof() {
-  const network = useDaemon().status?.network;
+  const addressPrefix = useDaemon().status?.address_prefix;
   const [amount, setAmount] = useState("");
   const [address, setAddress] = useState("");
   const [message, setMessage] = useState("");
@@ -82,7 +82,7 @@ export default function ReserveProof() {
         <input
           id="reserve-address"
           className="input"
-          placeholder={addressPlaceholder(network)}
+          placeholder={addressPlaceholder(addressPrefix)}
           value={address}
           onChange={edit(setAddress)}
         />

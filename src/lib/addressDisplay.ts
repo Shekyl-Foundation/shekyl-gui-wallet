@@ -17,24 +17,15 @@ export function abbreviatedAddress(full: string): string {
   return `${full.slice(0, sep + HEAD)}...${full.slice(-TAIL)}`;
 }
 
-/**
- * The address prefix each network's addresses start with, as core spells
- * it (`shekyl-network`'s `classical` prefix), keyed by core's network name.
- */
-const ADDRESS_PREFIX: Readonly<Record<string, string>> = {
-  mainnet: "shekyl",
-  testnet: "tshekyl",
-  stagenet: "sshekyl",
-  regtest: "rshekyl",
-};
+/** Where an address's prefix ends: Bech32's separator. */
+const PREFIX_SEPARATOR = "1";
 
 /**
  * What an empty address field shows: the start of an address on the
- * network the wallet is on. While that network is not yet known the
- * field names what it wants instead, so it never suggests another
- * network's prefix.
+ * wallet's network, from the prefix core gives the wallet status. While
+ * that is not yet known the field names what it wants instead, so it
+ * never suggests another network's prefix.
  */
-export function addressPlaceholder(network: string | null | undefined): string {
-  const prefix = network ? ADDRESS_PREFIX[network] : undefined;
-  return prefix ? `${prefix}1...` : "Paste an address";
+export function addressPlaceholder(prefix: string | null | undefined): string {
+  return prefix ? `${prefix}${PREFIX_SEPARATOR}...` : "Paste an address";
 }

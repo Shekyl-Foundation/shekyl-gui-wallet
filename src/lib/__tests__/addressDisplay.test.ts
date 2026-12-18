@@ -19,22 +19,21 @@ describe("abbreviatedAddress", () => {
 });
 
 /**
- * **An empty address field shows the start of an address on the wallet's
- * network, with core's prefixes.** Testnet's is "tshekyl", not mainnet's
- * "shekyl"; an unknown network names no prefix. Red edit: return
- * "shekyl1..." whatever the network.
+ * **An empty address field shows the start of an address with the prefix
+ * core gave the status.** Testnet's "tshekyl" reads "tshekyl1..."; with no
+ * prefix yet it names no network. Red edit: return "shekyl1..." whatever
+ * the prefix.
  */
 describe("addressPlaceholder", () => {
   it.each([
-    ["mainnet", "shekyl1..."],
-    ["testnet", "tshekyl1..."],
-    ["stagenet", "sshekyl1..."],
-    ["regtest", "rshekyl1..."],
-  ])("%s addresses start %s", (network, placeholder) => {
-    expect(addressPlaceholder(network)).toBe(placeholder);
+    ["shekyl", "shekyl1..."],
+    ["tshekyl", "tshekyl1..."],
+    ["sshekyl", "sshekyl1..."],
+  ])("%s addresses start %s", (prefix, placeholder) => {
+    expect(addressPlaceholder(prefix)).toBe(placeholder);
   });
 
-  it.each([[null], [undefined], [""], ["fakenet"]])("%s names no prefix", (network) => {
-    expect(addressPlaceholder(network)).toBe("Paste an address");
+  it.each([[null], [undefined], [""]])("%s names no prefix", (prefix) => {
+    expect(addressPlaceholder(prefix)).toBe("Paste an address");
   });
 });

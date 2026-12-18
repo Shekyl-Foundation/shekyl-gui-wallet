@@ -1,6 +1,7 @@
 import { describe, it, expect } from "vitest";
 import {
   checkAmount,
+  SklAmountError,
   atomicAmount,
   formatSkl,
   parseSkl,
@@ -252,5 +253,30 @@ describe("checkAmount", () => {
   it("an empty field is no amount and no complaint", () => {
     expect(checkAmount("")).toEqual({ atomic: null, words: null });
     expect(checkAmount("   ")).toEqual({ atomic: null, words: null });
+  });
+});
+
+/**
+ * **`parseSkl` names why it refused, so a form says it without a second
+ * parser.** A non-decimal is `not-an-amount`; a decimal finer than an
+ * atomic unit is `too-precise`. Red edit: throw `not-an-amount` for both.
+ */
+describe("parseSkl's refusals", () => {
+  it.each([
+    ["abc", "not-an-amount"],
+    ["-1", "not-an-amount"],
+    [".5", "not-an-amount"],
+    ["1.2.3", "not-an-amount"],
+    ["1.0000000001", "too-precise"],
+  ])("%s is %s", (typed, fault) => {
+    let thrown: unknown;
+    try {
+      parseSkl(typed);
+    } catch (e) {
+      thrown = e;
+    }
+    expect(thrown).toBeInstanceOf(SklAmountError);
+    expect(thrown).toBeInstanceOf(RangeError);
+    expect((thrown as SklAmountError).fault).toBe(fault);
   });
 });

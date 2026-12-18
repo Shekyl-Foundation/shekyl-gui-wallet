@@ -11,7 +11,7 @@ type Notice =
 
 /** Sign a message with this wallet, or check someone else's signature. */
 export default function Sign() {
-  const network = useDaemon().status?.network;
+  const addressPrefix = useDaemon().status?.address_prefix;
   const [message, setMessage] = useState("");
   const [address, setAddress] = useState("");
   const [signature, setSignature] = useState("");
@@ -87,7 +87,7 @@ export default function Sign() {
         <input
           id="sign-address"
           className="input"
-          placeholder={addressPlaceholder(network)}
+          placeholder={addressPlaceholder(addressPrefix)}
           value={address}
           onChange={(e) => {
           setAddress(e.target.value);

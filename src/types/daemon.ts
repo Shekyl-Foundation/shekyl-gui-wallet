@@ -51,6 +51,9 @@ export interface WalletStatus {
    * this computer's node. */
   remote_endpoint: string | null;
   network: string;
+  /** The prefix `network`'s addresses start with, as core spells it
+   * (`tshekyl` on testnet). An empty address field shows it. */
+  address_prefix: string;
   synced: boolean;
   /** This wallet's own scan is still running. The header says syncing
    * while this is true, even when the node has caught up. */

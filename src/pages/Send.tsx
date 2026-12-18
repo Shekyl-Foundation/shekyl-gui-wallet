@@ -92,7 +92,7 @@ function verdictWords(r: SubmitResult): string {
 }
 
 export default function Send() {
-  const network = useDaemon().status?.network;
+  const addressPrefix = useDaemon().status?.address_prefix;
   const [phase, setPhase] = useState<Phase>("compose");
   const [address, setAddress] = useState("");
   const [amountText, setAmountText] = useState("");
@@ -375,7 +375,7 @@ export default function Send() {
               id="send-address"
               type="text"
               className="input font-mono text-sm"
-              placeholder={addressPlaceholder(network)}
+              placeholder={addressPlaceholder(addressPrefix)}
               value={address}
               onChange={(e) => void handleAddressChange(e.target.value)}
               required
