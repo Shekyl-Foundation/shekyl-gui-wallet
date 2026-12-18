@@ -223,13 +223,16 @@ pub(crate) const SERVICE_CLOSED: &str =
     "This computer's node runs as a service that takes no wallet connections. Its operator \
      can open them on this computer; then choose \"Connect again\" in Settings.";
 
-/// What the page says while "this computer"'s node is a service: the wallet
-/// reads it, over the service's channel, and its operator enrolls this
-/// wallet if the node asks.
+/// What the page says while "this computer"'s node is a service and the
+/// wallet has not read it: the wallet reads it over the service's own
+/// channel and starts no node beside it. A service that turns this wallet
+/// away is said by the read it refused, with the command that lets the
+/// wallet in ([`crate::node_link::channel_words`]), so these words do not
+/// guess at an enrollment. Before a wallet is open, Settings is not
+/// reachable: the command is under "Change node".
 pub(crate) const SERVICE_WORDS: &str =
     "This computer's node runs as a service. The wallet reads it over the service's own \
-     channel; if the node has not enrolled this wallet, Settings shows the command its operator \
-     runs.";
+     channel and starts no node of its own beside it.";
 
 /// The node's state for the page.
 #[derive(Debug, Serialize, Clone, PartialEq, Eq)]

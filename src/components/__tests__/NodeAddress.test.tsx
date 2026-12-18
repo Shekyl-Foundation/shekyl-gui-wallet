@@ -85,3 +85,27 @@ describe("NodeAddress — a kept node whose bundle is gone", () => {
     expect(screen.getByRole("button", { name: "Use this computer’s node" })).toBeInTheDocument();
   });
 });
+
+describe("NodeAddress — the hint under an empty address", () => {
+  /**
+   * Under a service, the hint names the service: the wallet starts no node
+   * then, and "the one the wallet starts" was untrue (the Windows service
+   * run, RT-W14 item 1). The wallet's own node keeps its hint. Red edit:
+   * choose the hint on `remoteNode` alone, as before.
+   */
+  it("names the service when this computer's node runs as one", async () => {
+    vi.mocked(invoke).mockImplementation(answering(() => null));
+    const { rerender } = render(
+      <NodeAddress connection={{ ...on("stagenet"), reads: "service" }} onApplied={() => {}} />,
+    );
+    expect(
+      await screen.findByText(
+        "This computer’s node, which runs as a service: the wallet reads it and starts no node of its own.",
+      ),
+    ).toBeInTheDocument();
+    expect(screen.queryByText("This computer’s node, the one the wallet starts.")).toBeNull();
+
+    rerender(<NodeAddress connection={on("stagenet")} onApplied={() => {}} />);
+    expect(screen.getByText("This computer’s node, the one the wallet starts.")).toBeInTheDocument();
+  });
+});
