@@ -1,4 +1,5 @@
-import { Component, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { Component, useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from "react";
+import { createPortal } from "react-dom";
 import { QRCodeSVG } from "qrcode.react";
 import { Maximize2, X } from "lucide-react";
 import { QUIET_ZONE_MODULES, SCAN_CODE_PX, wholePixelSize } from "../lib/scanCode";
@@ -21,6 +22,29 @@ const LIGHT = "#ffffff";
 export const TOO_LONG_FOR_A_CODE =
   "This is too long to show as a QR code. Copy it and send it as text instead.";
 
+/** The display's own pixels per CSS pixel; 1 where the page cannot say. */
+function readDpr(): number {
+  return window.devicePixelRatio || 1;
+}
+
+/**
+ * `devicePixelRatio`, kept current: a change of display scale, or a move
+ * to a monitor with another, re-renders the code at its new whole size.
+ * A resolution query matches only the ratio it was made for, so it is
+ * made again after each change.
+ */
+function useDpr(): number {
+  const [dpr, setDpr] = useState(readDpr);
+  useEffect(() => {
+    if (typeof window.matchMedia !== "function") return;
+    const query = window.matchMedia(`(resolution: ${dpr}dppx)`);
+    const onChange = () => setDpr(readDpr());
+    query.addEventListener("change", onChange);
+    return () => query.removeEventListener("change", onChange);
+  }, [dpr]);
+  return dpr;
+}
+
 /**
  * One code, drawn with the screen settings above, as large as fits in
  * `room` at a whole number of pixels per module. The encoder alone knows
@@ -29,6 +53,7 @@ export const TOO_LONG_FOR_A_CODE =
  */
 function Code({ value, room }: { value: string; room: number }) {
   const drawn = useRef<SVGSVGElement>(null);
+  const dpr = useDpr();
   const [cells, setCells] = useState<number | null>(null);
   useLayoutEffect(() => {
     const viewBox = drawn.current?.getAttribute("viewBox")?.split(" ");
@@ -39,7 +64,7 @@ function Code({ value, room }: { value: string; room: number }) {
     <QRCodeSVG
       ref={drawn}
       value={value}
-      size={cells === null ? room : wholePixelSize(cells, room, window.devicePixelRatio || 1)}
+      size={cells === null ? room : wholePixelSize(cells, room, dpr)}
       level={SCREEN_LEVEL}
       marginSize={QUIET_ZONE_MODULES}
       bgColor={LIGHT}
@@ -85,15 +110,34 @@ class FitsInACode extends Component<{ children: ReactNode }, FitsState> {
   }
 }
 
-/** The enlarged code, over the whole window until closed. */
-function Enlarged({ value, onClose }: { value: string; onClose: () => void }) {
+/**
+ * The enlarged code, over the whole window until closed. It is rendered
+ * into `document.body`: a card's backdrop blur makes the card the box a
+ * `fixed` element is placed in, which would confine the overlay to the
+ * card. Close is its only control, so Tab stays on it; closing returns
+ * focus to the button that opened it.
+ */
+function Enlarged({
+  value,
+  onClose,
+  opener,
+}: {
+  value: string;
+  onClose: () => void;
+  opener: RefObject<HTMLButtonElement | null>;
+}) {
   const close = useRef<HTMLButtonElement>(null);
   const [room, setRoom] = useState(() => enlargedRoom());
 
   useEffect(() => {
     close.current?.focus();
+    const returnTo = opener.current;
     const onKey = (e: KeyboardEvent) => {
       if (e.key === "Escape") onClose();
+      if (e.key === "Tab") {
+        e.preventDefault();
+        close.current?.focus();
+      }
     };
     const onResize = () => setRoom(enlargedRoom());
     window.addEventListener("keydown", onKey);
@@ -101,10 +145,11 @@ function Enlarged({ value, onClose }: { value: string; onClose: () => void }) {
     return () => {
       window.removeEventListener("keydown", onKey);
       window.removeEventListener("resize", onResize);
+      returnTo?.focus();
     };
-  }, [onClose]);
+  }, [onClose, opener]);
 
-  return (
+  return createPortal(
     <div
       className="fixed inset-0 z-50 flex items-center justify-center bg-black/85"
       role="dialog"
@@ -124,7 +169,8 @@ function Enlarged({ value, onClose }: { value: string; onClose: () => void }) {
       <div className="bg-white" onClick={(e) => e.stopPropagation()}>
         <Code value={value} room={room} />
       </div>
-    </div>
+    </div>,
+    document.body,
   );
 }
 
@@ -136,16 +182,18 @@ function enlargedRoom(): number {
 /** The code on the page, and the way to enlarge it. */
 function Scannable({ value }: { value: string }) {
   const [enlarged, setEnlarged] = useState(false);
+  const opener = useRef<HTMLButtonElement>(null);
+  const shrink = useCallback(() => setEnlarged(false), []);
   return (
     <div className="flex flex-col items-center gap-2">
       <div className="bg-white">
         <Code value={value} room={SCAN_CODE_PX} />
       </div>
-      <button type="button" className="btn btn-ghost text-xs" onClick={() => setEnlarged(true)}>
+      <button ref={opener} type="button" className="btn btn-ghost text-xs" onClick={() => setEnlarged(true)}>
         <Maximize2 className="h-3.5 w-3.5" />
         Enlarge to scan
       </button>
-      {enlarged && <Enlarged value={value} onClose={() => setEnlarged(false)} />}
+      {enlarged && <Enlarged value={value} onClose={shrink} opener={opener} />}
     </div>
   );
 }
