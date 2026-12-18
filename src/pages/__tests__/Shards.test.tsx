@@ -330,6 +330,33 @@ describe("Shards", () => {
     expect(screen.getByText("Selected")).toBeInTheDocument();
   });
 
+  // A keyboard user retries with the frame's button the same as a mouse user,
+  // and the card's own Enter/Space does not take the key from it. Red edit:
+  // let the card's onKeyDown act on keys from the controls inside it.
+  it.each([
+    ["SHARD_UNAVAILABLE", "Could not be retrieved; retry", "{Enter}"],
+    ["SHARD_VIEW_BUSY", "The node is busy; retry", " "],
+    ["SHARD_NOT_FINAL", "Not final yet; check again", "{Enter}"],
+    ["SHARD_NO_HOLDER", "Nobody keeps this archive yet; check again", " "],
+  ])("retries %s from the keyboard without toggling the card", async (code, label, key) => {
+    const user = userEvent.setup();
+    let views = 0;
+    vi.mocked(invoke).mockImplementation(answering((cmd: string) => {
+      if (cmd === "list_shards") return SAMPLE_LIST;
+      if (cmd === "get_shard_view") {
+        views += 1;
+        return rejected({ code, message: "m" });
+      }
+      return null;
+    }));
+    renderShards();
+    await user.click(await screen.findByRole("button", { name: /Archive #2/i }));
+    (await screen.findByLabelText(label)).focus();
+    await user.keyboard(key);
+    await waitFor(() => expect(views).toBe(2));
+    expect(screen.getByText("Selected")).toBeInTheDocument();
+  });
+
   it("drops session selection when coverage no longer lists the shard", async () => {
     const user = userEvent.setup();
     let list: ShardCoverageList = SAMPLE_LIST;

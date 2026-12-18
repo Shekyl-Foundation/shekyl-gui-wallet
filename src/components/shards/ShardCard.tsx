@@ -160,6 +160,10 @@ export default function ShardCard({
       aria-pressed={selected}
       onClick={onToggle}
       onKeyDown={(e) => {
+        // Only a key pressed on the card itself toggles it. A key on a
+        // control inside the card (a frame's retry) is that control's:
+        // taking it here would cancel the control's own activation.
+        if (e.target !== e.currentTarget) return;
         if (e.key === "Enter" || e.key === " ") {
           e.preventDefault();
           onToggle();
