@@ -1,11 +1,15 @@
 import { useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
-import { AlertTriangle, Clock, ImageIcon, Loader2, WifiOff } from "lucide-react";
+import { AlertTriangle, Clock, Hourglass, ImageIcon, Loader2, UserX, WifiOff } from "lucide-react";
 import { describeError } from "../../lib/errors";
 import { formatSklCompact } from "../../lib/format";
+import { fetchSummary, finalHeight } from "../../lib/shardFetch";
 import {
+  SHARD_NO_HOLDER,
+  SHARD_NOT_FINAL,
   SHARD_STILL_OPEN,
   SHARD_UNAVAILABLE,
+  SHARD_VIEW_BUSY,
   SHARD_VIEW_NOT_OFFERED,
   type ShardCoverageRow,
   type ShardViewRender,
@@ -17,15 +21,20 @@ const RENDER_SIZE = 160;
  * What the frame shows. The view comes from the wallet's daemon after a
  * real fetch from a holder, so every outcome short of a picture is a state
  * the user can read (rule 82): the fetch is in flight, the shard is still
- * open, no holder served it this time, this daemon does not offer views,
- * or the wallet faulted with its own sentence. None is an empty frame.
+ * open, it is closed and not final yet, nobody holds it yet, the holders
+ * asked did not serve it, the node is busy with another fetch, this daemon
+ * does not offer views, or the wallet faulted with its own sentence. None is
+ * an empty frame, and each names its own next step.
  */
 export type ShardFrame =
   | { kind: "idle" }
   | { kind: "fetching" }
   | { kind: "rendered"; png: string }
   | { kind: "still_open" }
+  | { kind: "not_final"; finalHeight: number | null }
+  | { kind: "no_holder" }
   | { kind: "unavailable"; message: string }
+  | { kind: "busy" }
   | { kind: "not_offered"; message: string }
   | { kind: "fault"; message: string };
 
@@ -38,8 +47,14 @@ function frameFromRefusal(err: unknown): ShardFrame {
   switch (code) {
     case SHARD_STILL_OPEN:
       return { kind: "still_open" };
+    case SHARD_NOT_FINAL:
+      return { kind: "not_final", finalHeight: finalHeight(err) };
+    case SHARD_NO_HOLDER:
+      return { kind: "no_holder" };
     case SHARD_UNAVAILABLE:
-      return { kind: "unavailable", message };
+      return { kind: "unavailable", message: fetchSummary(err) ?? message };
+    case SHARD_VIEW_BUSY:
+      return { kind: "busy" };
     case SHARD_VIEW_NOT_OFFERED:
       return { kind: "not_offered", message };
     default:
@@ -145,6 +160,10 @@ export default function ShardCard({
       aria-pressed={selected}
       onClick={onToggle}
       onKeyDown={(e) => {
+        // Only a key pressed on the card itself toggles it. A key on a
+        // control inside the card (a frame's retry) is that control's:
+        // taking it here would cancel the control's own activation.
+        if (e.target !== e.currentTarget) return;
         if (e.key === "Enter" || e.key === " ") {
           e.preventDefault();
           onToggle();
@@ -188,15 +207,82 @@ export default function ShardCard({
         <div className="flex items-baseline justify-between gap-2">
           <dt className="text-purple-400">Served</dt>
           <dd className="font-medium text-purple-100">
-            {row.served_count.toLocaleString()}
+            {row.served_count === null ? "not counted yet" : row.served_count.toLocaleString()}
           </dd>
         </div>
       </dl>
+
+      <ShardFrameWords frame={frame} />
     </div>
   );
 }
 
-/** The frame's contents for each state; the sentence is the `title`. */
+/**
+ * Why there is no picture, in words on the card, for the states that name a
+ * next step. A failed fetch gives core's whole account: how many holders
+ * were tried, in how many attempts, and how each attempt ended.
+ */
+function ShardFrameWords({ frame }: { frame: ShardFrame }) {
+  switch (frame.kind) {
+    case "not_final":
+      return (
+        <p className="text-xs text-purple-300">
+          {frame.finalHeight === null
+            ? "This archive has closed and is not final yet. It can be drawn once it is."
+            : `This archive has closed and is not final yet. It can be drawn from block ${frame.finalHeight.toLocaleString("en-US")}.`}
+        </p>
+      );
+    case "no_holder":
+      return (
+        <p className="text-xs text-purple-300">
+          Nobody keeps this archive yet, so there is nowhere to fetch it from. It can be drawn once
+          someone bonds it.
+        </p>
+      );
+    case "busy":
+      return (
+        <p className="text-xs text-purple-300">
+          Your node is fetching another archive. Try this one again shortly.
+        </p>
+      );
+    case "unavailable":
+      return (
+        <p className="text-xs text-amber-200">This archive could not be fetched: {frame.message}. Try again later.</p>
+      );
+    case "idle":
+    case "fetching":
+    case "rendered":
+    case "still_open":
+    case "not_offered":
+    case "fault":
+      return null;
+  }
+}
+
+/** A frame that asks again when clicked, without toggling the card. */
+function AskAgain({
+  label,
+  onRetry,
+  children,
+}: {
+  label: string;
+  onRetry: (e: React.MouseEvent) => void;
+  children: React.ReactNode;
+}) {
+  return (
+    <button
+      type="button"
+      onClick={onRetry}
+      title="Click to try again."
+      aria-label={label}
+      className="flex h-full w-full items-center justify-center"
+    >
+      {children}
+    </button>
+  );
+}
+
+/** The frame's contents for each state. The words are on the card or in the `title`. */
 function ShardFrameView({
   frame,
   onRetry,
@@ -234,15 +320,27 @@ function ShardFrameView({
       );
     case "unavailable":
       return (
-        <button
-          type="button"
-          onClick={onRetry}
-          title={`Could not be retrieved: ${frame.message} Click to try again.`}
-          aria-label="Could not be retrieved; retry"
-          className="flex h-full w-full items-center justify-center"
-        >
+        <AskAgain label="Could not be retrieved; retry" onRetry={onRetry}>
           <WifiOff className="h-5 w-5 text-amber-300" />
-        </button>
+        </AskAgain>
+      );
+    case "not_final":
+      return (
+        <AskAgain label="Not final yet; check again" onRetry={onRetry}>
+          <Hourglass className="h-5 w-5 text-purple-300" />
+        </AskAgain>
+      );
+    case "no_holder":
+      return (
+        <AskAgain label="Nobody keeps this archive yet; check again" onRetry={onRetry}>
+          <UserX className="h-5 w-5 text-purple-300" />
+        </AskAgain>
+      );
+    case "busy":
+      return (
+        <AskAgain label="The node is busy; retry" onRetry={onRetry}>
+          <Clock className="h-5 w-5 text-purple-300" />
+        </AskAgain>
       );
     case "not_offered":
       return (

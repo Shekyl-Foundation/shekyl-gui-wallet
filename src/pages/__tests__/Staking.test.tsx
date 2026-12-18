@@ -19,6 +19,7 @@ const NO_SHARDS = {
   budget_atomic: null,
   sigma_work_milli: null,
   shards: [],
+  unfinal_shards: [],
 };
 
 /** The read of an open wallet that is not staking and has no staking work. */

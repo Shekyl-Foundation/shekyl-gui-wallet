@@ -2,6 +2,13 @@
 
 ## [Unreleased]
 
+- **The Shards page says why a closed archive has no picture.** One that is
+  not final yet names the block it can be drawn from; one nobody holds says
+  so; one whose holders did not serve it says how many were tried, in how
+  many attempts, and how each ended. A node busy with another fetch asks to
+  try again shortly. Archives that have closed and are not final are listed
+  with when they become final, and an archive's served count that the node
+  has not made reads "not counted yet", not 0.
 - Build: the wallet's library is an rlib only, so `cargo test` no longer
   writes two builds of it to one file; CI fails on such a collision.
 - **The wallet follows the chain, and answers from it only at the tip.**

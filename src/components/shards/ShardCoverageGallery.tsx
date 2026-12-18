@@ -3,9 +3,10 @@ import { invoke } from "@tauri-apps/api/core";
 import { AlertTriangle, Boxes, RefreshCw } from "lucide-react";
 import ShardCard from "./ShardCard";
 import { useShardPicker } from "../../context/useShardPicker";
-import { formatSklCompact } from "../../lib/format";
+import { useChainConstants } from "../../hooks/useChainConstants";
+import { blocksAsTime, formatSklCompact } from "../../lib/format";
 import { shuffleEqualScarcityBands } from "../../lib/shardCoverage";
-import type { ShardCoverageList, ShardCoverageRow } from "../../types/shards";
+import type { ShardCoverageList, ShardCoverageRow, UnfinalShardRow } from "../../types/shards";
 import { GALLERY_PAGE_SIZE, MAX_HOLDINGS_SHARDS } from "../../types/shards";
 
 type Load<T> =
@@ -154,9 +155,14 @@ export default function ShardCoverageGallery({
 
       {load.kind === "ready" && load.value.frozen_count === 0 && (
         <p className="rounded-lg border border-purple-700/40 bg-purple-950/40 px-4 py-6 text-sm text-purple-200">
-          No frozen archives yet. Coverage is empty until the chain has
-          frozen segments; this is not a preview of sample data.
+          {load.value.unfinal_shards.length > 0
+            ? "No frozen archives yet. The chain has closed its first, and it can be kept once it is final."
+            : "No frozen archives yet. Coverage is empty until the chain has frozen segments; this is not a preview of sample data."}
         </p>
+      )}
+
+      {load.kind === "ready" && load.value.unfinal_shards.length > 0 && (
+        <UnfinalShards rows={load.value.unfinal_shards} height={load.value.as_of_height} />
       )}
 
       {load.kind === "ready" && load.value.frozen_count > 0 && (
@@ -191,5 +197,31 @@ export default function ShardCoverageGallery({
         </p>
       )}
     </div>
+  );
+}
+
+/**
+ * Archives that have closed and are not final yet. They can be neither
+ * picked nor drawn, so they are listed with when that changes and not as
+ * cards.
+ */
+function UnfinalShards({ rows, height }: { rows: UnfinalShardRow[]; height: number }) {
+  const constants = useChainConstants();
+  return (
+    <section aria-label="Closed, not final yet" className="rounded-lg border border-purple-700/40 px-4 py-3">
+      <h2 className="text-sm font-semibold text-purple-200">Closed, not final yet</h2>
+      <ul className="mt-1 space-y-1 text-sm text-purple-300">
+        {rows.map((row) => {
+          const blocks = row.final_height - height;
+          return (
+            <li key={row.shard_id}>
+              Archive #{row.shard_id} closed at block {row.closing_height.toLocaleString("en-US")} and is final from
+              block {row.final_height.toLocaleString("en-US")}
+              {constants !== null && blocks > 0 ? `, in about ${blocksAsTime(blocks, constants.block_spacing)}` : ""}.
+            </li>
+          );
+        })}
+      </ul>
+    </section>
   );
 }
