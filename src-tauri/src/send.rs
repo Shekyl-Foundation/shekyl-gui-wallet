@@ -184,6 +184,10 @@ pub struct SendError {
     pub code: &'static str,
     pub message: String,
     pub reservation: Reservation,
+    /// The contract's `data` when the code carries any (`WALLET_BEHIND`'s
+    /// `blocks_behind`, for one).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub data: Option<serde_json::Value>,
 }
 
 impl SendError {
@@ -194,6 +198,7 @@ impl SendError {
             code: WalletRpcErrorCode::InvalidParams.name(),
             message,
             reservation: Reservation::Gone,
+            data: None,
         }
     }
 
@@ -207,6 +212,7 @@ impl SendError {
         Self {
             code: err.code().name(),
             message: err.message(),
+            data: err.data(),
             reservation,
         }
     }
@@ -269,6 +275,29 @@ fn parse_rid(rid: &str) -> Result<PaymentRequestId, SendError> {
         .map_err(|_| SendError::invalid("The payment link's request id is not valid.".into()))
 }
 
+/// What `build_pending_tx` was asked to send, every field checked, so a
+/// malformed request is refused for its shape whatever the wallet's state.
+fn tx_request(
+    address: String,
+    amount: AtomicUnitsString,
+    priority: &str,
+    rid: Option<&str>,
+) -> Result<TxRequest, SendError> {
+    validate::validate_address(&address).map_err(SendError::invalid)?;
+    let amount = amount.to_atomic_units();
+    validate::validate_amount(amount.to_raw()).map_err(SendError::invalid)?;
+    let priority = parse_priority(priority)?;
+    let rid = rid.map(parse_rid).transpose()?;
+    Ok(TxRequest {
+        recipients: vec![TxRecipient {
+            destination: TxDestination::Address(address),
+            amount_atomic_units: amount,
+            rid,
+        }],
+        priority,
+    })
+}
+
 #[tauri::command]
 pub async fn build_pending_tx(
     state: State<'_, AppState>,
@@ -277,19 +306,14 @@ pub async fn build_pending_tx(
     priority: String,
     rid: Option<String>,
 ) -> Result<BuiltPendingTx, SendError> {
-    validate::validate_address(&address).map_err(SendError::invalid)?;
-    validate::validate_amount(amount.to_atomic_units().to_raw()).map_err(SendError::invalid)?;
-    let priority = parse_priority(&priority)?;
-    let shared = shared_engine(&state).await?;
-    let request = TxRequest {
-        recipients: vec![TxRecipient {
-            destination: TxDestination::Address(address),
-            amount_atomic_units: amount.to_atomic_units(),
-            rid: rid.as_deref().map(parse_rid).transpose()?,
-        }],
-        priority,
-    };
-    let engine = shared.read().await;
+    let request = tx_request(address, amount, &priority, rid.as_deref())?;
+    let gated = crate::at_tip::reached(shared_engine(&state).await?)
+        .await
+        .map_err(|e| SendError::from_contract(e, Reservation::Gone))?;
+    let engine = gated
+        .read()
+        .await
+        .map_err(|e| SendError::from_contract(e, Reservation::Gone))?;
     let pending = engine
         .build_pending_tx(&request)
         .await
@@ -351,6 +375,44 @@ pub async fn discard_pending_tx(
 mod tests {
     use super::*;
     use shekyl_units::AtomicUnits;
+
+    /// Every field of a send is checked when its request is made, before the
+    /// wallet is asked anything: a malformed one is never answered as a
+    /// wallet catching up. Red edit: drop any one check in `tx_request`.
+    #[test]
+    fn a_malformed_send_is_refused_for_its_shape() {
+        let address = shekyl_address::ShekylAddress::new(
+            shekyl_address::Network::Testnet,
+            [1; 32],
+            [2; 32],
+            [3; shekyl_address::MSG_SIGN_PK_LEN],
+            vec![4; shekyl_address::PQC_PAYLOAD_LEN],
+        )
+        .encode()
+        .expect("an address");
+        let made = |address: &str, amount: u64, priority: &str, rid: Option<&str>| {
+            tx_request(
+                address.to_owned(),
+                AtomicUnits::from_raw(amount).into(),
+                priority,
+                rid,
+            )
+        };
+        let good = made(&address, 1, FeePriority::NAMES[0], Some("7")).expect("a whole request");
+        assert_eq!(good.recipients[0].rid, Some(PaymentRequestId(7)));
+        for (what, refused) in [
+            ("address", made("nowhere", 1, FeePriority::NAMES[0], None)),
+            ("amount", made(&address, 0, FeePriority::NAMES[0], None)),
+            ("priority", made(&address, 1, "SOON", None)),
+            (
+                "request id",
+                made(&address, 1, FeePriority::NAMES[0], Some("07")),
+            ),
+        ] {
+            let err = refused.err().unwrap_or_else(|| panic!("{what}: accepted"));
+            assert_eq!(err.code, WalletRpcErrorCode::InvalidParams.name(), "{what}");
+        }
+    }
 
     /// The link's request id is validated at this adapter before any build:
     /// the contract grammar and the u48 bound, refused as `INVALID_PARAMS`.

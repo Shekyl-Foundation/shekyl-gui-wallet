@@ -43,6 +43,7 @@ use shekyl_units::AtomicUnits;
 use shekyl_units::AtomicUnitsString;
 use tauri::State;
 
+use crate::at_tip::GatedError;
 use crate::state::AppState;
 
 /// Lifecycle state on a projected history row (rule 82 — never collapse arms),
@@ -218,23 +219,20 @@ pub async fn get_transfers(
     state: Option<TransferState>,
     since_height: Option<u64>,
     attribution: Option<ReceiveAttributionKind>,
-) -> Result<Transfers, String> {
+) -> Result<Transfers, GatedError> {
     let filter = TransferFilter {
         direction,
         state,
         since_height,
         attribution,
     };
-    if !*app.wallet_open.read().await {
-        return Ok(Transfers { transfers: vec![] });
-    }
-    let eng = app.engine.lock().await;
-    if !eng.is_open() {
-        return Ok(Transfers { transfers: vec![] });
-    }
-    let transfers = eng
-        .list_transfers()
-        .await?
+    let open = match crate::at_tip::open_at_tip(&app).await {
+        Ok(open) => open,
+        Err(refusal) if refusal.is_closed() => return Ok(Transfers { transfers: vec![] }),
+        Err(refusal) => return Err(refusal),
+    };
+    let engine = open.read().await?;
+    let transfers = crate::engine_session::EngineSession::list_transfers(&engine)?
         .into_iter()
         .filter(|row| filter.keeps(row))
         .collect();

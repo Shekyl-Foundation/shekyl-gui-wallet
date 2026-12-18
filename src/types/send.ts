@@ -8,6 +8,7 @@
  * `formatSkl`, parse with `parseSkl`, never through `Number`.
  */
 
+import { catchingUp, catchingUpWords } from "../lib/catchingUp";
 export type AtomicUnitsString = string;
 
 /** `get_default_fee_priority`: tier quotes for the canonical 2-in/2-out shape. */
@@ -69,6 +70,8 @@ export function isSendError(e: unknown): e is SendError {
 }
 
 export function sendErrorMessage(e: unknown): string {
+  const waiting = catchingUp(e);
+  if (waiting) return catchingUpWords(waiting);
   return isSendError(e) ? e.message : String(e);
 }
 

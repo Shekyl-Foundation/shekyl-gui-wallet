@@ -451,9 +451,9 @@ async fn a_missing_mining_grant_names_itself_and_the_command_that_adds_it() {
 
 /// The wallet's own pathway against the bundled node: a wallet created
 /// through `EngineSession` refreshes, and on a chain that is its genesis
-/// block alone it has scanned nothing (a wallet starts from genesis and scans
-/// from block 1, `local_refresh.rs`), so its count is 0 and the page says
-/// "nothing scanned yet" beside the node's block 0.
+/// block alone it has scanned that block (a wallet with no birthday scans
+/// genesis, shekyl-core #1873), so its count is 1 and the page says "synced
+/// to block 0" beside the node's block 0.
 ///
 /// What this cannot show is a synced wallet naming its node's block past
 /// genesis: that needs blocks, the levers that make them serve only regtest
@@ -463,7 +463,7 @@ async fn a_missing_mining_grant_names_itself_and_the_command_that_adds_it() {
 /// `synced_count_is_the_daemon_count_of_the_scanned_chain`.
 #[tokio::test(flavor = "multi_thread")]
 #[ignore = "needs the bundled shekyld sidecar"]
-async fn a_wallet_on_a_genesis_only_chain_has_scanned_nothing() {
+async fn a_wallet_on_a_genesis_only_chain_has_scanned_genesis() {
     let d = start_on(NetworkType::Testnet).await;
     let wallets = d.dir.join("wallets");
     // A throwaway wallet in the run's own directory: its password is made
@@ -488,30 +488,18 @@ async fn a_wallet_on_a_genesis_only_chain_has_scanned_nothing() {
         .await
         .expect("a wallet created against the bundled node");
     let shared = session.shared_engine().expect("the wallet is open");
-    // Create returns while its catch-up holds the refresh slot. Join that
-    // one, then start the refresh this test checks.
-    session.finish_catch_up().await;
-    let summary = shekyl_engine_core::Engine::start_refresh(
-        shared.clone(),
-        shekyl_engine_core::RefreshOptions::default(),
-    )
-    .await
-    .expect("a refresh starts")
-    .join()
-    .await
-    .expect("the wallet refreshes against the bundled node");
-    let synced = shared
-        .read()
+    // The sync leg follows the chain from the open; the refresh asks it to
+    // reach the node's tip as it stands now.
+    let summary = shekyl_engine_core::Engine::refresh_to_tip(&shared)
         .await
-        .ledger()
-        .ledger
-        .synced_count()
-        .expect("a chain count")
-        .to_raw();
+        .expect("the wallet refreshes against the bundled node");
+    let synced = crate::wallet_care::synced_height(&shared).await;
     let status = d.on_owner_leg::<DaemonStatus>(NoParams).await;
     assert_eq!(status.height.0, 0, "no traffic: the chain is genesis alone");
-    assert_eq!(summary.blocks_processed, 0, "nothing past genesis to scan");
-    assert_eq!(synced, 0, "the wallet's count: nothing scanned");
+    // The leg may have scanned genesis before the refresh asked: then the
+    // refresh had nothing left to scan.
+    assert!(summary.blocks_processed <= 1, "genesis is all there is");
+    assert_eq!(synced, 1, "the wallet's count: genesis scanned");
     // A close waits for every holder of the engine: this test's is the last.
     drop(shared);
     session.close().await.expect("the wallet closes");

@@ -5,13 +5,19 @@
 
 //! Password change, refresh, and rescan.
 //!
+//! Core's sync leg is the wallet's only scanner: it follows the chain on
+//! its own while the wallet is open. Refresh asks it to reach the node's
+//! tip as it stands now and returns when it has; rescan has it stop at its
+//! next chunk boundary, empty what the scan built, and scan again from the
+//! wallet's floor. Both refuse at once when the node cannot be read or is
+//! still synchronizing.
+//!
 //! Refresh and rescan share counters and are still different results.
 //! Only a refresh can report the height a reorg rewound to. A rescan
 //! rebuilds from the wallet's scan floor, so it has no fork to name.
 
 use serde::Serialize;
-use shekyl_engine_core::{Credentials, Engine, RefreshOptions};
-use shekyl_wallet_contract::error::WalletRpcError;
+use shekyl_engine_core::{Credentials, Engine};
 use tauri::State;
 use zeroize::Zeroizing;
 
@@ -41,14 +47,13 @@ pub struct RescanOut {
 #[tauri::command]
 pub async fn refresh(state: State<'_, AppState>) -> Result<RefreshOut, ContractError> {
     let shared = open_engine(&state).await?;
-    let handle = Engine::start_refresh(shared.clone(), RefreshOptions::default())
+    let summary = Engine::refresh_to_tip(&shared)
         .await
         .map_err(ContractError::from_engine)?;
-    let summary = handle.join().await.map_err(ContractError::from_engine)?;
     Ok(RefreshOut {
         blocks_processed: summary.blocks_processed,
         transfers_detected: count_as_u64(summary.transfers_detected),
-        synced_height: synced_height(&shared).await?,
+        synced_height: synced_height(&shared).await,
         reorg_fork_height: summary
             .reorg
             .as_ref()
@@ -59,18 +64,13 @@ pub async fn refresh(state: State<'_, AppState>) -> Result<RefreshOut, ContractE
 #[tauri::command]
 pub async fn rescan_blockchain(state: State<'_, AppState>) -> Result<RescanOut, ContractError> {
     let shared = open_engine(&state).await?;
-    let handle = Engine::start_rescan(shared.clone(), RefreshOptions::default())
+    let summary = Engine::rescan_from_floor(&shared)
         .await
         .map_err(ContractError::from_engine)?;
-    let summary = handle
-        .join()
-        .await
-        .map_err(WalletRpcError::from_rescan_scan_failure)
-        .map_err(ContractError::from_rpc)?;
     Ok(RescanOut {
         blocks_processed: summary.blocks_processed,
         transfers_detected: count_as_u64(summary.transfers_detected),
-        synced_height: synced_height(&shared).await?,
+        synced_height: synced_height(&shared).await,
     })
 }
 
@@ -101,25 +101,15 @@ fn accept_passwords(old_password: &str, new_password: &str) -> Result<(), Contra
     Ok(())
 }
 
-/// The block count the wallet is synced through
-/// ([`LedgerBlock::synced_count`](shekyl_engine_state::LedgerBlock::synced_count)):
-/// the contract's count, as the CLI and the wallet RPC report it. The page
+/// The wallet's height: core's `Engine::wallet_position`, the one number the
+/// tip gate counts and the CLI and the wallet RPC report. It is the blocks
+/// scanned, or the wallet's birthday floor while that is higher. The page
 /// shows it as the block number it reaches (`blockNumberOfCount`), so a
-/// synced wallet shows its node's block. `0` for a wallet that has scanned
-/// nothing.
-async fn synced_height(shared: &SharedEngine) -> Result<u64, ContractError> {
-    shared
-        .read()
-        .await
-        .ledger()
-        .ledger
-        .synced_count()
-        .map(|count| count.to_raw())
-        .ok_or_else(|| {
-            ContractError::from_rpc(WalletRpcError::InternalError(
-                "the wallet's synced tip names no chain count".into(),
-            ))
-        })
+/// synced wallet shows its node's block.
+pub(crate) async fn synced_height(shared: &SharedEngine) -> u64 {
+    let engine = shared.read().await;
+    let ledger = engine.ledger();
+    engine.wallet_position(&ledger.ledger).to_raw()
 }
 
 #[cfg(test)]

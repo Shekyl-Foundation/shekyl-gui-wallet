@@ -5,13 +5,13 @@
 # BSD-3-Clause
 #
 # check_command_surface.sh — the GUI's command surface, held to the wallet
-# contract in three legs. Sibling of shekyl-core's
+# contract in four legs. Sibling of shekyl-core's
 # scripts/ci/check_wallet_rpc_liveness.sh, at the Tauri edge instead of the
 # RPC edge.
 #
 # The surface is `tauri::generate_handler![...]` in src-tauri/src/lib.rs: the
-# commands the frontend can invoke. Three things go wrong with such a list,
-# and each has happened here:
+# commands the frontend can invoke. Four things go wrong with such a list,
+# and each has happened here or in the RPC it mirrors:
 #
 #   1. Name leg.     A command is minted under a GUI-only name for an
 #                    operation the wallet contract already names, and the
@@ -31,14 +31,25 @@
 #                    guarding a real tail is not one (a closed wallet). An
 #                    absent feature is absent from the UI, not a registered
 #                    refusal. No constant is special-cased.
+#   4. Gate leg.     A command answers from chain state the wallet has not
+#                    scanned to (a balance read a thousand blocks behind),
+#                    or refuses a call the contract answers at any height.
+#                    The contract marks each method `gate: AT_TIP` or
+#                    `gate: NONE`; a command adapting an AT_TIP method (or
+#                    renaming one, or composing any) passes the tip gate in
+#                    its body (`at_tip::reached`, or `at_tip::open_at_tip`,
+#                    which passes `reached`), and
+#                    one adapting only NONE methods does not. SHELL commands
+#                    adapt no method and are not judged.
 #
 # Feature-gated registrations (`#[cfg(feature = "...")]` in the handler
 # list) are not in the default build; legs 2 and 3 do not apply to them and
 # they are reported, not judged. The REJECTED check applies to them too.
 #
 # Rule 47: every extraction asserts its subject exists. An empty handler
-# list, an empty registry, a frontend with no invoke, or a handler entry the
-# extractor cannot read is a failure, not a pass.
+# list, an empty registry, a SPECIFIED method with no gate, a frontend with
+# no invoke, or a handler entry the extractor cannot read is a failure, not
+# a pass.
 #
 # Deliberately grep-cheap — no toolchain, no build.
 #
@@ -74,10 +85,14 @@ if [[ ! -f $REGISTRY ]]; then
 fi
 
 # ── The contract's registry (status of record, rule 23) ────────────────────
-declare -A STATUS=()
+declare -A STATUS=() GATE=()
 while IFS= read -r line; do
   if [[ $line =~ ^[[:space:]]{2}([a-z0-9_]+):[[:space:]]*\{[[:space:]]*status:[[:space:]]*([A-Z]+) ]]; then
-    STATUS["${BASH_REMATCH[1]}"]="${BASH_REMATCH[2]}"
+    method="${BASH_REMATCH[1]}"
+    STATUS[$method]="${BASH_REMATCH[2]}"
+    if [[ $line =~ gate:[[:space:]]*([A-Z_]+) ]]; then
+      GATE[$method]="${BASH_REMATCH[1]}"
+    fi
   fi
 done < <(sed -n '/^x-shekyl-method-registry:/,/^[^ ]/p' "$REGISTRY")
 if [[ ${#STATUS[@]} -eq 0 ]]; then
@@ -85,6 +100,16 @@ if [[ ${#STATUS[@]} -eq 0 ]]; then
   echo "      An empty extraction is a failure, not a skip."
   exit 2
 fi
+for method in "${!STATUS[@]}"; do
+  [[ ${STATUS[$method]} == SPECIFIED ]] || continue
+  case ${GATE[$method]:-} in
+    AT_TIP|NONE) ;;
+    *)
+      echo "FAIL: $REGISTRY gives SPECIFIED method $method no gate (AT_TIP | NONE): '${GATE[$method]:-}'."
+      echo "      The gate leg reads every SPECIFIED method's gate; a missing one is not NONE."
+      exit 2 ;;
+  esac
+done
 
 # ── The registered surface: generate_handler![...] in lib.rs ───────────────
 open_count=$(grep -c 'generate_handler!\[' "$LIB" || true)
@@ -262,6 +287,39 @@ for name in "${ORDER[@]}"; do
   fi
 done
 
+# ── Leg 4: gate ────────────────────────────────────────────────────────────
+gated_at_tip=0
+for name in "${ORDER[@]}"; do
+  [[ ${REGISTERED[$name]} == ungated ]] || continue
+  # The contract methods this command adapts.
+  if [[ ${STATUS[$name]:-} == SPECIFIED ]]; then
+    methods=$name
+  else
+    case ${DISPOSITION[$name]:-} in
+      RENAME|COMPOSITE) methods=${DETAIL[$name]} ;;
+      *) continue ;;
+    esac
+  fi
+  at_tip=""
+  for m in $methods; do
+    [[ ${GATE[$m]} == AT_TIP ]] && at_tip="${at_tip:+$at_tip }$m"
+  done
+  body=$(body_of "$name") || continue  # NOBODY is leg 3's finding
+  # Code alone: a call in a comment or a string passes no gate.
+  code=$(perl -0777 -pe 's{"(?:[^"\\]|\\.)*"|//[^\n]*|/\*.*?\*/}{}gs' <<<"$body")
+  if grep -qE 'at_tip::(reached|open_at_tip)\(' <<<"$code"; then passes=1; else passes=0; fi
+  if [[ -n $at_tip && $passes -eq 0 ]]; then
+    flag GATE "$name" "adapts $at_tip (gate: AT_TIP) but never passes at_tip::reached"
+  elif [[ -z $at_tip && $passes -eq 1 ]]; then
+    flag GATE "$name" "passes the tip gate, but the contract marks $methods gate: NONE"
+  elif [[ -n $at_tip ]]; then
+    gated_at_tip=$((gated_at_tip + 1))
+  fi
+done
+if [[ $gated_at_tip -eq 0 && $fail -eq 0 ]]; then
+  echo "FAIL: no registered command passes the tip gate — the gate leg has no subject."; exit 2
+fi
+
 if [[ $fail -gt 0 ]]; then
   cat <<EOF
 
@@ -271,11 +329,12 @@ Every registered command is a contract adapter or has a row in
 scripts/ci/command_surface.conf (SHELL | RENAME <method> | COMPOSITE
 <methods>); every registered command is invoked from the frontend and
 every invoked name is registered; no registered command's tail is a
-refusal. Fix the surface — wire the caller, delete the command, or name
-what it is — rather than the gate.
+refusal; a command passes the tip gate exactly when a method it adapts
+is gate: AT_TIP. Fix the surface — wire the caller, delete the command,
+name what it is, or gate it as the contract says — rather than the gate.
 Policy: .cursor/rules/228-command-surface.mdc
 EOF
   exit 1
 fi
 
-echo "command surface: $contract contract adapters, $shell shell, $rename rename (drift ledger), $composite composite — three legs hold"
+echo "command surface: $contract contract adapters, $shell shell, $rename rename (drift ledger), $composite composite, $gated_at_tip behind the tip gate — four legs hold"

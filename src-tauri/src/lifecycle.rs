@@ -14,7 +14,8 @@
 //! cache-hit open; present for a higher restore floor and for an open that
 //! rebuilt the ledger (`OpenedEngine::Restored`, including a zero floor).
 //! `create_wallet` adds the backup exactly once — `mnemonic`, the seed's 24
-//! BIP-39 words, on every network — and the session keeps no copy of it.
+//! BIP-39 words, on every network — and the session keeps no copy of it. Its
+//! reply also says where the new wallet's scan starts (`restore_height`).
 
 use std::sync::Arc;
 
@@ -63,6 +64,10 @@ pub struct OpenedWallet {
 pub struct CreatedWallet {
     pub wallet: WalletHandle,
     pub mnemonic: String,
+    /// Where the new wallet's scan starts, as core chose it
+    /// (`shekyl_engine_core::creation_floor`): a little below the node's
+    /// height, or 0 on a short chain or with no node to read.
+    pub restore_height: u32,
 }
 
 /// The contract's spellings for a handle.
@@ -144,6 +149,7 @@ pub async fn create_wallet(
     Ok(CreatedWallet {
         wallet,
         mnemonic: created.backup.into_mnemonic(),
+        restore_height: created.restore_height,
     })
 }
 
@@ -227,8 +233,32 @@ pub(crate) async fn close_wallet_in(
     state: &AppState,
     node: &Arc<DaemonManager>,
 ) -> Result<bool, String> {
-    // The session guard, held until the manager has been told.
-    let mut eng = state.engine.lock().await;
+    let eng = state.engine.lock().await;
+    close_guarded(state, node, eng).await
+}
+
+/// Close the wallet whose engine is `refused`, for a node it refuses. The
+/// refusal was read without the session guard: if that wallet has closed
+/// since, whatever is open now is another wallet and stays open.
+pub(crate) async fn close_refused_wallet(
+    state: &AppState,
+    node: &Arc<DaemonManager>,
+    refused: &engine_session::WeakEngine,
+) -> Result<bool, String> {
+    let eng = state.engine.lock().await;
+    if !eng.holds(refused) {
+        return Ok(false);
+    }
+    close_guarded(state, node, eng).await
+}
+
+/// Close what the session holds, under its guard, held until the manager
+/// has been told.
+async fn close_guarded(
+    state: &AppState,
+    node: &Arc<DaemonManager>,
+    mut eng: tokio::sync::MutexGuard<'_, engine_session::EngineSession>,
+) -> Result<bool, String> {
     let closed = eng.close().await;
     // A close that could not finish left the wallet open, and the flags say
     // so; the refusal is returned for the page to show.

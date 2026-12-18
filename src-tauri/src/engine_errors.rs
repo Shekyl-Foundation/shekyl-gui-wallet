@@ -14,6 +14,7 @@
 
 use serde::Serialize;
 use shekyl_crypto_pq::wallet_envelope::WalletEnvelopeError;
+use shekyl_engine_core::engine::sync::TipRefusal;
 use shekyl_engine_core::{IoError, OpenError, RefreshError, StakeError};
 use shekyl_engine_file::WalletFileError;
 use shekyl_rpc_client::DaemonFault;
@@ -141,22 +142,41 @@ pub(crate) fn open_refusal(e: OpenError) -> OpenRefusal {
     }
 }
 
-/// Refresh failures as operator text, by the same contract mapping: a
-/// daemon that refuses on identity reads as its axis and remedy (another
-/// network, version or chain), an outage as an outage.
-pub(crate) fn map_refresh_err(e: RefreshError) -> String {
+/// A refusal of the tip gate as operator text, by the same contract
+/// mapping: a daemon that refuses on identity reads as its axis and remedy
+/// (another network, version or chain), an outage as an outage.
+pub(crate) fn map_tip_refusal(e: TipRefusal) -> String {
     WalletRpcError::from(e).message()
 }
 
-/// Whether a refresh failed because the daemon is not one this wallet can use
-/// (`VC-4`). Read from the typed verdict the engine carries, never from text.
-pub(crate) const fn is_identity_refusal(e: &RefreshError) -> bool {
+/// Whether the tip gate refused because the daemon is not one this wallet
+/// can use (`VC-4`). Read from the typed verdict the engine carries, never
+/// from text. The gate reads the node itself first, so the refusal is
+/// usually [`TipRefusal::Node`]; a gate that waited on the sync leg carries
+/// the leg's pass failure as [`TipRefusal::Pass`], which is the same
+/// verdict met by the scan.
+pub(crate) fn is_identity_refusal(e: &TipRefusal) -> bool {
+    match e {
+        TipRefusal::Node(io) => is_identity_fault(io),
+        TipRefusal::Pass(refresh) => is_identity_failure(refresh),
+        _ => false,
+    }
+}
+
+/// Whether a pass of the sync leg failed because the daemon is not one this
+/// wallet can use (`VC-4`): the leg's failure a status read finds in
+/// [`shekyl_engine_core::engine::sync::TipPosition::leg_failure`].
+pub(crate) fn is_identity_failure(e: &RefreshError) -> bool {
+    matches!(e, RefreshError::Io(io) if is_identity_fault(io))
+}
+
+const fn is_identity_fault(e: &IoError) -> bool {
     matches!(
         e,
-        RefreshError::Io(IoError::Daemon {
+        IoError::Daemon {
             fault: DaemonFault::Identity(_),
             ..
-        })
+        }
     )
 }
 
@@ -233,37 +253,61 @@ mod tests {
 
     use shekyl_rpc_client::{IdentityMismatch, Network};
 
-    fn daemon_failure(fault: DaemonFault) -> RefreshError {
-        RefreshError::Io(IoError::Daemon {
+    use std::sync::Arc;
+
+    fn daemon_io(fault: DaemonFault) -> IoError {
+        IoError::Daemon {
             fault,
             detail: "reply from /home/user/.shekyl: missing field".into(),
-        })
+        }
     }
 
-    /// A VC-4 refusal is recognised by its type, and reads as the axis and
-    /// the remedy — both networks named — rather than as a refresh failure.
+    /// The gate's two ways of carrying a node's fault: its own read of the
+    /// node, and the sync leg's pass it waited on.
+    fn both_arms(fault: DaemonFault) -> [TipRefusal; 2] {
+        [
+            TipRefusal::Node(Arc::new(daemon_io(fault))),
+            TipRefusal::Pass(Arc::new(RefreshError::Io(daemon_io(fault)))),
+        ]
+    }
+
+    /// A VC-4 refusal is recognised by its type through either arm, and
+    /// reads as the axis and the remedy — both networks named — rather than
+    /// as a refresh failure. Red edit: match only `TipRefusal::Node`, and
+    /// the pass arm is missed.
     #[test]
     fn an_identity_refusal_is_recognised_by_type_and_names_its_remedy() {
-        let refused = daemon_failure(DaemonFault::Identity(IdentityMismatch::Network {
+        for refused in both_arms(DaemonFault::Identity(IdentityMismatch::Network {
             ours: Network::Stagenet,
             theirs: Network::Mainnet,
-        }));
-        assert!(is_identity_refusal(&refused));
-        let msg = map_refresh_err(refused);
-        assert!(
-            msg.contains("mainnet") && msg.contains("stagenet"),
-            "the person sees which daemon to use instead: {msg}"
-        );
+        })) {
+            assert!(is_identity_refusal(&refused), "{refused:?}");
+            let msg = map_tip_refusal(refused);
+            assert!(
+                msg.contains("mainnet") && msg.contains("stagenet"),
+                "the person sees which daemon to use instead: {msg}"
+            );
+        }
     }
 
     /// Only an identity verdict is a refusal: a daemon that did not answer,
-    /// or answered badly, is not a reason to close the wallet.
+    /// or answered badly, is not a reason to close the wallet, and neither
+    /// is a node still syncing, a wallet behind it, or a leg that stopped.
     #[test]
     fn an_outage_or_bad_reply_is_not_an_identity_refusal() {
-        for fault in [DaemonFault::Unreachable, DaemonFault::Protocol] {
-            let err = daemon_failure(fault);
-            assert!(!is_identity_refusal(&err), "{fault:?}");
-            let msg = map_refresh_err(err);
+        for other in [
+            TipRefusal::NodeSyncing,
+            TipRefusal::Stopped,
+            TipRefusal::NotFollowing,
+        ] {
+            assert!(!is_identity_refusal(&other), "{other:?}");
+        }
+        for err in [DaemonFault::Unreachable, DaemonFault::Protocol]
+            .into_iter()
+            .flat_map(both_arms)
+        {
+            assert!(!is_identity_refusal(&err), "{err:?}");
+            let msg = map_tip_refusal(err);
             assert!(
                 !msg.contains("/home/user") && !msg.contains("missing field"),
                 "the daemon's text and local paths stay in the log: {msg}"

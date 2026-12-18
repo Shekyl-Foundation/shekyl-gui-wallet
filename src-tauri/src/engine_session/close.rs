@@ -23,8 +23,8 @@ impl EngineSession {
     /// once (shekyl-core `CURVE_TREE_CLIENT.md` §11).
     ///
     /// A close either finishes or leaves the wallet open as it was: an
-    /// `Err` is always a wallet still open, its tasks and its catch-up
-    /// running again ([`Self::release_open`]).
+    /// `Err` is always a wallet still open, its tasks running again
+    /// ([`Self::release_open`]).
     pub async fn close(&mut self) -> Result<(), String> {
         match self.release_open().await {
             Ok(()) | Err(CloseRefused::NotOpen) => {
@@ -43,7 +43,6 @@ impl EngineSession {
     /// engine, the save runs through a read guard and the stores close with
     /// the process. Either way the session holds no wallet after.
     pub async fn close_for_shutdown(&mut self) {
-        self.finish_catch_up().await;
         let Some(shared) = self.engine.take() else {
             self.clear_open();
             return;
@@ -77,10 +76,11 @@ impl EngineSession {
     ///
     /// The order is what makes the close deterministic:
     ///
-    /// 1. The catch-up is finished, so its task has let go of the engine.
-    /// 2. The tasks are shut down and awaited, the cadence driver first, so
-    ///    serving is down and no leg holds the engine.
-    /// 3. Only then can sole ownership be taken back.
+    /// 1. The tasks are shut down and awaited, the cadence driver first, so
+    ///    serving is down and no leg holds the engine. The sync leg's
+    ///    teardown stops its pass at a chunk boundary, keeping the chunks
+    ///    it scanned, and a call waiting on it ends as stopped.
+    /// 2. Only then can sole ownership be taken back.
     ///
     /// Every refusal after the engine is taken puts it back as the open
     /// wallet ([`Self::reinstate`]), indistinguishable from one never
@@ -90,7 +90,6 @@ impl EngineSession {
     ///   being signed;
     /// - the save refuses, such as over a send built and not yet submitted.
     pub(super) async fn release_open(&mut self) -> Result<(), CloseRefused> {
-        self.finish_catch_up().await;
         let shared = self.engine.take().ok_or(CloseRefused::NotOpen)?;
         std::mem::take(&mut self.tasks).shutdown().await;
         let lock = match Arc::try_unwrap(shared) {
@@ -115,9 +114,9 @@ impl EngineSession {
     }
 
     /// Put back an engine whose close did not finish, as the open wallet:
-    /// the tasks the close shut down are started again, and so is the
-    /// catch-up it finished. The cadence driver always starts
-    /// ([`Engine::start_cadence`]); a scan or serving host that cannot start
+    /// the tasks the close shut down are started again. The cadence driver
+    /// always starts ([`Engine::start_cadence`]), and with it the sync leg
+    /// the close stopped; a scan or serving host that cannot start
     /// is logged, and the driver's serving leg tries again at the next
     /// block ([`restart_tasks`]). The session's name, path, network and
     /// node were never cleared.
@@ -125,7 +124,6 @@ impl EngineSession {
         let tasks = restart_tasks(&shared, &self.tor_file()).await;
         self.engine = Some(shared);
         self.tasks = tasks;
-        self.begin_catch_up().await;
     }
 }
 

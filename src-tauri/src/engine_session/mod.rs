@@ -15,16 +15,16 @@
 //! `{name}.wallet` + `{name}.wallet.keys` under the configured wallet dir.
 
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, OnceLock};
+use std::sync::{Arc, OnceLock, Weak};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use crate::engine_daemon::{make_daemon, EngineNode};
 use crate::engine_errors::{map_open_err, map_stake_err, open_refusal, OpenRefusal};
 use shekyl_crypto_pq::wallet_envelope::KdfParams;
 use shekyl_engine_core::{
-    BalanceView, Capability, CapabilityInput, Credentials, DaemonClient, DrainBalanceReadError,
-    Engine, EngineCreateParams, Network, OpenedEngine, SoloSigner, StakeFacade, StakePosture,
-    TorFile,
+    creation_floor, BalanceView, Capability, CapabilityInput, Credentials, DaemonClient,
+    DrainBalanceReadError, Engine, EngineCreateParams, Network, OpenedEngine, SoloSigner,
+    StakeFacade, StakePosture, TorFile,
 };
 use shekyl_engine_file::paths::keys_path_from;
 use shekyl_engine_file::SafetyOverrides;
@@ -40,7 +40,6 @@ use crate::staking_view::StakingView;
 use crate::state::NetworkType;
 use crate::transfer_history::{self, IncomingFact, TransferRow};
 
-mod catch_up;
 mod close;
 mod stake_reopen;
 mod tasks;
@@ -49,6 +48,10 @@ use tasks::{wrap_and_start_tasks, OpenTasks};
 
 /// Shared Engine handle (same shape as wallet-rpc `SharedEngine`).
 pub type SharedEngine = Arc<RwLock<Engine<SoloSigner>>>;
+
+/// A name for one open engine that does not keep it open: a close takes the
+/// engine back whoever holds one.
+pub(crate) type WeakEngine = Weak<RwLock<Engine<SoloSigner>>>;
 
 /// The Tor a stake's serving host runs, named once when the app starts:
 /// the bundled one, or none, and then core discovers one (`TorFile`).
@@ -82,8 +85,6 @@ pub struct EngineSession {
     base_path: Option<PathBuf>,
     network: Option<Network>,
     daemon_node: Option<EngineNode>,
-    /// Chain scan started when the wallet opened.
-    catch_up: catch_up::CatchUp,
 }
 
 /// A password for a test's throwaway wallet, drawn fresh for each one and
@@ -112,7 +113,6 @@ impl EngineSession {
             base_path: None,
             network: None,
             daemon_node: None,
-            catch_up: catch_up::CatchUp::new(),
         }
     }
 
@@ -121,6 +121,19 @@ impl EngineSession {
     /// take the engine's own read guard (the same shape as wallet-rpc).
     pub fn shared_engine(&self) -> Option<SharedEngine> {
         self.engine.clone()
+    }
+
+    /// The open engine, borrowed for a read under the session lock.
+    pub(crate) fn engine(&self) -> Option<&SharedEngine> {
+        self.engine.as_ref()
+    }
+
+    /// Whether `engine` is the one open now. The `Weak` keeps its address
+    /// from being used again, so another wallet's engine never matches.
+    pub(crate) fn holds(&self, engine: &WeakEngine) -> bool {
+        self.engine
+            .as_ref()
+            .is_some_and(|open| std::ptr::eq(Arc::as_ptr(open), engine.as_ptr()))
     }
 
     /// The open wallet's network, `None` with no wallet open.
@@ -195,7 +208,8 @@ impl EngineSession {
     /// out once as its 24 BIP-39 words — the same on every network.
     ///
     /// The daemon is asked before the seed is drawn. A refused daemon must
-    /// not mint words the person never sees.
+    /// not mint words the person never sees. The scan starts at core's
+    /// [`creation_floor`]: nothing was paid to this wallet before it existed.
     pub async fn create(
         &mut self,
         wallet_dir: &Path,
@@ -209,6 +223,7 @@ impl EngineSession {
         let password = Zeroizing::new(password.as_bytes().to_vec());
         let engine_net = map_network(network);
         let daemon = make_daemon(daemon_node, engine_net).await?;
+        let restore_height = creation_floor(&daemon).await;
         let (seed, backup) = seed_phrase::generate()?;
         let capability = self
             .install_full(FullWalletInstall {
@@ -219,7 +234,7 @@ impl EngineSession {
                 daemon_node: daemon_node.clone(),
                 daemon,
                 creation_timestamp: unix_now_secs(),
-                restore_height: 0,
+                restore_height,
                 seed,
             })
             .await?;
@@ -229,6 +244,7 @@ impl EngineSession {
         Ok(CreatedSession {
             backup,
             facts: WalletFacts::created(capability),
+            restore_height,
         })
     }
 
@@ -269,7 +285,8 @@ impl EngineSession {
     /// Shared tail of create and restore, once a [`WalletSeed`] exists.
     ///
     /// The seed and the password are dropped after `Engine::create` returns
-    /// and before catch-up, so they do not sit in memory through refresh.
+    /// and before the wallet is shared, so they do not sit in memory while
+    /// the sync leg scans.
     async fn install_full(&mut self, install: FullWalletInstall) -> Result<Capability, String> {
         let FullWalletInstall {
             name,
@@ -301,10 +318,9 @@ impl EngineSession {
         drop(password);
         let capability = engine.capability();
         let (shared, tasks) = wrap_and_start_tasks(engine, &self.tor_file()).await?;
+        // Same as open: the page returns now, and the sync leg the wrap
+        // started scans the chain.
         self.remember_open(&name, base, network, &daemon_node, shared, tasks);
-        // Same as open: the page returns now. Waiting here is the freeze
-        // on a long chain, and the window thread cannot close through it.
-        self.begin_catch_up().await;
         Ok(capability)
     }
 
@@ -372,13 +388,11 @@ impl EngineSession {
         let facts = WalletFacts::opened(engine.capability(), ledger);
 
         let (shared, tasks) = wrap_and_start_tasks(engine, &self.tor_file()).await?;
+        // The page opens now. The sync leg the wrap started scans the chain
+        // on the cadence driver, never under the session lock, and the
+        // header says syncing while the wallet is behind the node
+        // (`get_wallet_status`).
         self.remember_open(name, base, engine_net, daemon_node, shared, tasks);
-        // The page opens now. The scan keeps going, and the header says
-        // syncing while the node, or this wallet, is still catching up.
-        // Waiting here held the session lock for the whole scan, and the
-        // window's close runs on the UI thread and waits for that lock, so
-        // the desktop reported the wallet as not responding.
-        self.begin_catch_up().await;
         Ok(facts)
     }
 
@@ -528,28 +542,6 @@ impl EngineSession {
             .unwrap_or_else(TorFile::discover)
     }
 
-    /// Start the catch-up and return. The scan runs on [`Self::catch_up`].
-    async fn begin_catch_up(&mut self) {
-        self.catch_up.begin(self.engine.clone()).await;
-    }
-
-    /// Cancel the catch-up, if one is running, and wait until its task
-    /// has released the engine.
-    pub(crate) async fn finish_catch_up(&mut self) {
-        self.catch_up.finish().await;
-    }
-
-    /// The wallet's own scan is still running.
-    pub(crate) fn is_catching_up(&self) -> bool {
-        self.catch_up.is_running()
-    }
-
-    /// The scan finished by refusing the node. The status read then closes
-    /// the wallet the same way a lock does.
-    pub(crate) async fn catch_up_refused_identity(&mut self) -> bool {
-        self.catch_up.refused_identity().await
-    }
-
     pub async fn primary_address(&self) -> Result<String, String> {
         let shared = self
             .engine
@@ -570,13 +562,11 @@ impl EngineSession {
     /// distinct on [`Self::staking_view`].
     ///
     /// Small synchronous file I/O on the staking leg, hence `block_in_place`.
-    pub async fn balance_view(&self) -> Result<BalanceView, String> {
-        let shared = self
-            .engine
-            .as_ref()
-            .ok_or_else(|| "No wallet is open".to_string())?;
-        let g = shared.read().await;
-        tokio::task::block_in_place(|| g.stake().balance_view()).map_err(|e| e.to_string())
+    ///
+    /// Read under the guard the tip gate's pass was checked with
+    /// ([`crate::at_tip::OpenAtTip::read`]).
+    pub(crate) fn balance_view(engine: &Engine<SoloSigner>) -> Result<BalanceView, String> {
+        tokio::task::block_in_place(|| engine.stake().balance_view()).map_err(|e| e.to_string())
     }
 
     /// F-D2 aggregate drainable-`P` read (DS-PR-3 PR-B; `ARCHIVAL_DRAIN_SEND_FD2.md`
@@ -622,27 +612,22 @@ impl EngineSession {
     ///
     /// Projection to the wire DTO lives in [`crate::staking_view`] — this
     /// method is open-guard + core call only.
-    pub async fn staking_view(&self) -> Result<StakingView, String> {
-        let shared = self
-            .engine
-            .as_ref()
-            .ok_or_else(|| "No wallet is open".to_string())?;
-        let g = shared.read().await;
-        let view = tokio::task::block_in_place(|| g.stake().staking_read_view())
+    ///
+    /// Read under the guard the tip gate's pass was checked with
+    /// ([`crate::at_tip::OpenAtTip::read`]).
+    pub(crate) fn staking_view(engine: &Engine<SoloSigner>) -> Result<StakingView, String> {
+        let view = tokio::task::block_in_place(|| engine.stake().staking_read_view())
             .map_err(|e| format!("staking view: {e}"))?;
         Ok(StakingView::from(view))
     }
 
     /// Project receive ledger + send journal into a transaction list.
     ///
-    /// See [`transfer_history`] for the PR-SJ-2 projection rules.
-    pub async fn list_transfers(&self) -> Result<Vec<TransferRow>, String> {
-        let shared = self
-            .engine
-            .as_ref()
-            .ok_or_else(|| "No wallet is open".to_string())?;
-        let g = shared.read().await;
-        let ledger = g.ledger();
+    /// See [`transfer_history`] for the PR-SJ-2 projection rules. Read under
+    /// the guard the tip gate's pass was checked with
+    /// ([`crate::at_tip::OpenAtTip::read`]).
+    pub(crate) fn list_transfers(engine: &Engine<SoloSigner>) -> Result<Vec<TransferRow>, String> {
+        let ledger = engine.ledger();
         // PR-SJ-1b: the F14 awaiting-confirmation state is journal-derived on
         // demand (the persisted TransferDetails field was retired); derive the
         // lock map once and thread it through the incoming projection.
@@ -835,6 +820,8 @@ impl WalletFacts {
 pub struct CreatedSession {
     pub backup: SeedBackup,
     pub facts: WalletFacts,
+    /// The height the new wallet's scan starts at.
+    pub restore_height: u32,
 }
 
 #[cfg(test)]

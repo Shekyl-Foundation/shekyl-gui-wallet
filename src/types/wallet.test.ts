@@ -18,7 +18,7 @@ const raw = "ab".repeat(32);
 const NETWORKS = ["MAINNET", "TESTNET", "STAGENET"] as const;
 
 function wire(network: WalletNetwork, partial: Partial<CreatedWalletWire>): CreatedWalletWire {
-  return { wallet: handle(network), ...partial };
+  return { wallet: handle(network), restore_height: 0, ...partial };
 }
 
 describe("openRefusalAction", () => {

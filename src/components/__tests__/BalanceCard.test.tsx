@@ -3,6 +3,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { invoke } from "@tauri-apps/api/core";
 import BalanceCard from "../BalanceCard";
 import type { Balance } from "../../types/daemon";
+import { rejected } from "../../test/tauri";
 
 const FULL: Balance = {
   balance: "5200000000",
@@ -163,6 +164,36 @@ describe("BalanceCard", () => {
       await vi.advanceTimersByTimeAsync(1_000);
     });
     expect(screen.getByText("5.200000 SKL")).toBeInTheDocument();
+  });
+
+  /**
+   * A wallet far behind the node is refused by core's catch-up gate as
+   * `WALLET_BEHIND`. That is the wallet catching up, not a fault: the card
+   * says how far it has to go, offers no "Try again", and shows the figures
+   * once a later read answers. Red edit: treat the refusal as any other
+   * failure, and the card shows a fault with a retry.
+   */
+  it("shows a wallet catching up as a state, not a fault, until a read answers", async () => {
+    const behind = {
+      code: "WALLET_BEHIND",
+      message: "syncing: 1200 blocks behind",
+      data: { wallet_height: 100, daemon_height: 1300, blocks_behind: 1200 },
+    };
+    let reads = 0;
+    vi.mocked(invoke).mockImplementation((cmd: string) => {
+      if (cmd === "get_chain_constants") return Promise.resolve(CONSTANTS);
+      if (cmd !== "get_balance") return Promise.reject(new Error(`unexpected: ${cmd}`));
+      reads += 1;
+      return reads === 1 ? rejected(behind) : Promise.resolve(FULL);
+    });
+    render(<BalanceCard />);
+    expect(await screen.findByTestId("catching-up")).toHaveTextContent("1,200 blocks to go");
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    expect(screen.queryByText("Try again")).not.toBeInTheDocument();
+    expect(screen.getAllByText("— SKL")).toHaveLength(DASHES);
+    fireEvent.focus(window);
+    expect(await screen.findByText("5.200000 SKL")).toBeInTheDocument();
+    expect(screen.queryByTestId("catching-up")).not.toBeInTheDocument();
   });
 
   it("re-reads when the window regains focus", async () => {

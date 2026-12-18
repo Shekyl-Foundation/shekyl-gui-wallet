@@ -11,6 +11,22 @@
   has not made reads "not counted yet", not 0.
 - Build: the wallet's library is an rlib only, so `cargo test` no longer
   writes two builds of it to one file; CI fails on such a collision.
+- **The wallet follows the chain, and answers from it only at the tip.**
+  Paired with shekyl-core's sync leg: once a wallet opens, core scans the
+  chain in the background, and the wallet no longer runs its own scan. A
+  balance, the history, a transfer, a send, a stake, a drain, an unstake, a
+  collect or a proof answers once the wallet has reached its node's tip;
+  a wallet a few blocks behind waits for them, and one further behind says
+  it is catching up, with how many blocks it has to go, in place of a
+  figure. A node still syncing says so the same way. The header says
+  syncing while the wallet is behind its node. A wallet whose scans are
+  failing says what failed, not that it is catching up. "Refresh now" and
+  "Rebuild history" ask core's sync leg to do the scan.
+- **A new wallet starts near the tip of the chain.** Nothing can have been
+  paid to a wallet before it existed, so a created wallet scans from a
+  little below its node's height and not from the first block. With no node
+  to read, or on a short chain, it scans from the first block. A restored
+  wallet still scans from the height given, or from the first block.
 
 ## [3.1.0-alpha.13] - 2026-12-15
 

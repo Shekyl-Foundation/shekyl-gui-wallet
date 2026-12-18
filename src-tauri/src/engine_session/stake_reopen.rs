@@ -8,9 +8,9 @@
 //! The reopen closes the wallet the way every close does
 //! ([`EngineSession::release_open`]), so a close that cannot finish leaves
 //! the wallet open as it was. Every path that leaves the wallet open after
-//! it starts the chain scan again: the persona scan and the chain scan are
-//! different work, and cancelling one does not replace the other. Every
-//! such path starts core's cadence driver again too.
+//! it starts core's cadence driver again, and with it the sync leg that
+//! scans the chain: the persona scan and the chain scan are different
+//! work, and cancelling one does not replace the other.
 
 use shekyl_engine_core::{Credentials, Engine, OpenedEngine, SoloSigner};
 use shekyl_engine_file::SafetyOverrides;
@@ -40,11 +40,11 @@ impl EngineSession {
         let daemon = make_daemon(daemon_node, network).await?;
         let tor_file = self.tor_file();
 
-        // The close every close makes (`release_open`): the catch-up and
-        // the tasks let go of the engine, the cadence driver and its
-        // serving host first, then it is saved and its stores released. A
-        // close that cannot finish leaves the wallet open as it was, its
-        // tasks and catch-up running again.
+        // The close every close makes (`release_open`): the tasks let go
+        // of the engine, the cadence driver with its sync leg and serving
+        // host first, then it is saved and its stores released. A close
+        // that cannot finish leaves the wallet open as it was, its tasks
+        // running again.
         self.release_open()
             .await
             .map_err(|refused| refused.sentence("close to stake", "stake again"))?;
@@ -97,7 +97,6 @@ impl EngineSession {
                                 shared,
                                 tasks,
                             );
-                            self.begin_catch_up().await;
                             Err(format!(
                                 "the wallet could not reopen to stake ({e}); it is still open — stake again"
                             ))
@@ -151,7 +150,6 @@ impl EngineSession {
                     shared.clone(),
                     tasks,
                 );
-                self.begin_catch_up().await;
                 Ok(shared)
             }
             Err(e) => {
@@ -171,7 +169,6 @@ impl EngineSession {
                     shared,
                     tasks,
                 );
-                self.begin_catch_up().await;
                 Err(format!(
                     "the stake's scan did not start ({e}); the wallet is still open — stake again"
                 ))

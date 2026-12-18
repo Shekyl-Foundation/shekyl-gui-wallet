@@ -141,7 +141,7 @@ export default function Staking() {
       setPassword("");
       refreshStatus();
     } catch (e) {
-      setError(String(e));
+      setError(describeError(e));
     } finally {
       setStaking(false);
     }

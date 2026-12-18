@@ -6,6 +6,7 @@ import { statusClass, statusLabel, statusTitle } from "../../lib/transactionStat
 import { atomicAmount, formatSkl } from "../../lib/format";
 import { HELD_LABEL, HELD_TITLE, pendingIsHeld, sendsNow } from "../../lib/sendWords";
 import { useTor } from "../../context/useTor";
+import { catchingUp, catchingUpWords, type CatchingUp } from "../../lib/catchingUp";
 import type {
   ReceiveAttribution,
   ReceiveAttributionKind,
@@ -36,6 +37,7 @@ export interface HistoryQuery {
 type HistoryView =
   | { kind: "loading"; query: HistoryQuery }
   | { kind: "ready"; query: HistoryQuery; transfers: Transfer[] }
+  | { kind: "catching-up"; query: HistoryQuery; state: CatchingUp }
   | { kind: "fault"; query: HistoryQuery; message: string }
   | { kind: "retrying"; query: HistoryQuery; message: string };
 
@@ -83,10 +85,12 @@ function emptyHistoryCopy(query: HistoryQuery): { title: string; detail: string 
   };
 }
 
+/** What a refused read says: its own sentence, with a contract code or without. */
 function loadErrorMessage(err: unknown): string {
-  if (typeof err === "string" && err.trim()) return err;
-  if (err instanceof Error && err.message.trim()) return err.message;
-  return "Could not load transactions. Try again, or reopen the wallet if this keeps happening.";
+  const sentence = typeof err === "string" ? err : (err as { message?: unknown } | null | undefined)?.message;
+  return typeof sentence === "string" && sentence.trim()
+    ? sentence
+    : "Could not load transactions. Try again, or reopen the wallet if this keeps happening.";
 }
 
 /**
@@ -130,7 +134,13 @@ export default function TransactionHistory({
         });
         if (current()) setView({ kind: "ready", query: requested, transfers });
       } catch (err: unknown) {
-        if (current()) setView({ kind: "fault", query: requested, message: loadErrorMessage(err) });
+        if (!current()) return;
+        const waiting = catchingUp(err);
+        setView(
+          waiting
+            ? { kind: "catching-up", query: requested, state: waiting }
+            : { kind: "fault", query: requested, message: loadErrorMessage(err) },
+        );
       }
     },
     [direction, state, sinceHeight, attribution],
@@ -177,7 +187,11 @@ export default function TransactionHistory({
         </div>
       )}
 
-      {!faultMessage && visible.kind === "loading" ? (
+      {!faultMessage && visible.kind === "catching-up" ? (
+        <div className="card py-12 text-center" role="status" data-testid="catching-up">
+          <p className="text-purple-300">{catchingUpWords(visible.state)}</p>
+        </div>
+      ) : !faultMessage && visible.kind === "loading" ? (
         <div className="card py-12 text-center">
           <p className="text-purple-300">Loading transactions…</p>
         </div>

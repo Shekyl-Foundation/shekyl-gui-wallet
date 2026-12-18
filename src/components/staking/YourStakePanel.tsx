@@ -7,6 +7,8 @@ import {
   blockNumberOfCount,
   formatSklCompact,
 } from "../../lib/format";
+import { catchingUp, catchingUpWords, type CatchingUp } from "../../lib/catchingUp";
+import { contractSentence } from "../../lib/errors";
 import type { StakingView } from "../../types/daemon";
 
 /**
@@ -19,7 +21,8 @@ import type { StakingView } from "../../types/daemon";
 type StakeViewLoad =
   | { kind: "loading" }
   | { kind: "ready"; view: StakingView }
-  | { kind: "fault" };
+  | { kind: "catching-up"; state: CatchingUp }
+  | { kind: "fault"; refused: string | null };
 
 export interface YourStakePanelProps {
   /**
@@ -62,19 +65,27 @@ export default function YourStakePanel({ refreshKey }: YourStakePanelProps) {
           console.error(
             "get_staking_view: null/undefined response (not a valid wire view)",
           );
-          setLoad({ kind: "fault" });
+          setLoad({ kind: "fault", refused: null });
           return;
         }
         setLoad({ kind: "ready", view });
       })
       .catch((err: unknown) => {
         if (cancelled) return;
-        // Operator diagnostics: seal/version/open faults arrive as strings
-        // from the Tauri boundary; keep them in the webview console so a
+        // The wallet catching up is a state, not a fault: say so, and the
+        // next refresh reads again.
+        const waiting = catchingUp(err);
+        if (waiting) {
+          setLoad({ kind: "catching-up", state: waiting });
+          return;
+        }
+        // Operator diagnostics: seal/version/open faults arrive as a
+        // sentence with no contract code; keep them in the webview console so a
         // support session can see *why* the panel is fail-closed without
-        // putting protocol detail into the user-facing copy (rule 81/82).
+        // putting protocol detail into the user-facing copy (rule 81/82). The
+        // contract's own refusal is written for the person: that one is shown.
         console.error("get_staking_view failed:", err);
-        setLoad({ kind: "fault" });
+        setLoad({ kind: "fault", refused: contractSentence(err) });
       });
     return () => {
       cancelled = true;
@@ -91,11 +102,18 @@ export default function YourStakePanel({ refreshKey }: YourStakePanelProps) {
         <h2 className="text-sm font-semibold text-purple-200">Your stake</h2>
       </div>
 
-      {load.kind === "fault" ? (
-        <p className="text-xs text-red-300">
-          Staking state could not be read. This is a read fault, not an empty
-          stake — retrying on the next refresh.
+      {load.kind === "catching-up" ? (
+        <p className="text-xs text-purple-200" role="status" data-testid="catching-up">
+          {catchingUpWords(load.state)}
         </p>
+      ) : load.kind === "fault" ? (
+        <div className="space-y-1 text-xs text-red-300">
+          <p>
+            Staking state could not be read. This is a read fault, not an empty
+            stake — retrying on the next refresh.
+          </p>
+          {load.refused && <p>{load.refused}</p>}
+        </div>
       ) : (
         <StakeViewBody view={load.view} />
       )}
