@@ -69,6 +69,43 @@ export function parseSkl(text: string): bigint {
   return BigInt(whole) * ATOMIC_PER_SKL + BigInt(frac.padEnd(SKL_DECIMALS, "0"));
 }
 
+/** The most atomic units an amount can carry: the wallet's `u64`. */
+const MAX_ATOMIC = (1n << 64n) - 1n;
+
+/**
+ * A typed amount as a form reads it while the person types. `atomic` is the
+ * amount when it can be sent or asked for. `words` says what is wrong with
+ * it, or is `null` when nothing is typed yet: an empty field holds the
+ * action back without scolding.
+ */
+export type AmountCheck = { atomic: bigint; words: null } | { atomic: null; words: string | null };
+
+/**
+ * The amount rule every form applies as the field changes, the same rule
+ * the wallet applies when the amount reaches it (`validate_amount`: more
+ * than zero, within `u64`), so an action is never offered for an amount
+ * the wallet will refuse.
+ */
+export function checkAmount(text: string): AmountCheck {
+  const typed = text.trim();
+  if (typed.length === 0) return { atomic: null, words: null };
+  const m = SKL_INPUT.exec(typed);
+  if (!m) {
+    const [, frac] = /^\d+\.(\d+)$/.exec(typed) ?? [];
+    return {
+      atomic: null,
+      words:
+        frac !== undefined && frac.length > SKL_DECIMALS
+          ? `An amount has at most ${SKL_DECIMALS} digits after the point.`
+          : "Type an amount in SKL, such as 1.5.",
+    };
+  }
+  const atomic = parseSkl(typed);
+  if (atomic === 0n) return { atomic: null, words: "The amount must be more than zero." };
+  if (atomic > MAX_ATOMIC) return { atomic: null, words: "That amount is more than the wallet can hold." };
+  return { atomic, words: null };
+}
+
 export function formatSkl(atomic: AtomicAmount, precision: 6 | 9 = 6): string {
   const n = atomicAmount(atomic);
   const sign = n < 0n ? "-" : "";

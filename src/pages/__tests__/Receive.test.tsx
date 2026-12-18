@@ -138,6 +138,37 @@ describe("Payment requests", () => {
     expect(calls("create_payment_request")).toHaveLength(0);
   });
 
+  /**
+   * **"Create payment link" is offered only for an amount the wallet will
+   * ask for, and the field says why as it is typed.** Zero, a negative and
+   * a word each show their reason under the amount and leave the button
+   * disabled; Enter in the field creates nothing. A valid amount clears
+   * the reason and offers the button. Red edit: in `RequestPaymentForm`,
+   * offer the button for any non-empty amount, as before.
+   */
+  it.each([
+    ["0", "The amount must be more than zero."],
+    ["-1", "Type an amount in SKL, such as 1.5."],
+    ["abc", "Type an amount in SKL, such as 1.5."],
+  ])("refuses %s at the field and offers no link", async (typed, words) => {
+    const u = userEvent.setup();
+    render(<Receive />);
+    const form = await screen.findByRole("form", { name: /request a payment/i });
+    const amount = screen.getByLabelText(/amount \(skl\)/i);
+    await u.type(amount, typed);
+    expect(within(form).getByRole("alert")).toHaveTextContent(words);
+    expect(amount).toHaveAttribute("aria-invalid", "true");
+    const create = screen.getByRole("button", { name: /create payment link/i });
+    expect(create).toBeDisabled();
+    fireEvent.submit(form);
+    await new Promise((r) => setTimeout(r, 50));
+    expect(calls("create_payment_request")).toHaveLength(0);
+    await u.clear(amount);
+    await u.type(amount, "1.5");
+    expect(within(form).queryByRole("alert")).toBeNull();
+    expect(create).toBeEnabled();
+  });
+
   it("lists requests with their state, exact amounts and a link for pending ones", async () => {
     const u = userEvent.setup();
     let listed: Record<string, unknown> | undefined;

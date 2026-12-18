@@ -4,7 +4,7 @@ import { useState, useEffect, useRef, useCallback } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { Send as SendIcon, AlertCircle, ShieldCheck, Loader2, Info } from "lucide-react";
 import { FeeTierPicker, ReviewCard } from "../components/send";
-import { atomicAmount, formatSkl, parseSkl, SKL_AMOUNT_PATTERN, SKL_DECIMALS } from "../lib/format";
+import { atomicAmount, checkAmount, formatSkl, parseSkl, SKL_AMOUNT_PATTERN, SKL_DECIMALS } from "../lib/format";
 import type {
   BuiltPendingTx,
   FeePriorityTier,
@@ -22,6 +22,8 @@ import {
   verdictNotSaved,
 } from "../types/send";
 import { PAYMENT_URI_SCHEME, type ParsedPaymentUri } from "../types/receiving";
+import { useDaemon } from "../context/useDaemon";
+import { addressPlaceholder } from "../lib/addressDisplay";
 
 /**
  * One built transaction per user intent, and the fee the user confirms is the
@@ -90,9 +92,12 @@ function verdictWords(r: SubmitResult): string {
 }
 
 export default function Send() {
+  const network = useDaemon().status?.network;
   const [phase, setPhase] = useState<Phase>("compose");
   const [address, setAddress] = useState("");
   const [amountText, setAmountText] = useState("");
+  /** The amount as typed, read as the field changes. */
+  const amountCheck = checkAmount(amountText);
   const [priority, setPriority] = useState<FeePriorityTier>(DEFAULT_TIER);
   const [quote, setQuote] = useState<FeeTierQuote | null>(null);
   const [built, setBuilt] = useState<BuiltPendingTx | null>(null);
@@ -172,14 +177,10 @@ export default function Send() {
 
   const build = useCallback(async (): Promise<boolean> => {
     const recipient = addressRef.current;
-    const amountInput = amountRef.current;
-    let amount: bigint;
-    try {
-      amount = parseSkl(amountInput);
-    } catch (e) {
-      setError(String(e instanceof Error ? e.message : e));
-      return false;
-    }
+    const amount = checkAmount(amountRef.current).atomic;
+    // The field says what is wrong; nothing is built for an amount the
+    // wallet would refuse.
+    if (amount === null) return false;
     enterPhase("building");
     try {
       const b = await invoke<BuiltPendingTx>("build_pending_tx", {
@@ -254,6 +255,7 @@ export default function Send() {
     // Enter in the field submits even when the button is disabled. A link
     // still being read, or a build already started, must not build again.
     if (readingLinkRef.current || phaseRef.current !== "compose") return;
+    if (checkAmount(amountRef.current).atomic === null) return;
     setError(null);
     setNotice(null);
     await build();
@@ -366,11 +368,14 @@ export default function Send() {
       ) : (
         <form onSubmit={(e) => void handleReview(e)} className="card space-y-5">
           <div className="space-y-2">
-            <label className="text-sm font-medium text-purple-200">Recipient Address</label>
+            <label className="text-sm font-medium text-purple-200" htmlFor="send-address">
+              Recipient Address
+            </label>
             <input
+              id="send-address"
               type="text"
               className="input font-mono text-sm"
-              placeholder="shekyl1..."
+              placeholder={addressPlaceholder(network)}
               value={address}
               onChange={(e) => void handleAddressChange(e.target.value)}
               required
@@ -389,8 +394,11 @@ export default function Send() {
           </div>
 
           <div className="space-y-2">
-            <label className="text-sm font-medium text-purple-200">Amount (SKL)</label>
+            <label className="text-sm font-medium text-purple-200" htmlFor="send-amount">
+              Amount (SKL)
+            </label>
             <input
+              id="send-amount"
               type="text"
               inputMode="decimal"
               className="input"
@@ -403,7 +411,14 @@ export default function Send() {
               }}
               required
               disabled={locked || readingLink}
+              aria-invalid={amountCheck.words !== null}
+              aria-describedby={amountCheck.words !== null ? "send-amount-problem" : undefined}
             />
+            {amountCheck.words !== null && (
+              <p id="send-amount-problem" className="text-[11px] text-red-300" role="alert">
+                {amountCheck.words}
+              </p>
+            )}
           </div>
 
           <FeeTierPicker quote={quote} value={priority} onChange={setPriority} disabled={locked} />
@@ -466,7 +481,11 @@ export default function Send() {
           )}
 
           {(phase === "compose" || phase === "building") && (
-            <button type="submit" disabled={busy || readingLink} className="btn btn-primary w-full">
+            <button
+              type="submit"
+              disabled={busy || readingLink || amountCheck.atomic === null}
+              className="btn btn-primary w-full"
+            >
               <SendIcon className="h-4 w-4" />
               {readingLink ? "Reading link…" : phase === "building" ? "Building..." : "Review"}
             </button>

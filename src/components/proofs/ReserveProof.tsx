@@ -3,6 +3,8 @@ import { invoke } from "@tauri-apps/api/core";
 import { formatSkl, parseSkl, SKL_DECIMALS } from "../../lib/format";
 import { ProofNoticeLine, type ProofNotice } from "./notice";
 import { useProofRun } from "./useProofRun";
+import { useDaemon } from "../../context/useDaemon";
+import { addressPlaceholder } from "../../lib/addressDisplay";
 
 interface ReserveCheck {
   valid: boolean;
@@ -34,6 +36,7 @@ function checkedReserve(result: ReserveCheck): ProofNotice {
 
 /** Prove or check one reserve. Its fields are not the payment panel's. */
 export default function ReserveProof() {
+  const network = useDaemon().status?.network;
   const [amount, setAmount] = useState("");
   const [address, setAddress] = useState("");
   const [message, setMessage] = useState("");
@@ -79,7 +82,7 @@ export default function ReserveProof() {
         <input
           id="reserve-address"
           className="input"
-          placeholder="shekyl1..."
+          placeholder={addressPlaceholder(network)}
           value={address}
           onChange={edit(setAddress)}
         />

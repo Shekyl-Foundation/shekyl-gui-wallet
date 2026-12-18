@@ -1,5 +1,6 @@
 import { describe, it, expect } from "vitest";
 import {
+  checkAmount,
   atomicAmount,
   formatSkl,
   parseSkl,
@@ -218,5 +219,38 @@ describe("coinbaseLockText", () => {
 
   it("names nothing while the constants are unread", () => {
     expect(coinbaseLockText(null)).toBeNull();
+  });
+});
+
+/**
+ * **The amount rule forms apply as the field changes is the wallet's own:
+ * more than zero, within `u64`, at most nine decimals.** An empty field is
+ * no amount and no complaint. Red edit: accept zero in `checkAmount`.
+ */
+describe("checkAmount", () => {
+  it.each([
+    ["1.5", 1_500_000_000n],
+    ["0.000000001", 1n],
+    ["12.", 12_000_000_000n],
+    ["18446744073.709551615", 18_446_744_073_709_551_615n],
+  ])("takes %s", (typed, atomic) => {
+    expect(checkAmount(typed)).toEqual({ atomic, words: null });
+  });
+
+  it.each([
+    ["0", "The amount must be more than zero."],
+    ["0.000", "The amount must be more than zero."],
+    ["-1", "Type an amount in SKL, such as 1.5."],
+    ["abc", "Type an amount in SKL, such as 1.5."],
+    [".5", "Type an amount in SKL, such as 1.5."],
+    ["1.0000000001", "An amount has at most 9 digits after the point."],
+    ["18446744073.709551616", "That amount is more than the wallet can hold."],
+  ])("refuses %s, saying why", (typed, words) => {
+    expect(checkAmount(typed)).toEqual({ atomic: null, words });
+  });
+
+  it("an empty field is no amount and no complaint", () => {
+    expect(checkAmount("")).toEqual({ atomic: null, words: null });
+    expect(checkAmount("   ")).toEqual({ atomic: null, words: null });
   });
 });

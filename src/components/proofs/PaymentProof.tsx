@@ -3,6 +3,8 @@ import { invoke } from "@tauri-apps/api/core";
 import { formatSkl, SKL_DECIMALS } from "../../lib/format";
 import { ProofNoticeLine, type ProofNotice } from "./notice";
 import { useProofRun } from "./useProofRun";
+import { useDaemon } from "../../context/useDaemon";
+import { addressPlaceholder } from "../../lib/addressDisplay";
 
 interface TxProofOutput {
   output_index: number;
@@ -51,6 +53,7 @@ function checkedPayment(result: TxCheck): ProofNotice {
 
 /** Prove or check one payment. Its fields are not the reserve panel's. */
 export default function PaymentProof() {
+  const network = useDaemon().status?.network;
   const [txid, setTxid] = useState("");
   const [address, setAddress] = useState("");
   const [message, setMessage] = useState("");
@@ -79,7 +82,7 @@ export default function PaymentProof() {
         <input
           id="payment-address"
           className="input"
-          placeholder="shekyl1..."
+          placeholder={addressPlaceholder(network)}
           value={address}
           onChange={edit(setAddress)}
         />
