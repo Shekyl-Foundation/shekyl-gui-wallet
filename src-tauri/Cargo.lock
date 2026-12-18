@@ -4682,7 +4682,6 @@ name = "shekyl-crypto-pq"
 version = "3.1.0"
 dependencies = [
  "argon2",
- "base64 0.22.1",
  "bip39",
  "blake2",
  "chacha20 0.9.1",
@@ -4709,6 +4708,7 @@ dependencies = [
  "shekyl-crypto-hash",
  "shekyl-curve-generators",
  "shekyl-curve-primitives",
+ "shekyl-encoding",
  "shekyl-heap-secret",
  "shekyl-network",
  "shekyl-onion-key",
@@ -4926,7 +4926,9 @@ dependencies = [
 name = "shekyl-encoding"
 version = "3.1.0"
 dependencies = [
+ "base64 0.22.1",
  "bech32",
+ "shekyl-crypto-hash",
  "thiserror 2.0.21",
 ]
 
