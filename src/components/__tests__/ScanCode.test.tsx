@@ -146,7 +146,7 @@ describe("ScanCode — a change of display scale", () => {
    * which is 322 display pixels: 2 a module, still whole. Red edit: read
    * `devicePixelRatio` once.
    */
-  it("redraws at whole display pixels after the scale changes", async () => {
+  it("redraws at whole display pixels after the scale changes", () => {
     vi.stubGlobal("matchMedia", (query: string) => ({
       media: query,
       matches: true,
@@ -157,7 +157,7 @@ describe("ScanCode — a change of display scale", () => {
     const width = () => Number(codes(container)[0].getAttribute("width"));
     expect(width()).toBe(322);
     Object.defineProperty(window, "devicePixelRatio", { value: 1.25, configurable: true });
-    await act(async () => {
+    act(() => {
       listeners.forEach((fn) => fn());
     });
     expect(width()).toBeCloseTo(257.6, 9);
