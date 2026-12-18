@@ -1,7 +1,8 @@
 import { useCallback, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { useLatestRead } from "../hooks/useLatestRead";
-import { AlertTriangle, Loader2, ShieldAlert } from "lucide-react";
+import { AlertTriangle, Info, Loader2, ShieldAlert } from "lucide-react";
+import { useDaemon } from "../context/useDaemon";
 import type { NodeStatus } from "../types/node";
 
 /** How often the wallet's own node is asked where it stands. */
@@ -21,10 +22,15 @@ const STARTING_QUIET_MS = 10000;
  *
  * - `service`: this computer's node on the network runs as a service. The
  *   wallet starts no node beside it and reads the service over its own
- *   channel, with this account's key; Settings shows the command that
- *   enrolls the key. "Check again" is offered: it is a start, which checks
- *   the address again and starts the wallet's own node only if the service
- *   is no longer there.
+ *   channel, with this account's key. That is how the wallet is meant to
+ *   run, not a fault: it is said quietly, and not at all once the service
+ *   answers this wallet (`useDaemon().connected`, the wallet's own read of
+ *   it), unless a start of the person's still has acts to offer. A service
+ *   that turns this wallet away is said by the read it refused, with the
+ *   command that lets the wallet in. "Check again" is offered while the
+ *   service has not answered: it is a start, which checks the address again
+ *   and starts the wallet's own node only if the service is no longer
+ *   there.
  * - `found`: a node of this account already runs on the network. The wallet
  *   does not use it, and offers to stop it and start its own.
  * - `stopping`: a node is stopping; the wallet's own starts when it is gone.
@@ -83,6 +89,9 @@ export default function NodeNotice() {
   // An action's read is the latest: the beat waits for it, and never numbers
   // it out (a failed beat read would leave the pre-action controls showing).
   const readNow = useLatestRead(readStatus, NODE_STATUS_POLL_MS);
+  // The wallet's own read of the node it reads: inside an open wallet, the
+  // service's answer; before one, nothing has read it (the default).
+  const { connected } = useDaemon();
 
   // Each act names its command as a literal: the command-surface gate
   // reads the names from the source.
@@ -116,9 +125,14 @@ export default function NodeNotice() {
   // A start is said when a person can act on it: a wait they can end, or
   // a start gone long.
   const startSaid = state === "starting" && (status.can_stop_waiting || longStart);
+  // A service that answers this wallet is the wallet working: nothing to
+  // say, unless a start of the person's has an act left to offer.
+  const serviceAnswers =
+    state === "service" && connected && !status.can_stop_waiting && !status.can_force_stop;
   if (
     (state === "starting" && !startSaid) ||
     state === "running" ||
+    serviceAnswers ||
     (state === "idle" && !message)
   ) {
     return payoutFault || null;
@@ -126,17 +140,24 @@ export default function NodeNotice() {
   const busy = state === "stopping" || state === "waiting" || state === "starting";
 
   const security = state === "refused";
-  const latched = security || state === "service";
-  const Icon = security ? ShieldAlert : busy ? Loader2 : AlertTriangle;
+  const service = state === "service";
+  const latched = security || service;
+  const Icon = security ? ShieldAlert : busy ? Loader2 : service ? Info : AlertTriangle;
+  // A service is how the wallet is meant to run: said in the page's own
+  // colours, never as a warning.
+  const tone = security
+    ? "bg-red-500/25 text-red-100"
+    : service
+      ? "bg-purple-800/60 text-purple-100"
+      : "bg-amber-500/15 text-amber-100";
 
   return (
     <>
       {payoutFault}
       <div
         role={security ? "alert" : "status"}
-        className={`flex flex-wrap items-center gap-3 px-4 py-2 text-xs ${
-          security ? "bg-red-500/25 text-red-100" : "bg-amber-500/15 text-amber-100"
-        }`}
+        data-tone={security ? "alert" : service ? "info" : "warning"}
+        className={`flex flex-wrap items-center gap-3 px-4 py-2 text-xs ${tone}`}
       >
         <Icon className={`h-4 w-4 shrink-0 ${busy ? "animate-spin" : ""}`} />
         <span className="flex-1">

@@ -12,6 +12,14 @@ interface Props {
 }
 
 /**
+ * The hint under an empty address when this computer's node runs as a
+ * service (`DaemonConnection.reads`): the wallet starts no node then, so
+ * "the one the wallet starts" would be untrue.
+ */
+const SERVICE_HINT =
+  "This computer’s node, which runs as a service: the wallet reads it and starts no node of its own.";
+
+/**
  * Which node the wallet reads: this computer's, or a node on another
  * computer. One editor, shown in Settings and before a wallet is open,
  * since a wallet cannot be made or opened against a node that refuses it
@@ -137,7 +145,9 @@ export default function NodeAddress({ connection, onApplied }: Props) {
         <p className="text-[11px] text-purple-400">
           {remoteNode
             ? "A node on another computer: the wallet reads it over its own encrypted connection."
-            : "This computer’s node, the one the wallet starts."}
+            : connection?.reads === "service"
+              ? SERVICE_HINT
+              : "This computer’s node, the one the wallet starts."}
         </p>
       </div>
       <button

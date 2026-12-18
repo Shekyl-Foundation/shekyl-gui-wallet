@@ -4,6 +4,7 @@ import { invoke } from "@tauri-apps/api/core";
 import NodeNotice from "../NodeNotice";
 import type { NodeStatus } from "../../types/node";
 import { answering, rejected } from "../../test/tauri";
+import { DaemonContext, type DaemonState } from "../../context/daemonState";
 
 const FOUND =
   "A Shekyl node of yours is already running on testnet. This wallet uses only the node it starts itself.";
@@ -256,6 +257,49 @@ describe("NodeNotice", () => {
     expect(screen.getAllByRole("button")).toHaveLength(1);
     fireEvent.click(screen.getByText("Check again"));
     await waitFor(() => expect(vi.mocked(invoke)).toHaveBeenCalledWith("start_node"));
+  });
+
+  /**
+   * A service is the wallet working as meant, never a warning: before the
+   * wallet has read it, it is said in the page's own colours with "Check
+   * again"; once the service answers this wallet, nothing is said. Before,
+   * the band was a warning and stayed up the whole time the wallet read the
+   * service (the Windows service run, RT-W14 item 1). Red edits: drop
+   * `serviceAnswers`; give `service` the warning tone.
+   */
+  it("says a service quietly, and nothing once it answers this wallet", async () => {
+    const words = "This computer's node runs as a service.";
+    mockNode(node({ state: "service", message: words, can_force_stop: false }));
+    const { unmount } = render(<NodeNotice />);
+    expect(await screen.findByText(words)).toBeInTheDocument();
+    expect(screen.getByRole("status")).toHaveAttribute("data-tone", "info");
+    expect(screen.getByText("Check again")).toBeInTheDocument();
+    unmount();
+
+    const answered: DaemonState = {
+      health: null,
+      pqc: null,
+      security: null,
+      status: null,
+      connected: true,
+      hasEverConnected: true,
+      waitingSeconds: 0,
+      loading: false,
+      error: null,
+      refresh: () => {},
+    };
+    const { container } = render(
+      <DaemonContext.Provider value={answered}>
+        <NodeNotice />
+      </DaemonContext.Provider>,
+    );
+    await waitFor(() =>
+      expect(vi.mocked(invoke)).toHaveBeenCalledWith("daemon_status"),
+    );
+    await act(async () => {});
+    expect(screen.queryByText(words)).toBeNull();
+    expect(screen.queryByText("Check again")).toBeNull();
+    expect(container).toBeEmptyDOMElement();
   });
 
   it("says a failed start in the node's own words and offers a start", async () => {
