@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
-import { QRCodeSVG } from "qrcode.react";
+import ScanCode from "../components/ScanCode";
 import AddressText from "../components/AddressText";
 import { PaymentLinkCard, PaymentRequestList, RequestPaymentForm } from "../components/receive";
 import type { PrimaryAddress } from "../types/wallet";
@@ -38,19 +38,12 @@ export default function Receive() {
       <h1 className="text-xl font-bold text-white">Receive SKL</h1>
 
       <div className="card space-y-5 text-center">
-        {/* QR code encodes the full FCMP++ address (~1870 chars, QR version 20+ M) */}
-        <div className="mx-auto flex items-center justify-center rounded-xl bg-white p-3">
+        {/* The full address, its ML-KEM key included: 2,144 characters, a dense code (see ScanCode). */}
+        <div className="mx-auto flex items-center justify-center">
           {address ? (
-            <QRCodeSVG
-              value={address}
-              size={192}
-              level="M"
-              marginSize={0}
-              bgColor="#ffffff"
-              fgColor="#1a1025"
-            />
+            <ScanCode value={address} />
           ) : (
-            <div className="flex h-48 w-48 items-center justify-center text-xs text-purple-400">
+            <div className="flex h-48 w-48 items-center justify-center rounded-xl bg-white text-xs text-purple-400">
               No wallet open
             </div>
           )}
