@@ -10,10 +10,21 @@ import type { CandidateRecipe } from "./shardPreview";
 export interface ShardCoverageRow {
   shard_id: number;
   bonded_count: number;
-  served_count: number;
+  /** `null` while the node has not priced this shard; `0` means nobody serves it. */
+  served_count: number | null;
   freeze_height: number;
   join_scarcity_micro: number;
   expected_profit_atomic: string | null;
+}
+
+/**
+ * A shard that has closed and is not final yet: it can be neither bonded nor
+ * fetched until the chain reaches `final_height`.
+ */
+export interface UnfinalShardRow {
+  shard_id: number;
+  closing_height: number;
+  final_height: number;
 }
 
 /**
@@ -30,6 +41,7 @@ export interface ShardCoverageList {
   budget_atomic: string | null;
   sigma_work_milli: number | null;
   shards: ShardCoverageRow[];
+  unfinal_shards: UnfinalShardRow[];
 }
 
 /**
@@ -64,7 +76,14 @@ export interface ShardViewRender {
  * shows (rule 82). Anything else is a fault with the wallet's own sentence.
  */
 export const SHARD_STILL_OPEN = "SHARD_STILL_OPEN";
+/** Closed, and not final until a later block. */
+export const SHARD_NOT_FINAL = "SHARD_NOT_FINAL";
+/** Final, and nobody has bonded it. */
+export const SHARD_NO_HOLDER = "SHARD_NO_HOLDER";
+/** Holders were asked and none served it this time. */
 export const SHARD_UNAVAILABLE = "SHARD_UNAVAILABLE";
+/** The node is already fetching an archive, and fetches one at a time. */
+export const SHARD_VIEW_BUSY = "SHARD_VIEW_BUSY";
 export const SHARD_VIEW_NOT_OFFERED = "SHARD_VIEW_NOT_OFFERED";
 
 /** Bond holdings cap (`ArchivalBondValue::kMaxHoldings`). */

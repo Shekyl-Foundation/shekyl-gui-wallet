@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from "@testing-library/react";
+import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router";
 import { describe, it, expect, vi, beforeEach } from "vitest";
@@ -29,6 +29,7 @@ const SAMPLE_LIST: ShardCoverageList = {
   budget_atomic: "1",
   sigma_work_milli: 1,
   shards: [SAMPLE_ROW],
+  unfinal_shards: [],
 };
 
 function mockCoverage(list: ShardCoverageList) {
@@ -179,7 +180,10 @@ describe("Shards", () => {
 
   it.each([
     ["SHARD_STILL_OPEN", "Still open"],
+    ["SHARD_NOT_FINAL", "Not final yet; check again"],
+    ["SHARD_NO_HOLDER", "Nobody keeps this archive yet; check again"],
     ["SHARD_UNAVAILABLE", "Could not be retrieved; retry"],
+    ["SHARD_VIEW_BUSY", "The node is busy; retry"],
     ["SHARD_VIEW_NOT_OFFERED", "Not offered by this daemon"],
   ])("shows %s as its own state, never an empty frame", async (code, label) => {
     const user = userEvent.setup();
@@ -194,6 +198,92 @@ describe("Shards", () => {
     await user.click(await screen.findByRole("button", { name: /Archive #2/i }));
     expect(await screen.findByLabelText(label)).toBeInTheDocument();
     expect(document.querySelector("img")).toBeNull();
+  });
+
+  // The three reasons a closed archive has no picture each say what to do:
+  // wait for a block, wait for a holder, or try again with the whole account
+  // of what was tried. Red edit: map SHARD_NOT_FINAL and SHARD_NO_HOLDER to
+  // `unavailable`, as one state.
+  it.each([
+    [
+      "SHARD_NOT_FINAL",
+      { shard_id: 2, close_height: 868, final_height: 1588, current_height: 900, detail: "d" },
+      /not final yet\. It can be drawn from block 1,588/,
+    ],
+    ["SHARD_NO_HOLDER", { shard_id: 2, detail: "d" }, /once\s+someone bonds it/],
+    ["SHARD_VIEW_BUSY", { detail: "d" }, /fetching another archive/],
+  ])("says on the card what ends %s", async (code, data, words) => {
+    const user = userEvent.setup();
+    vi.mocked(invoke).mockImplementation(answering((cmd: string) => {
+      if (cmd === "list_shards") return SAMPLE_LIST;
+      if (cmd === "get_shard_view") return rejected({ code, message: "m", data });
+      return null;
+    }));
+    renderShards();
+    await user.click(await screen.findByRole("button", { name: /Archive #2/i }));
+    expect(await screen.findByText(words)).toBeInTheDocument();
+    expect(screen.queryByText(/could not be fetched/)).toBeNull();
+  });
+
+  // Red edit: drop the summary, and the card says only that it failed.
+  it("explains a failed fetch in full, in core's words", async () => {
+    const user = userEvent.setup();
+    const detail = "2 holders tried in 3 attempts: no answer in time; no answer in time; did not have the shard";
+    const data = {
+      shard_id: 2,
+      holders: 2,
+      attempts: 3,
+      outcomes: ["timeout", "timeout", "missing"],
+      detail,
+    };
+    vi.mocked(invoke).mockImplementation(answering((cmd: string) => {
+      if (cmd === "list_shards") return SAMPLE_LIST;
+      if (cmd === "get_shard_view") return rejected({ code: "SHARD_UNAVAILABLE", message: "m", data });
+      return null;
+    }));
+    renderShards();
+    await user.click(await screen.findByRole("button", { name: /Archive #2/i }));
+    expect(
+      await screen.findByText(`This archive could not be fetched: ${detail}. Try again later.`),
+    ).toBeInTheDocument();
+  });
+
+  it("lists a closed archive with the block it is final from, and no card to pick", async () => {
+    const list: ShardCoverageList = {
+      ...SAMPLE_LIST,
+      as_of_height: 1500,
+      frozen_count: 0,
+      shards: [],
+      unfinal_shards: [{ shard_id: 0, closing_height: 868, final_height: 1588 }],
+    };
+    vi.mocked(invoke).mockImplementation(answering((cmd: string) => {
+      if (cmd === "list_shards") return list;
+      if (cmd === "get_chain_constants") return { block_spacing: 120 };
+      return null;
+    }));
+    renderShards();
+    expect(await screen.findByText(/it can be kept once it is final/)).toBeInTheDocument();
+    const waiting = screen.getByRole("region", { name: "Closed, not final yet" });
+    await waitFor(() =>
+      expect(waiting).toHaveTextContent(
+        "Archive #0 closed at block 868 and is final from block 1,588, in about 3 hours.",
+      ),
+    );
+    expect(screen.queryByRole("button", { name: /Archive #0/i })).toBeNull();
+  });
+
+  // Red edit: read a null count as 0, and an uncounted archive says nobody
+  // serves it.
+  it("says a served count the node has not made, and never shows it as zero", async () => {
+    mockCoverage({
+      ...SAMPLE_LIST,
+      frozen_count: 2,
+      shards: [SAMPLE_ROW, { ...SAMPLE_ROW, shard_id: 3, served_count: null }],
+    });
+    renderShards();
+    const uncounted = await screen.findByRole("button", { name: /Archive #3/i });
+    expect(within(uncounted).getByText("not counted yet")).toBeInTheDocument();
+    expect(within(screen.getByRole("button", { name: /Archive #2/i })).getByText("0")).toBeInTheDocument();
   });
 
   // A frame shows only the answer to its own request. A retry is a new
@@ -237,6 +327,33 @@ describe("Shards", () => {
     await user.click(retry);
     await waitFor(() => expect(views).toBe(2));
     // Clicking the frame's retry does not toggle the card's selection.
+    expect(screen.getByText("Selected")).toBeInTheDocument();
+  });
+
+  // A keyboard user retries with the frame's button the same as a mouse user,
+  // and the card's own Enter/Space does not take the key from it. Red edit:
+  // let the card's onKeyDown act on keys from the controls inside it.
+  it.each([
+    ["SHARD_UNAVAILABLE", "Could not be retrieved; retry", "{Enter}"],
+    ["SHARD_VIEW_BUSY", "The node is busy; retry", " "],
+    ["SHARD_NOT_FINAL", "Not final yet; check again", "{Enter}"],
+    ["SHARD_NO_HOLDER", "Nobody keeps this archive yet; check again", " "],
+  ])("retries %s from the keyboard without toggling the card", async (code, label, key) => {
+    const user = userEvent.setup();
+    let views = 0;
+    vi.mocked(invoke).mockImplementation(answering((cmd: string) => {
+      if (cmd === "list_shards") return SAMPLE_LIST;
+      if (cmd === "get_shard_view") {
+        views += 1;
+        return rejected({ code, message: "m" });
+      }
+      return null;
+    }));
+    renderShards();
+    await user.click(await screen.findByRole("button", { name: /Archive #2/i }));
+    (await screen.findByLabelText(label)).focus();
+    await user.keyboard(key);
+    await waitFor(() => expect(views).toBe(2));
     expect(screen.getByText("Selected")).toBeInTheDocument();
   });
 
