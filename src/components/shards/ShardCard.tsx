@@ -127,7 +127,7 @@ export default function ShardCard({
         if (res.view.shard_id !== row.shard_id) {
           setFrame({
             kind: "fault",
-            message: "The wallet answered for a different archive.",
+            message: "The wallet answered for a different shard.",
           });
           return;
         }
@@ -184,7 +184,7 @@ export default function ShardCard({
         </div>
         <div className="min-w-0">
           <p className="text-sm font-semibold text-purple-100">
-            Archive #{row.shard_id}
+            Shard #{row.shard_id}
           </p>
           <p className="mt-0.5 text-xs font-medium text-gold-300">
             {profitLabel}
@@ -228,26 +228,26 @@ function ShardFrameWords({ frame }: { frame: ShardFrame }) {
       return (
         <p className="text-xs text-purple-300">
           {frame.finalHeight === null
-            ? "This archive has closed and is not final yet. It can be drawn once it is."
-            : `This archive has closed and is not final yet. It can be drawn from block ${frame.finalHeight.toLocaleString("en-US")}.`}
+            ? "This shard has closed and is not final yet. It can be drawn once it is."
+            : `This shard has closed and is not final yet. It can be drawn from block ${frame.finalHeight.toLocaleString("en-US")}.`}
         </p>
       );
     case "no_holder":
       return (
         <p className="text-xs text-purple-300">
-          Nobody keeps this archive yet, so there is nowhere to fetch it from. It can be drawn once
+          Nobody keeps this shard yet, so there is nowhere to fetch it from. It can be drawn once
           someone bonds it.
         </p>
       );
     case "busy":
       return (
         <p className="text-xs text-purple-300">
-          Your node is fetching another archive. Try this one again shortly.
+          Your node is fetching another shard. Try this one again shortly.
         </p>
       );
     case "unavailable":
       return (
-        <p className="text-xs text-amber-200">This archive could not be fetched: {frame.message}. Try again later.</p>
+        <p className="text-xs text-amber-200">This shard could not be fetched: {frame.message}. Try again later.</p>
       );
     case "idle":
     case "fetching":
@@ -295,7 +295,7 @@ function ShardFrameView({
       return <ImageIcon className="h-5 w-5 text-purple-400" />;
     case "fetching":
       return (
-        <span title="Fetching this archive from a holder…" aria-label="Fetching">
+        <span title="Fetching this shard from a holder…" aria-label="Fetching">
           <Loader2 className="h-5 w-5 animate-spin text-purple-300" />
         </span>
       );
@@ -312,7 +312,7 @@ function ShardFrameView({
     case "still_open":
       return (
         <span
-          title="This archive is still being written; it can be drawn once it closes."
+          title="This shard is still being written; it can be drawn once it closes."
           aria-label="Still open"
         >
           <Clock className="h-5 w-5 text-purple-300" />
@@ -332,7 +332,7 @@ function ShardFrameView({
       );
     case "no_holder":
       return (
-        <AskAgain label="Nobody keeps this archive yet; check again" onRetry={onRetry}>
+        <AskAgain label="Nobody keeps this shard yet; check again" onRetry={onRetry}>
           <UserX className="h-5 w-5 text-purple-300" />
         </AskAgain>
       );
