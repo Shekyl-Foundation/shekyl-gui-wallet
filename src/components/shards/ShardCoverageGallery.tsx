@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { AlertTriangle, Boxes, ChevronDown, RefreshCw } from "lucide-react";
 import ShardCard from "./ShardCard";
@@ -41,14 +41,22 @@ export default function ShardCoverageGallery({
   const [capNotice, setCapNotice] = useState(false);
   const [visibleCount, setVisibleCount] = useState(GALLERY_PAGE_SIZE);
 
-  /** Reads, and sets state only when the read answers. */
+  const { health, status } = useDaemon();
+  // Both, as `health` outlives the node that gave it and `status` does not.
+  const synced = status?.synced === true && health?.synchronized === true;
+  const latestRead = useRef(0);
+
+  /** Reads, and sets state only when the latest read answers. */
   const fetchList = useCallback(() => {
+    const mine = ++latestRead.current;
     invoke<ShardCoverageList>("list_shards")
       .then((list) => {
+        if (mine !== latestRead.current) return;
         setLoad({ kind: "ready", value: list });
         setVisibleCount(GALLERY_PAGE_SIZE);
       })
       .catch((e: unknown) => {
+        if (mine !== latestRead.current) return;
         setLoad({ kind: "fault", message: String(e) });
       });
   }, []);
@@ -59,9 +67,14 @@ export default function ShardCoverageGallery({
     fetchList();
   }, [fetchList]);
 
+  // Once on arrival, and again when the node finishes syncing: a list read
+  // before that is of a much shorter chain.
+  const arrived = useRef(false);
   useEffect(() => {
+    if (arrived.current && !synced) return;
+    arrived.current = true;
     fetchList();
-  }, [fetchList]);
+  }, [synced, fetchList]);
 
   useEffect(() => {
     if (load.kind === "ready") {
@@ -163,7 +176,7 @@ export default function ShardCoverageGallery({
       )}
 
       {load.kind === "ready" && load.value.unfinal_shards.length > 0 && (
-        <UnfinalShards rows={load.value.unfinal_shards} height={load.value.as_of_height} />
+        <UnfinalShards rows={load.value.unfinal_shards} height={synced ? health.height : null} />
       )}
 
       {load.kind === "ready" && load.value.frozen_count > 0 && (
@@ -206,19 +219,17 @@ export default function ShardCoverageGallery({
  * nor drawn, so they are not cards. There can be dozens, so one line says how
  * many and when the next is final, and opens the list.
  *
- * A wait is given as a time only when the node is synced: blocks it is
- * catching up on arrive much faster than the chain makes them.
+ * `height` is the chain's, or `null` while the node is away or syncing. Then
+ * a wait is given no time: blocks a node is catching up on arrive much
+ * faster than the chain makes them.
  */
-function UnfinalShards({ rows, height }: { rows: UnfinalShardRow[]; height: number }) {
+function UnfinalShards({ rows, height }: { rows: UnfinalShardRow[]; height: number | null }) {
   const constants = useChainConstants();
-  const synced = useDaemon().health?.synchronized === true;
   const [open, setOpen] = useState(false);
   const finalFrom = (finalHeight: number) => {
-    const blocks = finalHeight - height;
+    const blocks = height === null ? 0 : finalHeight - height;
     const wait =
-      synced && constants !== null && blocks > 0
-        ? `, in about ${blocksAsTime(blocks, constants.block_spacing)}`
-        : "";
+      constants !== null && blocks > 0 ? `, in about ${blocksAsTime(blocks, constants.block_spacing)}` : "";
     return `final from block ${finalHeight.toLocaleString("en-US")}${wait}`;
   };
   const next = Math.min(...rows.map((row) => row.final_height));

@@ -6,7 +6,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { ShardPickerProvider } from "../../context/ShardPickerContext";
 import { DaemonContext, type DaemonState } from "../../context/daemonState";
 import Shards from "../Shards";
-import type { ChainHealth } from "../../types/daemon";
+import type { ChainHealth, WalletStatus } from "../../types/daemon";
 import type { ShardCoverageList, ShardCoverageRow } from "../../types/shards";
 import { answering, rejected, settle } from "../../test/tauri";
 
@@ -275,27 +275,48 @@ describe("Shards", () => {
       ],
     };
 
-    async function renderUnfinal(list: ShardCoverageList, synchronized: boolean) {
+    /** The daemon as the page reads it: its status now, and its last health. */
+    function daemon(status: { synced: boolean }, health: { synchronized: boolean; height: number }) {
+      return { ...DAEMON, status: status as WalletStatus, health: health as ChainHealth };
+    }
+    const SYNCED = daemon({ synced: true }, { synchronized: true, height: 1500 });
+    const SYNCING = daemon({ synced: false }, { synchronized: false, height: 1500 });
+
+    const page = (state: DaemonState) => (
+      <DaemonContext.Provider value={state}>
+        <ShardPickerProvider>
+          <Shards />
+        </ShardPickerProvider>
+      </DaemonContext.Provider>
+    );
+
+    async function renderUnfinal(list: ShardCoverageList, state: DaemonState) {
+      let answer = list;
       vi.mocked(invoke).mockImplementation(answering((cmd: string) => {
-        if (cmd === "list_shards") return list;
+        if (cmd === "list_shards") return answer;
         if (cmd === "get_chain_constants") return { block_spacing: 120 };
         return null;
       }));
-      const health = { synchronized } as ChainHealth;
-      render(
-        <DaemonContext.Provider value={{ ...DAEMON, health }}>
-          <ShardPickerProvider>
-            <Shards />
-          </ShardPickerProvider>
-        </DaemonContext.Provider>,
-      );
-      return screen.findByRole("region", { name: "Closed, not final yet" });
+      const { rerender } = render(page(state));
+      const waiting = await screen.findByRole("region", { name: "Closed, not final yet" });
+      await waitFor(() => expect(invoke).toHaveBeenCalledWith("get_chain_constants"));
+      await settle();
+      return {
+        waiting,
+        /** The daemon's state changes, and the list reads as `next` from here. */
+        become: async (nextState: DaemonState, next: ShardCoverageList = answer) => {
+          answer = next;
+          await settle(() => rerender(page(nextState)));
+        },
+      };
     }
+
+    const listReads = () => vi.mocked(invoke).mock.calls.filter(([cmd]) => cmd === "list_shards").length;
 
     // Red edits: start the list open; name the first row, not the soonest.
     it("gives them one line, and lists them when it is opened", async () => {
       const user = userEvent.setup();
-      const waiting = await renderUnfinal(UNFINAL, true);
+      const { waiting } = await renderUnfinal(UNFINAL, SYNCED);
       await waitFor(() =>
         expect(waiting).toHaveTextContent(
           "2 shards closed, not final yet. The next is final from block 1,588, in about 3 hours.",
@@ -318,9 +339,9 @@ describe("Shards", () => {
     });
 
     it("says when a single one is final", async () => {
-      const waiting = await renderUnfinal(
+      const { waiting } = await renderUnfinal(
         { ...UNFINAL, unfinal_shards: UNFINAL.unfinal_shards.slice(1) },
-        true,
+        SYNCED,
       );
       expect(screen.getByText(/it can be kept once it is final/)).toBeInTheDocument();
       await waitFor(() =>
@@ -334,12 +355,46 @@ describe("Shards", () => {
     // for blocks it reads in minutes.
     it("gives the block and no time while the node is syncing", async () => {
       const user = userEvent.setup();
-      const waiting = await renderUnfinal(UNFINAL, false);
+      const { waiting } = await renderUnfinal(UNFINAL, SYNCING);
       await user.click(within(waiting).getByRole("button"));
-      await waitFor(() => expect(invoke).toHaveBeenCalledWith("get_chain_constants"));
-      await settle();
       expect(waiting).toHaveTextContent("The next is final from block 1,588.");
       expect(waiting).not.toHaveTextContent("in about");
+    });
+
+    // The page keeps the last health after the node goes. Red edit: read
+    // synced from the health alone, and the time stays up.
+    it("gives no time once the node has gone, and keeps the list", async () => {
+      const { waiting, become } = await renderUnfinal(UNFINAL, SYNCED);
+      expect(waiting).toHaveTextContent("in about 3 hours");
+      await become(daemon({ synced: false }, { synchronized: true, height: 1500 }));
+      expect(waiting).toHaveTextContent("The next is final from block 1,588.");
+      expect(waiting).not.toHaveTextContent("in about");
+      expect(listReads()).toBe(1);
+    });
+
+    // Red edit: read the list on arrival only, and it stays the one a node
+    // still syncing gave.
+    it("reads the list again when the node finishes syncing", async () => {
+      const { waiting, become } = await renderUnfinal(UNFINAL, SYNCING);
+      await become(daemon({ synced: true }, { synchronized: true, height: 2789 }), {
+        ...UNFINAL,
+        as_of_height: 2789,
+        unfinal_shards: [{ shard_id: 40, closing_height: 2074, final_height: 2794 }],
+      });
+      expect(waiting).toHaveTextContent(
+        "1 shard closed, not final yet. It is final from block 2,794, in about 10 minutes.",
+      );
+      expect(listReads()).toBe(2);
+    });
+
+    // Red edit: count from the list's own height, and an open page promises
+    // the same wait for ever.
+    it("counts the wait from the chain's height now, not the list's", async () => {
+      const { waiting, become } = await renderUnfinal(UNFINAL, SYNCED);
+      expect(waiting).toHaveTextContent("in about 3 hours");
+      await become(daemon({ synced: true }, { synchronized: true, height: 1573 }));
+      expect(waiting).toHaveTextContent("final from block 1,588, in about 30 minutes.");
+      expect(listReads()).toBe(1);
     });
   });
 
