@@ -372,6 +372,24 @@ when you dispatch a payment — so failed and dropped sends stay visible
 instead of disappearing from the list. Change returned to you on a send
 appears as a separate incoming row.
 
+### Proving a payment or a reserve
+
+The Proofs page makes two kinds of proof for someone else to check:
+
+- A **payment proof** shows that a transaction paid an address.
+- A **reserve proof** shows that your wallet holds funds.
+
+**To make one**, fill in the fields and choose Prove. The wallet asks where to
+save the proof, and writes a new file that only your account on your computer
+can read. It never replaces a file that is already there, and it never opens
+the file. Send that file to the person who asked for it, and to nobody else:
+the page says what each kind of proof reveals.
+
+**To check one**, fill in the same address and message the prover used (and the
+transaction id, for a payment), choose Check, and pick the file you were sent.
+If the wallet says the proof is damaged, a character changed on the way; ask
+for the file again, sent as an attachment.
+
 ---
 
 ## Mining: Earning SKL with Your Computer
