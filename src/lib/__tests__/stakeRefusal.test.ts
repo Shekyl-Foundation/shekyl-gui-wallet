@@ -44,12 +44,12 @@ describe("stakeRefusalWords", () => {
     expect(stakeRefusalWords(short, "stake", CLOCK)).toMatch(/^The network fee rose after these terms were shown.*4\.75 SKL/);
   });
 
-  // The contract says only "insufficient funds", and the amount shown looks
-  // covered. Red edit: show that sentence.
-  it("says what a balance must cover besides the amount shown", () => {
-    expect(stakeRefusalWords(refused("INSUFFICIENT_FUNDS"), "stake", CLOCK)).toMatch(
-      /largest privacy amount that can be drawn and the network fee\. Nothing was sent/,
-    );
+  // The contract's sentence is "insufficient funds", and the amount shown
+  // looks covered. Red edit: show that sentence, or drop the figures.
+  it("says how far a balance falls short, and what it must cover", () => {
+    const words = (data?: object) => stakeRefusalWords(refused("INSUFFICIENT_FUNDS", data), "stake", CLOCK);
+    expect(words(WIRE.funds_short)).toMatch(/^Your balance is 0\.25 SKL short\. It must cover 6\.76 SKL: the amount, the largest privacy amount/);
+    expect(words()).toMatch(/^Your balance does not cover this stake.*the network fee\. Nothing was sent/);
   });
 
   // Red edit: show the contract's sentence, which says "release" for this

@@ -28,6 +28,7 @@
     "already_funded": "STAKE_ALREADY_FUNDED",
     "not_funded": "STAKE_NOT_FUNDED"
   },
+  "funds_short": { "required": "6760000000", "shortfall": "250000000" },
   "nothing_to_bond": {
     "open": { "cause": "open", "height": null },
     "unfinal": { "cause": "unfinal", "height": 1030 },

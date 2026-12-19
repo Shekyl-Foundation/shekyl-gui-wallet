@@ -163,7 +163,7 @@ impl From<shekyl_engine_core::StakeOutcome> for StakeOutcome {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use shekyl_engine_core::{NothingToBond, OpenStakeError, StakeError, UnstakeError};
+    use shekyl_engine_core::{NothingToBond, OpenStakeError, SendError, StakeError, UnstakeError};
     use shekyl_types::BlockHeight;
 
     /// A refusal keeps the contract's code and data, which the page reads to
@@ -237,6 +237,14 @@ mod tests {
         assert_eq!(
             serde_json::to_value(&saved).expect("it serializes"),
             wire["stake"]
+        );
+        let short = StakeError::FundingBuild(SendError::InsufficientFunds {
+            needed: 6_760_000_000,
+            available: 6_510_000_000,
+        });
+        assert_eq!(
+            GatedError::from_rpc(short.into()).data.as_ref(),
+            Some(&wire["funds_short"])
         );
         for (refused, name) in [
             (OpenStakeError::NoneOpen.into(), "none_open"),

@@ -59,8 +59,14 @@ export function stakeRefusalWords(err: unknown, at: "quote" | "stake", clock: Ch
         ? `The network fee rose after these terms were shown: this stake now needs ${required} SKL. Nothing was sent. See the new terms to go on.`
         : `A stake needs at least ${required} SKL at today's network fee, ${formatSklExact(data.shortfall)} SKL more than this. Nothing was sent.`;
     }
-    case INSUFFICIENT_FUNDS:
-      return "Your balance does not cover this stake. Besides the amount shown, it must cover the largest privacy amount that can be drawn and the network fee. Nothing was sent. Stake less, or wait until more of your SKL can be spent.";
+    // `data` is null where the contract has no figures.
+    case INSUFFICIENT_FUNDS: {
+      const known = typeof data.required === "string" && typeof data.shortfall === "string";
+      const short = known
+        ? `Your balance is ${formatSklExact(data.shortfall as string)} SKL short. It must cover ${formatSklExact(data.required as string)} SKL`
+        : "Your balance does not cover this stake. It must cover more than the amount shown";
+      return `${short}: the amount, the largest privacy amount that can be drawn, and the network fee. Nothing was sent. Stake less, or wait until more of your SKL can be spent.`;
+    }
     case STAKE_NONE_OPEN:
       return "No stake is waiting to be paid for. It was cancelled, or it ended by itself: \"Recently ended\" under Your stake says how.";
     case STAKE_ALREADY_FUNDED:
