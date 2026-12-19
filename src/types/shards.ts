@@ -82,7 +82,7 @@ export const SHARD_NOT_FINAL = "SHARD_NOT_FINAL";
 export const SHARD_NO_HOLDER = "SHARD_NO_HOLDER";
 /** Holders were asked and none served it this time. */
 export const SHARD_UNAVAILABLE = "SHARD_UNAVAILABLE";
-/** The node is already fetching an archive, and fetches one at a time. */
+/** The node is already fetching a shard, and fetches one at a time. */
 export const SHARD_VIEW_BUSY = "SHARD_VIEW_BUSY";
 export const SHARD_VIEW_NOT_OFFERED = "SHARD_VIEW_NOT_OFFERED";
 
