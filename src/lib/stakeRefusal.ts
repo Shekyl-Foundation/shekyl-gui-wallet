@@ -1,6 +1,7 @@
 import { describeError } from "./errors";
 import { blocksAsTime, formatSklExact } from "./format";
 import {
+  INSUFFICIENT_FUNDS,
   STAKE_ALREADY_FUNDED,
   STAKE_AMOUNT_CANNOT_BOND,
   STAKE_NONE_OPEN,
@@ -58,6 +59,8 @@ export function stakeRefusalWords(err: unknown, at: "quote" | "stake", clock: Ch
         ? `The network fee rose after these terms were shown: this stake now needs ${required} SKL. Nothing was sent. See the new terms to go on.`
         : `A stake needs at least ${required} SKL at today's network fee, ${formatSklExact(data.shortfall)} SKL more than this. Nothing was sent.`;
     }
+    case INSUFFICIENT_FUNDS:
+      return "Your balance does not cover this stake. Besides the amount shown, it must cover the largest privacy amount that can be drawn and the network fee. Nothing was sent. Stake less, or wait until more of your SKL can be spent.";
     case STAKE_NONE_OPEN:
       return "No stake is waiting to be paid for. It was cancelled, or it ended by itself: \"Recently ended\" under Your stake says how.";
     case STAKE_ALREADY_FUNDED:

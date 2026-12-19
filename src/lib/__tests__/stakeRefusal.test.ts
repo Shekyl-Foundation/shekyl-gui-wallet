@@ -44,6 +44,14 @@ describe("stakeRefusalWords", () => {
     expect(stakeRefusalWords(short, "stake", CLOCK)).toMatch(/^The network fee rose after these terms were shown.*4\.75 SKL/);
   });
 
+  // The contract says only "insufficient funds", and the amount shown looks
+  // covered. Red edit: show that sentence.
+  it("says what a balance must cover besides the amount shown", () => {
+    expect(stakeRefusalWords(refused("INSUFFICIENT_FUNDS"), "stake", CLOCK)).toMatch(
+      /largest privacy amount that can be drawn and the network fee\. Nothing was sent/,
+    );
+  });
+
   // Red edit: show the contract's sentence, which says "release" for this
   // app's Unstake.
   it("names this app's button for a stake at another stage", () => {
