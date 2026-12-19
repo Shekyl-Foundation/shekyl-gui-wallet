@@ -53,7 +53,9 @@ export function stakeRefusalWords(err: unknown, at: "quote" | "stake", clock: Ch
         : `A stake needs at least ${required} SKL at today's network fee, ${formatSklExact(data.shortfall)} SKL more than this. Nothing was sent.`;
     }
     case SHARD_STILL_OPEN:
-      return "One of the shards you chose has not closed yet. Nothing was sent. Refresh the shard list and choose again.";
+      return typeof data.shard_id === "number"
+        ? `Shard ${data.shard_id} has not closed yet. Nothing was sent. Take it out of your choice.`
+        : describeError(err);
     case SHARD_NOT_FINAL:
       return typeof data.shard_id === "number" && typeof data.final_height === "number"
         ? `Shard ${data.shard_id} is not final until ${blockWithWait(data.final_height, clock)}. Nothing was sent. Take it out of your choice, or wait.`

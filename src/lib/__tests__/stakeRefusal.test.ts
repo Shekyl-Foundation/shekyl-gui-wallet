@@ -45,6 +45,13 @@ describe("stakeRefusalWords", () => {
     expect(stakeRefusalWords(short, "stake", CLOCK)).toMatch(/^The network fee rose after these terms were shown.*4\.75 SKL/);
   });
 
+  // Red edit: show the contract's sentence, which names no shard.
+  it("names the shard that has not closed", () => {
+    expect(
+      stakeRefusalWords(refused("SHARD_STILL_OPEN", { shard_id: 9, detail: "shard 9 has not closed yet" }), "stake", CLOCK),
+    ).toBe("Shard 9 has not closed yet. Nothing was sent. Take it out of your choice.");
+  });
+
   it("names the shard that is not final", () => {
     expect(
       stakeRefusalWords(refused("SHARD_NOT_FINAL", { shard_id: 7, final_height: 1_030 }), "quote", CLOCK),
