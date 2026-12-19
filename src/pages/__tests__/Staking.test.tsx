@@ -9,7 +9,7 @@ import type { ChainHealth } from "../../types/daemon";
 import Staking from "../Staking";
 import { answering, rejected, settle } from "../../test/tauri";
 
-/** No frozen archives: the staking page's gallery reads this shape. */
+/** No frozen shards: the staking page's gallery reads this shape. */
 const NO_SHARDS = {
   as_of_height: 0,
   leaf_count: 0,
