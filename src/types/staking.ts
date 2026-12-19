@@ -45,3 +45,4 @@ export interface StakeResult {
 /** The contract codes a quote and a stake refuse with that the page words itself. */
 export const STAKE_NOTHING_TO_BOND = "STAKE_NOTHING_TO_BOND";
 export const STAKE_AMOUNT_CANNOT_BOND = "STAKE_AMOUNT_CANNOT_BOND";
+export const STAKE_SCAN_BEHIND = "STAKE_SCAN_BEHIND";

@@ -44,6 +44,13 @@ describe("stakeRefusalWords", () => {
     expect(stakeRefusalWords(short, "stake", CLOCK)).toMatch(/^The network fee rose after these terms were shown.*4\.75 SKL/);
   });
 
+  // Red edit: show the contract's sentence, which speaks of a staking scan.
+  it("says how far the first stake's check of the chain has got", () => {
+    expect(stakeRefusalWords(refused("STAKE_SCAN_BEHIND", { scanned: 0, needed: 2_229 }), "stake", CLOCK)).toBe(
+      "This wallet checks the chain for itself before it stakes. It has checked 0 of 2,229 blocks. Nothing was sent. Keep the wallet open and stake again in a few minutes.",
+    );
+  });
+
   // Red edit: show the contract's sentence, which names no shard.
   it("names the shard that has not closed", () => {
     expect(

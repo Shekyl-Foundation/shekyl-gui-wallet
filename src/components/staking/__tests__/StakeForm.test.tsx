@@ -140,6 +140,31 @@ describe("StakeForm", () => {
     expect(shown).not.toHaveTextContent(/has no price yet/);
   });
 
+  /** The terms are longer than the window. Red edit: put the answer above them. */
+  it("answers a stake under the button that asked, and brings it into view", async () => {
+    const user = userEvent.setup();
+    const scrolled = vi.spyOn(Element.prototype, "scrollIntoView");
+    let stake: () => unknown = () => rejected("incorrect password");
+    wallet({ quote: () => ({ ...QUOTE, admissible_height: 20_000 }), stake: () => stake() });
+    renderForm();
+    await user.type(screen.getByLabelText("Amount to stake (SKL)"), "6.5");
+    await user.click(seeTerms());
+    const shown = await terms();
+    await user.type(screen.getByLabelText("Wallet password"), "pw");
+    await user.click(screen.getByRole("button", { name: "Stake on these terms" }));
+    const refusal = await screen.findByRole("alert");
+    expect(shown.compareDocumentPosition(refusal)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+    expect(scrolled.mock.contexts).toEqual([refusal]);
+
+    stake = () => SENT;
+    await user.click(screen.getByRole("button", { name: "Stake on these terms" }));
+    expect(await screen.findByText(/Stake sent/)).toHaveTextContent(
+      /posted by itself some time after block 20,000, in about 26 days\. Have this wallet open then\./,
+    );
+    expect(scrolled).toHaveBeenCalledTimes(2);
+    scrolled.mockRestore();
+  });
+
   // Red edit: default a null pay to zero.
   it("says the pay is not known, never zero, and when a bond can be posted", async () => {
     const user = userEvent.setup();

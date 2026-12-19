@@ -6,7 +6,7 @@ import { useDaemon } from "../../context/useDaemon";
 import { useShardPicker } from "../../context/useShardPicker";
 import { useChainConstants } from "../../hooks/useChainConstants";
 import { checkAmount } from "../../lib/format";
-import { refusalCode, stakeRefusalWords } from "../../lib/stakeRefusal";
+import { blockWithWait, refusalCode, stakeRefusalWords } from "../../lib/stakeRefusal";
 import { checkGigabytes } from "../../lib/storage";
 import {
   STAKE_AMOUNT_CANNOT_BOND,
@@ -22,6 +22,10 @@ const WAYS: ReadonlyArray<{ way: Way; name: string; says: string }> = [
   { way: "storage", name: "Disk space", says: "The wallet chooses as many shards as fit, and works out the SKL." },
   { way: "shards", name: "Shards I choose", says: "You pick the shards, and the wallet works out the SKL." },
 ];
+
+function intoView(answer: HTMLElement | null) {
+  answer?.scrollIntoView({ block: "nearest" });
+}
 
 /**
  * The Stake card's form: say what to commit in one of the contract's three
@@ -47,7 +51,7 @@ export default function StakeForm({ onStaked }: { onStaked: () => void }) {
   const [quoted, setQuoted] = useState<{ asked: string; quote: StakeQuote } | null>(null);
   const [busy, setBusy] = useState<"quoting" | "staking" | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [sent, setSent] = useState<StakeResult | null>(null);
+  const [sent, setSent] = useState<{ result: StakeResult; bondFrom: number | null } | null>(null);
 
   const synced = status?.synced === true && health?.synchronized === true;
   const clock = {
@@ -97,7 +101,7 @@ export default function StakeForm({ onStaked }: { onStaked: () => void }) {
         amount: quote.amount,
         password,
       });
-      setSent(result);
+      setSent({ result, bondFrom: quote.admissible_height });
       setQuoted(null);
       setAmountText("");
       setStorageText("");
@@ -184,23 +188,6 @@ export default function StakeForm({ onStaked }: { onStaked: () => void }) {
       )}
 
       {words && <p className="text-xs text-amber-200">{words}</p>}
-      {error && (
-        <p role="alert" className="text-xs text-red-300">
-          {error}
-        </p>
-      )}
-      {sent && (
-        <div className="space-y-1 text-xs text-emerald-200">
-          <p>
-            Stake sent (slot {sent.slot}, funding <span className="font-mono">{sent.funding_tx}</span>). Its bond is
-            posted by itself after the send confirms; until then, keep this wallet open.
-          </p>
-          <p>
-            Shards: <span className="font-mono">{sent.shard.join(", ")}</span>
-          </p>
-        </div>
-      )}
-
       {quote !== null ? (
         <StakeTerms
           quote={quote}
@@ -225,6 +212,28 @@ export default function StakeForm({ onStaked }: { onStaked: () => void }) {
             "See the terms"
           )}
         </button>
+      )}
+
+      {/* Under the button that asked, and brought into view: the terms are
+          longer than the window. */}
+      {error && (
+        <p role="alert" ref={intoView} className="text-xs text-red-300">
+          {error}
+        </p>
+      )}
+      {sent && (
+        <div ref={intoView} className="space-y-1 text-xs text-emerald-200">
+          <p>
+            Stake sent (slot {sent.result.slot}, funding <span className="font-mono">{sent.result.funding_tx}</span>).
+            Its bond is posted by itself{" "}
+            {sent.bondFrom === null
+              ? "after the send confirms; until then, keep this wallet open."
+              : `some time after ${blockWithWait(sent.bondFrom, clock)}. Have this wallet open then.`}
+          </p>
+          <p>
+            Shards: <span className="font-mono">{sent.result.shard.join(", ")}</span>
+          </p>
+        </div>
       )}
     </div>
   );

@@ -1,6 +1,6 @@
 import { describeError } from "./errors";
 import { blocksAsTime, formatSklExact } from "./format";
-import { STAKE_AMOUNT_CANNOT_BOND, STAKE_NOTHING_TO_BOND } from "../types/staking";
+import { STAKE_AMOUNT_CANNOT_BOND, STAKE_NOTHING_TO_BOND, STAKE_SCAN_BEHIND } from "../types/staking";
 import { SHARD_NOT_FINAL, SHARD_STILL_OPEN } from "../types/shards";
 
 /** What turns a block into a wait: the chain's height now, and its pace. */
@@ -52,6 +52,11 @@ export function stakeRefusalWords(err: unknown, at: "quote" | "stake", clock: Ch
         ? `The network fee rose after these terms were shown: this stake now needs ${required} SKL. Nothing was sent. See the new terms to go on.`
         : `A stake needs at least ${required} SKL at today's network fee, ${formatSklExact(data.shortfall)} SKL more than this. Nothing was sent.`;
     }
+    // The first stake starts this scan, so most first stakes meet it once.
+    case STAKE_SCAN_BEHIND:
+      return typeof data.scanned === "number" && typeof data.needed === "number"
+        ? `This wallet checks the chain for itself before it stakes. It has checked ${data.scanned.toLocaleString("en-US")} of ${data.needed.toLocaleString("en-US")} blocks. Nothing was sent. Keep the wallet open and stake again in a few minutes.`
+        : describeError(err);
     case SHARD_STILL_OPEN:
       return typeof data.shard_id === "number"
         ? `Shard ${data.shard_id} has not closed yet. Nothing was sent. Take it out of your choice.`
