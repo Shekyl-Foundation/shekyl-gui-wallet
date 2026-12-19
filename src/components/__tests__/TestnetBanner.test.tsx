@@ -46,7 +46,12 @@ describe("TestnetBanner", () => {
     expect(container.innerHTML).toBe("");
   });
 
-  it("renders testnet warning with faucet link", () => {
+  /**
+   * **The banner sends no one to a faucet that does not exist.** There is
+   * no testnet faucet, so the banner links nowhere. Red edit: restore the
+   * "Get test SKL" link to the unresolvable faucet host.
+   */
+  it("renders the testnet warning with no faucet link", () => {
     vi.mocked(useDaemon).mockReturnValue({
       health: { ...baseHealth, network: "testnet" },
       pqc: null,
@@ -65,10 +70,8 @@ describe("TestnetBanner", () => {
     expect(screen.getByText(/TestNet Active/)).toBeInTheDocument();
     // No launch date: a date in the banner goes stale (Rick, 2026-11-17).
     expect(screen.queryByText(/Mainnet/)).toBeNull();
-    expect(screen.getByText("Get test SKL")).toBeInTheDocument();
-    expect(screen.getByText("Get test SKL").closest("a")?.href).toBe(
-      "https://faucet.shekyl.org/",
-    );
+    expect(screen.queryByText("Get test SKL")).toBeNull();
+    expect(screen.queryByRole("link")).toBeNull();
   });
 
   it("renders stagenet banner", () => {

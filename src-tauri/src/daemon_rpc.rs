@@ -102,15 +102,20 @@ pub(crate) fn door_at(
 }
 
 impl NodeDoor {
-    /// The network this door reads, by core's name.
-    pub(crate) const fn network_name(&self) -> &'static str {
+    /// The network this door reads.
+    pub(crate) const fn network(&self) -> shekyl_engine_core::Network {
         match self {
             Self::Channel(Pointed {
                 door: Door::Remote(_, network) | Door::Service(network, _),
                 ..
-            }) => network.name(),
-            Self::Own(on) => on.as_str(),
+            }) => *network,
+            Self::Own(on) => on.network(),
         }
+    }
+
+    /// The network this door reads, by core's name.
+    pub(crate) const fn network_name(&self) -> &'static str {
+        self.network().name()
     }
 
     /// The node on another computer this door reads, as the person typed

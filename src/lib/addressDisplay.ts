@@ -16,3 +16,16 @@ export function abbreviatedAddress(full: string): string {
   if (full.length <= sep + HEAD + TAIL) return full;
   return `${full.slice(0, sep + HEAD)}...${full.slice(-TAIL)}`;
 }
+
+/** Where an address's prefix ends: Bech32's separator. */
+const PREFIX_SEPARATOR = "1";
+
+/**
+ * What an empty address field shows: the start of an address on the
+ * wallet's network, from the prefix core gives the wallet status. While
+ * that is not yet known the field names what it wants instead, so it
+ * never suggests another network's prefix.
+ */
+export function addressPlaceholder(prefix: string | null | undefined): string {
+  return prefix ? `${prefix}${PREFIX_SEPARATOR}...` : "Paste an address";
+}

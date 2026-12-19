@@ -8,6 +8,8 @@ import type { TorRead } from "../../types/tor";
 import type { BuiltPendingTx, FeeTierQuote, SendError, SubmitResult } from "../../types/send";
 import { VERDICT_NOT_SAVED } from "../../types/send";
 import { rejected } from "../../test/tauri";
+import { DaemonContext, type DaemonState } from "../../context/daemonState";
+import type { WalletStatus } from "../../types/daemon";
 
 const QUOTE: FeeTierQuote = {
   economy: "100000000",
@@ -49,7 +51,7 @@ const calls = (cmd: string) => vi.mocked(invoke).mock.calls.filter(([c]) => c ==
 const user = () => userEvent.setup();
 
 async function fillForm(u: ReturnType<typeof userEvent.setup>, amount = "1.5") {
-  await u.type(screen.getByPlaceholderText("shekyl1..."), "shekyl1abc123");
+  await u.type(screen.getByLabelText(/recipient address/i), "shekyl1abc123");
   await u.type(screen.getByPlaceholderText("0.0000"), amount);
 }
 
@@ -287,9 +289,9 @@ describe("Send page", () => {
     });
     const u = user();
     render(<Send />);
-    await u.click(screen.getByPlaceholderText("shekyl1..."));
+    await u.click(screen.getByLabelText(/recipient address/i));
     await u.paste("shekyl:shekyl1abc123?amount=1500000000&label=Rent&rid=42");
-    await waitFor(() => expect(screen.getByPlaceholderText("shekyl1...")).toHaveValue("shekyl1abc123"));
+    await waitFor(() => expect(screen.getByLabelText(/recipient address/i)).toHaveValue("shekyl1abc123"));
     expect(screen.getByPlaceholderText("0.0000")).toHaveValue("1.500000000");
     expect(screen.getByTestId("link-notice")).toHaveTextContent(/"Rent".*request 42/);
     await u.click(screen.getByRole("button", { name: /review/i }));
@@ -305,7 +307,7 @@ describe("Send page", () => {
     });
     const u = user();
     render(<Send />);
-    const field = screen.getByPlaceholderText("shekyl1...");
+    const field = screen.getByLabelText(/recipient address/i);
     await u.click(field);
     await u.paste("shekyl:shekyl1abc123?amount=1500000000&rid=42");
     await waitFor(() => expect(field).toHaveValue("shekyl1abc123"));
@@ -324,7 +326,7 @@ describe("Send page", () => {
     });
     const u = user();
     render(<Send />);
-    const field = screen.getByPlaceholderText("shekyl1...");
+    const field = screen.getByLabelText(/recipient address/i);
     await u.click(field);
     await u.type(field, "shekyl1old");
     await u.type(screen.getByPlaceholderText("0.0000"), "1");
@@ -355,7 +357,7 @@ describe("Send page", () => {
     });
     const u = user();
     render(<Send />);
-    const field = screen.getByPlaceholderText("shekyl1...");
+    const field = screen.getByLabelText(/recipient address/i);
     await u.click(field);
     await u.paste("shekyl:shekyl1first?amount=1000000000");
     await u.clear(field);
@@ -376,10 +378,10 @@ describe("Send page", () => {
     });
     const u = user();
     render(<Send />);
-    await u.click(screen.getByPlaceholderText("shekyl1..."));
+    await u.click(screen.getByLabelText(/recipient address/i));
     await u.paste("shekyl:");
     expect(await screen.findByRole("alert")).toHaveTextContent(/invalid payment URI/);
-    expect(screen.getByPlaceholderText("shekyl1...")).toHaveValue("shekyl:");
+    expect(screen.getByLabelText(/recipient address/i)).toHaveValue("shekyl:");
     expect(screen.queryByTestId("link-notice")).not.toBeInTheDocument();
   });
 
@@ -491,5 +493,105 @@ describe("Send — what the node's Tor state meant for an accepted send", () => 
     expect(screen.queryByText(/offline/)).toBeNull();
     rerender(page("hidden"));
     expect(screen.getByText(held)).toBeInTheDocument();
+  });
+});
+
+/**
+ * **Send offers Review only for an amount the wallet will send, and says
+ * why at the field as it is typed.** Zero, a negative and a word each show
+ * their reason under the amount and leave Review disabled; Enter in the
+ * field builds nothing either. An empty field holds Review back without a
+ * reason; a valid amount offers it. Red edit: drop the amount check from
+ * Review's `disabled` (Review is offered for "0").
+ */
+describe("Send — the amount, read as it is typed", () => {
+  const review = () => screen.getByRole("button", { name: /review/i });
+  const amountField = () => screen.getByLabelText(/amount \(skl\)/i);
+
+  it.each([
+    ["0", "The amount must be more than zero."],
+    ["-1", "Type an amount in SKL, such as 1.5."],
+    ["abc", "Type an amount in SKL, such as 1.5."],
+    ["1.0000000001", "An amount has at most 9 digits after the point."],
+  ])("%s is refused at the field and offers no Review", async (typed, words) => {
+    route({ get_default_fee_priority: () => QUOTE });
+    const u = user();
+    render(<Send />);
+    await u.type(screen.getByLabelText(/recipient address/i), "shekyl1abc123");
+    await u.type(amountField(), typed);
+    expect(screen.getByRole("alert")).toHaveTextContent(words);
+    expect(amountField()).toHaveAttribute("aria-invalid", "true");
+    expect(review()).toBeDisabled();
+    fireEvent.submit(amountField().closest("form")!);
+    await new Promise((r) => setTimeout(r, 50));
+    expect(calls("build_pending_tx")).toHaveLength(0);
+  });
+
+  it("an empty amount holds Review back without a reason, and a valid one offers it", async () => {
+    route({ get_default_fee_priority: () => QUOTE });
+    const u = user();
+    render(<Send />);
+    await u.type(screen.getByLabelText(/recipient address/i), "shekyl1abc123");
+    expect(review()).toBeDisabled();
+    expect(screen.queryByRole("alert")).toBeNull();
+    await u.type(amountField(), "1.5");
+    expect(review()).toBeEnabled();
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+});
+
+/**
+ * **The address field shows the start of an address on the wallet's own
+ * network, with the prefix core gave the status.** On testnet it reads
+ * "tshekyl1...", on mainnet "shekyl1..."; before the status is known it
+ * names what it wants. Red edit: put the
+ * fixed "shekyl1..." placeholder back.
+ */
+describe("Send — the address placeholder follows the network", () => {
+  function onNetwork(network: string | null, addressPrefix = "") {
+    const status: WalletStatus | null =
+      network === null
+        ? null
+        : {
+            connected: true,
+            wallet_open: true,
+            wallet_name: "w",
+            remote_endpoint: null,
+            network,
+            address_prefix: addressPrefix,
+            synced: true,
+            catching_up: false,
+            refusal: null,
+          };
+    const value: DaemonState = {
+      health: null,
+      pqc: null,
+      security: null,
+      status,
+      connected: true,
+      hasEverConnected: true,
+      waitingSeconds: 0,
+      loading: false,
+      error: null,
+      refresh: () => {},
+    };
+    route({ get_default_fee_priority: () => QUOTE });
+    render(
+      <DaemonContext.Provider value={value}>
+        <Send />
+      </DaemonContext.Provider>,
+    );
+    return screen.getByLabelText(/recipient address/i);
+  }
+
+  it.each([
+    ["testnet", "tshekyl", "tshekyl1..."],
+    ["mainnet", "shekyl", "shekyl1..."],
+  ])("on %s it reads the status's prefix", (network, prefix, placeholder) => {
+    expect(onNetwork(network, prefix)).toHaveAttribute("placeholder", placeholder);
+  });
+
+  it("before the network is known it suggests no network's prefix", () => {
+    expect(onNetwork(null)).toHaveAttribute("placeholder", "Paste an address");
   });
 });

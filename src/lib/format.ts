@@ -41,11 +41,32 @@ export const SKL_DECIMALS = 9;
 /**
  * The grammar of a typed SKL amount, for an `<input pattern>`: digits, then
  * optionally a point and up to `SKL_DECIMALS` digits. `parseSkl` accepts
- * exactly this grammar, so the browser's refusal and the parser's agree by
- * construction rather than by two hand-copied regexes.
+ * exactly this grammar (a longer fraction is its `too-precise` refusal);
+ * the "is the same grammar parseSkl accepts" test holds the two together.
  */
 export const SKL_AMOUNT_PATTERN = `\\d+(\\.\\d{0,${SKL_DECIMALS}})?`;
-const SKL_INPUT = new RegExp(`^(\\d+)(?:\\.(\\d{0,${SKL_DECIMALS}}))?$`);
+/** Digits, then optionally a point and digits: a decimal, at any precision. */
+const DECIMAL_INPUT = /^(\d+)(?:\.(\d*))?$/;
+
+/**
+ * Why `parseSkl` refused a typed amount: it is not a decimal at all, or it
+ * is one with more fractional digits than an atomic unit has.
+ */
+export type SklAmountFault = "not-an-amount" | "too-precise";
+
+/** `parseSkl`'s refusal, naming its `fault` for a form to say. */
+export class SklAmountError extends RangeError {
+  readonly fault: SklAmountFault;
+  constructor(fault: SklAmountFault, text: string) {
+    super(
+      fault === "too-precise"
+        ? `more than ${SKL_DECIMALS} decimals: ${JSON.stringify(text)}`
+        : `not an SKL amount: ${JSON.stringify(text)}`,
+    );
+    this.name = "SklAmountError";
+    this.fault = fault;
+  }
+}
 
 /**
  * Parse a user-typed SKL amount into atomic units, losslessly.
@@ -58,15 +79,57 @@ const SKL_INPUT = new RegExp(`^(\\d+)(?:\\.(\\d{0,${SKL_DECIMALS}}))?$`);
  * Accepts `"12"`, `"12."`, `"0.5"`; not `".5"` (a leading digit is required,
  * as `SKL_AMOUNT_PATTERN` says). More than `SKL_DECIMALS` fractional digits is
  * a RangeError: the extra digits cannot be represented, and silently
- * truncating them would send a different amount than the one typed.
+ * truncating them would send a different amount than the one typed. Every
+ * refusal is a `SklAmountError` naming which of the two it is.
  */
 export function parseSkl(text: string): bigint {
-  const m = SKL_INPUT.exec(text.trim());
+  const m = DECIMAL_INPUT.exec(text.trim());
   if (!m) {
-    throw new RangeError(`not an SKL amount: ${JSON.stringify(text)}`);
+    throw new SklAmountError("not-an-amount", text);
   }
   const [, whole, frac = ""] = m;
+  if (frac.length > SKL_DECIMALS) {
+    throw new SklAmountError("too-precise", text);
+  }
   return BigInt(whole) * ATOMIC_PER_SKL + BigInt(frac.padEnd(SKL_DECIMALS, "0"));
+}
+
+/** The most atomic units an amount can carry: the wallet's `u64`. */
+const MAX_ATOMIC = (1n << 64n) - 1n;
+
+/**
+ * A typed amount as a form reads it while the person types. `atomic` is the
+ * amount when it can be sent or asked for. `words` says what is wrong with
+ * it, or is `null` when nothing is typed yet: an empty field holds the
+ * action back without scolding.
+ */
+export type AmountCheck = { atomic: bigint; words: null } | { atomic: null; words: string | null };
+
+/** What a form says for each of `parseSkl`'s refusals. */
+const AMOUNT_FAULT_WORDS: Readonly<Record<SklAmountFault, string>> = {
+  "not-an-amount": "Type an amount in SKL, such as 1.5.",
+  "too-precise": `An amount has at most ${SKL_DECIMALS} digits after the point.`,
+};
+
+/**
+ * The amount rule every form applies as the field changes, so an action is
+ * never offered for an amount the wallet will refuse. `parseSkl` is the one
+ * parser; the bounds are the wallet's own `validate_amount` (more than
+ * zero) and its `u64` wire. The wallet's check stays the final word: this
+ * only says the refusal sooner.
+ */
+export function checkAmount(text: string): AmountCheck {
+  if (text.trim().length === 0) return { atomic: null, words: null };
+  let atomic: bigint;
+  try {
+    atomic = parseSkl(text);
+  } catch (e) {
+    if (e instanceof SklAmountError) return { atomic: null, words: AMOUNT_FAULT_WORDS[e.fault] };
+    throw e;
+  }
+  if (atomic === 0n) return { atomic: null, words: "The amount must be more than zero." };
+  if (atomic > MAX_ATOMIC) return { atomic: null, words: "That amount is more than the wallet can hold." };
+  return { atomic, words: null };
 }
 
 export function formatSkl(atomic: AtomicAmount, precision: 6 | 9 = 6): string {

@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { Loader2 } from "lucide-react";
-import { parseSkl, SKL_AMOUNT_PATTERN } from "../../lib/format";
+import { checkAmount, SKL_AMOUNT_PATTERN } from "../../lib/format";
 import { describeError } from "../../lib/errors";
 import type { CreatedPaymentRequest } from "../../types/receiving";
 
@@ -44,18 +44,16 @@ export default function RequestPaymentForm({ onCreated }: RequestPaymentFormProp
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const canSubmit = !busy && amountText.trim().length > 0 && label.length <= MAX_LABEL_CHARS;
+  /** The amount as typed, read as the field changes: the link is offered only for one the wallet takes. */
+  const amountCheck = checkAmount(amountText);
+  const canSubmit = !busy && amountCheck.atomic !== null && label.length <= MAX_LABEL_CHARS;
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
+    // Enter in a field submits even when the button is disabled.
+    if (!canSubmit || amountCheck.atomic === null) return;
     setError(null);
-    let amount: bigint;
-    try {
-      amount = parseSkl(amountText);
-    } catch (err) {
-      setError(describeError(err));
-      return;
-    }
+    const amount = amountCheck.atomic;
     const choice = EXPIRY_CHOICES.find((c) => c.id === expiryId) ?? EXPIRY_CHOICES[0];
     const expiry = choice.seconds === null ? undefined : Math.floor(Date.now() / 1000) + choice.seconds;
     setBusy(true);
@@ -95,7 +93,14 @@ export default function RequestPaymentForm({ onCreated }: RequestPaymentFormProp
             onChange={(e) => setAmountText(e.target.value)}
             required
             disabled={busy}
+            aria-invalid={amountCheck.words !== null}
+            aria-describedby={amountCheck.words !== null ? "request-amount-problem" : undefined}
           />
+          {amountCheck.words !== null && (
+            <p id="request-amount-problem" className="text-[11px] text-red-300" role="alert">
+              {amountCheck.words}
+            </p>
+          )}
         </div>
         <div className="space-y-1.5">
           <label className="text-xs font-medium text-purple-200" htmlFor="request-expiry">

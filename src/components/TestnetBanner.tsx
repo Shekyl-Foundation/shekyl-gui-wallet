@@ -20,14 +20,6 @@ export default function TestnetBanner() {
         <>
           <AlertTriangle className="h-3.5 w-3.5" />
           <span>TestNet Active</span>
-          <a
-            href="https://faucet.shekyl.org"
-            target="_blank"
-            rel="noopener noreferrer"
-            className="ml-2 underline decoration-dotted hover:decoration-solid"
-          >
-            Get test SKL
-          </a>
         </>
       ) : (
         <>

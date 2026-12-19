@@ -29,7 +29,7 @@ Cross-platform desktop wallet for Shekyl (SKL), built with **Tauri 2**, **React*
   Mining, Staking, Security and Privacy (FCMP++/PQC), Multisig, and a
   Glossary of key terms
 - **Network switching** — MainNet / TestNet / StageNet with automatic daemon
-  URL configuration, persistent testnet banners, and faucet links
+  URL configuration and persistent testnet banners
 - **9-decimal canonical SKL display** — 6-decimal readability with full
   precision available
 - Create, open, import, and manage Shekyl wallets via wallet2 C++ FFI

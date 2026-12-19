@@ -603,8 +603,8 @@ Shekyl has three networks:
 - **MainNet** -- The real network. Real money. This is what you use normally.
 - **TestNet** -- A practice network with fake coins. Use this to learn without
   risking real money. You'll see an amber banner across the top of the wallet
-  when you're on testnet, with a link to a faucet where you can get free
-  test coins.
+  when you're on testnet. Test coins come from mining: see the **Mining**
+  page.
 - **StageNet** -- A pre-release testing network used by developers.
 
 Click the network buttons to switch. The wallet will automatically update the
@@ -720,8 +720,8 @@ way to get the coins back.
 ### Use testnet first
 
 If you're new to crypto, spend some time on **TestNet** first. Go to
-**Settings**, switch to TestNet, get some free test coins from the faucet, and
-practice sending, receiving, mining, and staking. It all works exactly like
+**Settings**, switch to TestNet, mine a few test coins on the **Mining** page,
+and practice sending, receiving, mining, and staking. It all works exactly like
 mainnet but with fake coins, so there's zero risk.
 
 ### Lock or close your wallet

@@ -1,6 +1,8 @@
 import { useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { describeError } from "../lib/errors";
+import { useDaemon } from "../context/useDaemon";
+import { addressPlaceholder } from "../lib/addressDisplay";
 
 type Notice =
   | { kind: "signed"; text: string }
@@ -9,6 +11,7 @@ type Notice =
 
 /** Sign a message with this wallet, or check someone else's signature. */
 export default function Sign() {
+  const addressPrefix = useDaemon().status?.address_prefix;
   const [message, setMessage] = useState("");
   const [address, setAddress] = useState("");
   const [signature, setSignature] = useState("");
@@ -84,7 +87,7 @@ export default function Sign() {
         <input
           id="sign-address"
           className="input"
-          placeholder="shekyl1..."
+          placeholder={addressPlaceholder(addressPrefix)}
           value={address}
           onChange={(e) => {
           setAddress(e.target.value);

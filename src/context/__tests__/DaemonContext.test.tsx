@@ -14,6 +14,7 @@ function status(words: string | null): WalletStatus {
     wallet_name: "w",
     remote_endpoint: "192.0.2.7:11029",
     network: "testnet",
+    address_prefix: "tshekyl",
     synced: false,
     catching_up: false,
     refusal,
