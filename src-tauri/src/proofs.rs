@@ -27,6 +27,7 @@ use shekyl_units::{AtomicUnits, AtomicUnitsString};
 use shekyl_wallet_contract::error::WalletRpcError;
 use tauri::{State, WebviewWindow};
 
+use crate::at_tip::Gated;
 use crate::contract_error::{self, count_as_u64, open_engine, ContractError, TXID_FIELD};
 use crate::engine_daemon;
 use crate::engine_session::map_network;
@@ -92,31 +93,31 @@ pub async fn get_tx_proof(
     message: Option<String>,
 ) -> Result<TxProofOut, ContractError> {
     let txid = contract_error::require_tx_hash(&txid, TXID_FIELD)?;
+    let shared = open_engine(&state).await?;
+    let decoded = proof_address(&address, shared.read().await.network())?;
+    let gated = crate::at_tip::reached(shared)
+        .await
+        .map_err(ContractError::from_rpc)?;
     let message = message.as_deref().unwrap_or("");
-    let generated = prove_tx(&state, txid, &address, message).await?;
+    let generated = prove_tx(gated, txid, &decoded, message).await?;
     Ok(TxProofOut {
         path: saved(&window, ProofKind::Tx, generated.proof).await?,
         direction: generated.direction.as_contract_str().to_owned(),
     })
 }
 
-/// Its own function, so that every hold on the wallet ends with it. A save
-/// dialog stays open as long as a person likes, and a close is refused
+/// Takes the gated wallet by value, so that every hold on it ends here. A
+/// save dialog stays open as long as a person likes, and a close is refused
 /// while anything holds the wallet, a clone of the engine included.
 async fn prove_tx(
-    state: &AppState,
+    gated: Gated,
     txid: TxHash,
-    address: &str,
+    address: &ShekylAddress,
     message: &str,
 ) -> Result<GeneratedTxProof, ContractError> {
-    let shared = open_engine(state).await?;
-    let decoded = proof_address(address, shared.read().await.network())?;
-    let gated = crate::at_tip::reached(shared)
-        .await
-        .map_err(ContractError::from_rpc)?;
     let engine = gated.read().await.map_err(ContractError::from_rpc)?;
     engine
-        .get_tx_proof(txid, &decoded, message)
+        .get_tx_proof(txid, address, message)
         .await
         .map_err(ContractError::from_engine)
 }
@@ -132,7 +133,11 @@ pub async fn get_reserve_proof(
     if amount == Some(AtomicUnits::ZERO) {
         return Err(ContractError::invalid("amount must be positive"));
     }
-    let generated = prove_reserve(&state, amount, message.as_deref().unwrap_or("")).await?;
+    let shared = open_engine(&state).await?;
+    let gated = crate::at_tip::reached(shared)
+        .await
+        .map_err(ContractError::from_rpc)?;
+    let generated = prove_reserve(gated, amount, message.as_deref().unwrap_or("")).await?;
     Ok(ReserveProofOut {
         path: saved(&window, ProofKind::Reserve, generated.proof).await?,
         total: generated.total.into(),
@@ -140,16 +145,12 @@ pub async fn get_reserve_proof(
     })
 }
 
-/// Its own function for the reason [`prove_tx`] is.
+/// Takes the gated wallet by value for the reason [`prove_tx`] does.
 async fn prove_reserve(
-    state: &AppState,
+    gated: Gated,
     amount: Option<AtomicUnits>,
     message: &str,
 ) -> Result<GeneratedReserveProof, ContractError> {
-    let shared = open_engine(state).await?;
-    let gated = crate::at_tip::reached(shared)
-        .await
-        .map_err(ContractError::from_rpc)?;
     let engine = gated.read().await.map_err(ContractError::from_rpc)?;
     engine
         .get_reserve_proof(amount, message)

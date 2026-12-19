@@ -24,7 +24,7 @@ use std::io::Read;
 use std::path::{Path, PathBuf};
 
 use shekyl_engine_core::engine::proofs::{ProofKind, ProofText, ProofsError};
-use shekyl_os_account::private_file::write_private;
+use shekyl_os_account::private_file::{write_private, PrivateFileError};
 use shekyl_wallet_contract::error::WalletRpcErrorCode;
 use tauri::WebviewWindow;
 use tauri_plugin_dialog::{DialogExt, FilePath};
@@ -148,46 +148,91 @@ fn write(path: &Path, text: &[u8]) -> Result<bool, ContractError> {
     if path.symlink_metadata().is_ok() {
         return Ok(false);
     }
-    write_private(path, text).map(|()| true).map_err(|e| {
-        let left = if path.symlink_metadata().is_ok() {
-            " An unfinished file is left there; delete it."
-        } else {
-            ""
-        };
-        ContractError::said(
-            WalletRpcErrorCode::InternalError,
-            format!("The proof could not be saved: {e}.{left}"),
-        )
-    })
+    match write_private(path, text) {
+        Ok(()) => Ok(true),
+        // Someone else's file, made since the look above.
+        Err(PrivateFileError::Io(_, e)) if e.kind() == std::io::ErrorKind::AlreadyExists => {
+            Ok(false)
+        }
+        // Whether a file there now is this save's is not known, so nobody
+        // is told to delete it.
+        Err(e) => {
+            let left = if path.symlink_metadata().is_ok() {
+                " A file has that name now and may be incomplete."
+            } else {
+                ""
+            };
+            Err(ContractError::said(
+                WalletRpcErrorCode::InternalError,
+                format!("The proof could not be saved: {e}.{left}"),
+            ))
+        }
+    }
 }
 
-/// The proof of `kind` in the file at `path`, in its canonical form.
+fn refused(why: String) -> ContractError {
+    ContractError::said(WalletRpcErrorCode::InvalidParams, why)
+}
+
+fn unreadable(e: &std::io::Error) -> ContractError {
+    refused(format!("The file could not be read: {e}."))
+}
+
+fn too_large(kind: ProofKind) -> ContractError {
+    refused(format!("That file is too large to be a {}.", noun(kind)))
+}
+
+/// The proof of `kind` in the file at `path`, in its canonical form. What
+/// is judged is the open file, not its name: a name can be given to another
+/// file between a look and the open.
 fn read(path: &Path, kind: ProofKind) -> Result<String, ContractError> {
-    let refused = |why: String| ContractError::said(WalletRpcErrorCode::InvalidParams, why);
-    let unreadable = |e: std::io::Error| refused(format!("The file could not be read: {e}."));
-    let limit = max_file_bytes(kind);
-    // Before the open: opening a pipe would wait for a writer.
-    let found = std::fs::metadata(path).map_err(unreadable)?;
+    let not_a_file = || refused("That is not a file.".to_owned());
+    let file = open_at_once(path).map_err(|e| {
+        // Windows refuses to open a folder; Unix opens it.
+        if path.is_dir() {
+            not_a_file()
+        } else {
+            unreadable(&e)
+        }
+    })?;
+    let found = file.metadata().map_err(|e| unreadable(&e))?;
     if !found.is_file() {
-        return Err(refused("That is not a file.".to_owned()));
+        return Err(not_a_file());
     }
-    if found.len() > limit {
-        return Err(refused(format!(
-            "That file is too large to be a {}.",
-            noun(kind)
-        )));
+    if found.len() > max_file_bytes(kind) {
+        return Err(too_large(kind));
     }
-    // The limit again on the read itself: the file can grow.
-    let mut file = File::open(path).map_err(unreadable)?.take(limit);
+    read_text(file, kind)
+}
+
+/// Open for reading without waiting: a pipe nobody writes to would hold a
+/// plain open for good.
+fn open_at_once(path: &Path) -> std::io::Result<File> {
+    let mut options = File::options();
+    options.read(true);
+    #[cfg(unix)]
+    std::os::unix::fs::OpenOptionsExt::custom_flags(&mut options, libc::O_NONBLOCK);
+    options.open(path)
+}
+
+/// The proof of `kind` in `source`, read to its end. The size bound holds
+/// here again, because a file can grow after its size was read: one byte
+/// past the bound is refused, never left out.
+fn read_text(source: impl Read, kind: ProofKind) -> Result<String, ContractError> {
+    let limit = max_file_bytes(kind);
+    let mut source = source.take(limit.saturating_add(1));
     let mut text = ProofText::new(kind);
     let mut chunk = vec![0u8; CHUNK_BYTES];
     loop {
-        match file.read(&mut chunk) {
+        match source.read(&mut chunk) {
             Ok(0) => break,
             Ok(n) => text.push(&chunk[..n]).map_err(unreadable_proof)?,
             Err(e) if e.kind() == std::io::ErrorKind::Interrupted => {}
-            Err(e) => return Err(unreadable(e)),
+            Err(e) => return Err(unreadable(&e)),
         }
+    }
+    if source.limit() == 0 {
+        return Err(too_large(kind));
     }
     text.finish().map_err(unreadable_proof)
 }
@@ -325,7 +370,7 @@ mod tests {
             refused.message
         );
         assert!(
-            !refused.message.contains("unfinished"),
+            !refused.message.contains("incomplete"),
             "{}",
             refused.message
         );
@@ -398,6 +443,43 @@ mod tests {
                 format!("That file is too large to be a {}.", noun(kind))
             );
         }
+    }
+
+    /// A file that grew past the bound after its size was read is refused,
+    /// and one exactly at it is read. Red edit: stop at the bound, and the
+    /// proof is accepted with the rest unseen.
+    #[test]
+    fn a_file_that_grows_past_the_bound_is_refused() {
+        for kind in KINDS {
+            let whole = proof(kind, kind.armor().max_armored_len());
+            let mut text = whole.clone().into_bytes();
+            text.resize(usize::try_from(max_file_bytes(kind)).unwrap(), b' ');
+            assert_eq!(read_text(text.as_slice(), kind).expect("at it"), whole);
+            text.push(b' ');
+            let refused = read_text(text.as_slice(), kind).expect_err("past it");
+            assert_eq!(refused.message, too_large(kind).message);
+        }
+    }
+
+    /// A pipe with no writer is refused at once. Red edit: a plain open,
+    /// which waits.
+    #[cfg(unix)]
+    #[test]
+    fn a_pipe_is_refused_without_waiting() {
+        let dir = fresh_dir("pipe");
+        let pipe = dir.join("p.txt");
+        assert!(std::process::Command::new("mkfifo")
+            .arg(&pipe)
+            .status()
+            .expect("mkfifo runs")
+            .success());
+        let (sender, answer) = std::sync::mpsc::channel();
+        std::thread::spawn(move || sender.send(read(&pipe, ProofKind::Tx)));
+        let refused = answer
+            .recv_timeout(std::time::Duration::from_secs(30))
+            .expect("it does not wait")
+            .expect_err("a pipe");
+        assert_eq!(refused.message, "That is not a file.");
     }
 
     /// The other kind is named for what it is, and what is no proof never
