@@ -1,0 +1,28 @@
+{
+  "choices": [
+    { "amount": "6500000000" },
+    { "archival_size": 10000000 },
+    { "shard": [2, 7] }
+  ],
+  "quote": {
+    "shard": [3, 11],
+    "archival_size": 6000000,
+    "bond_total": "1500000000",
+    "post_fee": "400000000",
+    "release_fee": "4100000000",
+    "amount": "6000000000",
+    "padding_min": "1",
+    "padding_max": "749999999",
+    "cooldown_blocks": 20000,
+    "epoch_blocks": 10000,
+    "slash_failure_count": 3,
+    "slash_epoch_count": 5,
+    "profit": null,
+    "admissible_height": null
+  },
+  "nothing_to_bond": {
+    "open": { "cause": "open", "height": null },
+    "unfinal": { "cause": "unfinal", "height": 1030 },
+    "unpriced": { "cause": "unpriced", "height": 20000 }
+  }
+}

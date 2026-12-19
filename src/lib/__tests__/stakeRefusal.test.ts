@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { formatSklExact } from "../format";
 import { stakeRefusalWords, type ChainClock } from "../stakeRefusal";
+import WIRE from "../../test/stakeWire.json";
 
 const CLOCK: ChainClock = { height: 1_000, blockSpacing: 120 };
 const NO_CLOCK: ChainClock = { height: null, blockSpacing: 120 };
@@ -10,19 +11,17 @@ const refused = (code: string, data?: unknown) => ({ code, message: "the wallet'
 describe("stakeRefusalWords", () => {
   // Red edit: show the contract's sentence for every cause.
   it("says what each cause of nothing to stake on waits for", () => {
-    const nothing = (cause: string, height: number | null) =>
-      stakeRefusalWords(refused("STAKE_NOTHING_TO_BOND", { cause, height }), "quote", CLOCK);
-    expect(nothing("none_closed", null)).toMatch(/has not filled its first shard/);
-    expect(nothing("none_final", 1_030)).toMatch(/final from block 1,030, in about 60 minutes/);
-    expect(nothing("none_priced", 20_000)).toMatch(
-      /bonded from block 20,000, in about 26 days.*or choose the shards yourself now/,
-    );
+    const { open, unfinal, unpriced } = WIRE.nothing_to_bond;
+    const nothing = (data: object) => stakeRefusalWords(refused("STAKE_NOTHING_TO_BOND", data), "quote", CLOCK);
+    expect(nothing(open)).toMatch(/has not filled its first shard/);
+    expect(nothing(unfinal)).toMatch(/final from block 1,030, in about 60 minutes/);
+    expect(nothing(unpriced)).toMatch(/bonded from block 20,000, in about 26 days.*or choose the shards yourself now/);
   });
 
   // Red edit: drop the null-height arm of blockWithWait.
   it("gives no time while the node is away or syncing", () => {
     const words = stakeRefusalWords(
-      refused("STAKE_NOTHING_TO_BOND", { cause: "none_final", height: 1_030 }),
+      refused("STAKE_NOTHING_TO_BOND", { cause: "unfinal", height: 1_030 }),
       "quote",
       NO_CLOCK,
     );

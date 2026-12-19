@@ -208,7 +208,7 @@ pub fn run() {
             lifecycle::close_wallet,
             lifecycle::restore_wallet,
             commands::get_staker_status,
-            stake_request::get_stake_quote,
+            stake_request::stake_quote,
             stake_request::stake,
             staking_actions::drain,
             staking_actions::unstake,

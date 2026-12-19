@@ -39,12 +39,8 @@ export default function StakeTerms({
   onBack: () => void;
 }) {
   const [password, setPassword] = useState("");
-  const epochs = (n: number) => {
-    const named = `${n.toLocaleString("en-US")} ${n === 1 ? "epoch" : "epochs"}`;
-    return clock.blockSpacing === null
-      ? named
-      : `${named} (about ${blocksAsTime(n * quote.epoch_blocks, clock.blockSpacing)})`;
-  };
+  const lasting = (named: string, blocks: number) =>
+    clock.blockSpacing === null ? named : `${named} (about ${blocksAsTime(blocks, clock.blockSpacing)})`;
   return (
     <section
       aria-label="The terms of this stake"
@@ -53,34 +49,35 @@ export default function StakeTerms({
       <h3 className="text-sm font-semibold text-gold-400">Before you stake</h3>
       <dl className="space-y-3">
         <Term name="Disk space">
-          {formatGigabytes(quote.storage_bytes)} on this computer for as long as you stake.
+          {formatGigabytes(quote.archival_size)} on this computer for as long as you stake.
           <details className="mt-1">
-            <summary className="cursor-pointer">{shardCount(quote.shard_ids.length)}</summary>
-            <span className="font-mono">{quote.shard_ids.join(", ")}</span>
+            <summary className="cursor-pointer">{shardCount(quote.shard.length)}</summary>
+            <span className="font-mono">{quote.shard.join(", ")}</span>
           </details>
         </Term>
         <Term name="Bond">
-          {formatSklExact(quote.bond)} SKL is locked. It comes back only after you unstake and a
-          cooldown of {epochs(quote.cooldown_epochs)} has passed.
+          {formatSklExact(quote.bond_total)} SKL is locked. It comes back only after you unstake and a
+          cooldown of {lasting(`${quote.cooldown_blocks.toLocaleString("en-US")} blocks`, quote.cooldown_blocks)} has
+          passed, counted from the start of the last epoch you served.
         </Term>
         <Term name="Fees">
           {formatSklExact(quote.post_fee)} SKL to post the bond, and {formatSklExact(quote.release_fee)} SKL
           to release it later, at today&apos;s rate.
         </Term>
         <Term name="Sent now">
-          {formatSklExact(quote.amount)} SKL, plus a privacy amount between {formatSklExact(quote.cover_min)} and{" "}
-          {formatSklExact(quote.cover_max)} SKL and the network fee of the send. The privacy amount is drawn at
+          {formatSklExact(quote.amount)} SKL, plus a privacy amount between {formatSklExact(quote.padding_min)} and{" "}
+          {formatSklExact(quote.padding_max)} SKL and the network fee of the send. The privacy amount is drawn at
           random. It stays yours inside the stake, as does anything the bond and the fees do not use.
         </Term>
         <Term name="Your duty">
           Keep this wallet open and online, so it can serve these shards over Tor. A shard that misses{" "}
-          {quote.slash_missed_epochs} of its last {quote.slash_window_epochs} checked epochs loses its share of
+          {quote.slash_failure_count} of its last {quote.slash_epoch_count} checked epochs loses its share of
           the bond.
         </Term>
         <Term name="Expected pay">
-          {quote.expected_pay === null
+          {quote.profit === null
             ? "Not known yet."
-            : `About ${formatSklExact(quote.expected_pay)} SKL in ${epochs(1)}, if others' service stays as it is.`}
+            : `About ${formatSklExact(quote.profit)} SKL in ${lasting("1 epoch", quote.epoch_blocks)}, if others' service stays as it is.`}
         </Term>
         {quote.admissible_height !== null && (
           <Term name="When the bond is posted">

@@ -26,13 +26,13 @@ use crate::contract_error;
 use crate::state::AppState;
 use crate::validate;
 
-/// The contract's `get_stake_quote`: what a stake on this choice would
+/// The contract's `stake_quote`: what a stake on this choice would
 /// commit to. Reads only.
 ///
 /// No session lock is held: the quote reads the node, and no other command
 /// should wait on the wallet for that.
 #[tauri::command]
-pub async fn get_stake_quote(
+pub async fn stake_quote(
     state: State<'_, AppState>,
     choice: StakeChoiceParams,
 ) -> Result<StakeQuoteResult, GatedError> {
@@ -52,15 +52,15 @@ pub async fn get_stake_quote(
     Ok(quote.into())
 }
 
-/// The contract's `stake { shard_ids, amount, password }`
+/// The contract's `stake { shard, amount, password }`
 /// (`SINGLE_STAKE_ENTRY.md` SV-Q1): fund a new persona with `amount`, plan
-/// its bond on `shard_ids` and send the funding. Both are a quote's own
-/// ([`get_stake_quote`]). Posture is always `market`.
+/// its bond on `shard` and send the funding. Both are a quote's own
+/// ([`stake_quote`]). Posture is always `market`.
 #[tauri::command]
 pub async fn stake(
     state: State<'_, AppState>,
     node: State<'_, std::sync::Arc<crate::daemon_manager::DaemonManager>>,
-    shard_ids: Vec<u64>,
+    shard: Vec<u64>,
     amount: AtomicUnitsString,
     password: String,
 ) -> Result<StakeOutcome, GatedError> {
@@ -68,7 +68,7 @@ pub async fn stake(
     validate::validate_amount(amount.to_raw())?;
     validate::validate_password(&password)?;
     let choice = ShardChoice::Named {
-        shard_ids,
+        shard_ids: shard,
         amount: Some(amount),
     };
     let mut eng = crate::at_tip::open_at_tip(&state).await?.checked().await?;
@@ -87,7 +87,7 @@ pub struct StakeOutcome {
     /// The funding send's transaction id, hex.
     pub funding_tx: String,
     /// The shards the bond will hold, ascending.
-    pub shard_ids: Vec<u64>,
+    pub shard: Vec<u64>,
     pub state: &'static str,
 }
 
@@ -108,7 +108,7 @@ impl From<shekyl_engine_core::StakeOutcome> for StakeOutcome {
         Self {
             slot: o.p_slot,
             funding_tx: o.funding_tx.to_string(),
-            shard_ids: o.shard_ids,
+            shard: o.shard_ids,
             state: StakingRecordState::Pending.as_str(),
         }
     }
@@ -134,7 +134,7 @@ mod tests {
         assert_eq!(nothing.code, Some("STAKE_NOTHING_TO_BOND"));
         assert_eq!(
             nothing.data,
-            Some(serde_json::json!({ "cause": "none_final", "height": 1_588 }))
+            Some(serde_json::json!({ "cause": "unfinal", "height": 1_588 }))
         );
 
         let short = GatedError::from_rpc(
@@ -157,11 +157,55 @@ mod tests {
     fn a_choice_is_read_by_the_contracts_rule() {
         for wrong in [
             serde_json::json!({}),
-            serde_json::json!({ "storage_bytes": 9, "amount": "7" }),
+            serde_json::json!({ "archival_size": 9, "amount": "7" }),
         ] {
             let choice: StakeChoiceParams = serde_json::from_value(wrong).expect("it parses");
             let refused = GatedError::from_rpc(choice.into_market().expect_err("refused"));
             assert_eq!(refused.code, Some("INVALID_PARAMS"));
+        }
+    }
+
+    /// The page's tests read the same file, so a name the contract changes
+    /// fails here and cannot pass there alone. Red edit: rename a field or a
+    /// cause in the file.
+    #[test]
+    fn the_pages_sample_replies_are_the_contracts() {
+        let wire: serde_json::Value =
+            serde_json::from_str(include_str!("../../src/test/stakeWire.json")).expect("it parses");
+
+        let quote: StakeQuoteResult =
+            serde_json::from_value(wire["quote"].clone()).expect("the contract's quote");
+        assert_eq!(
+            serde_json::to_value(&quote).expect("it serializes"),
+            wire["quote"]
+        );
+
+        let choices = wire["choices"].as_array().expect("a list");
+        assert_eq!(choices.len(), 3);
+        for choice in choices {
+            let read: StakeChoiceParams =
+                serde_json::from_value(choice.clone()).expect("it parses");
+            assert!(read.into_market().is_ok(), "{choice}");
+        }
+
+        let nothing = &wire["nothing_to_bond"];
+        for (why, sample) in [
+            (NothingToBond::NoneClosed, &nothing["open"]),
+            (
+                NothingToBond::NoneFinal {
+                    final_at: BlockHeight::from_raw(1_030),
+                },
+                &nothing["unfinal"],
+            ),
+            (
+                NothingToBond::NonePriced {
+                    admissible_at: BlockHeight::from_raw(20_000),
+                },
+                &nothing["unpriced"],
+            ),
+        ] {
+            let refused = GatedError::from_rpc(StakeError::NothingToBond(why).into());
+            assert_eq!(refused.data.as_ref(), Some(sample));
         }
     }
 
@@ -172,11 +216,11 @@ mod tests {
         let outcome = StakeOutcome {
             slot: 0,
             funding_tx: "ab".repeat(32),
-            shard_ids: vec![70_707, 80_808],
+            shard: vec![70_707, 80_808],
             state: StakingRecordState::Pending.as_str(),
         };
         let wire = serde_json::to_value(&outcome).expect("it serializes");
-        assert_eq!(wire["shard_ids"], serde_json::json!([70_707, 80_808]));
+        assert_eq!(wire["shard"], serde_json::json!([70_707, 80_808]));
         for printed in [format!("{outcome:?}"), format!("{outcome:#?}")] {
             assert!(
                 !printed.contains("70707") && !printed.contains("80808"),

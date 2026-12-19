@@ -1,33 +1,35 @@
 /**
  * What a stake commits to, in the wallet contract's three ways
- * (`GetStakeQuoteParams`): money, disk space, or named shards.
+ * (`StakeChoiceParams`): money, disk space, or named shards.
  */
 export type StakeChoice =
   | { amount: string }
-  | { storage_bytes: number }
-  | { shard_ids: number[] };
+  | { archival_size: number }
+  | { shard: number[] };
 
 /**
- * The contract's `GetStakeQuoteResult`: the terms shown before a stake is
+ * The contract's `StakeQuoteResult`: the terms shown before a stake is
  * made. A choice of money or disk space draws its shards afresh on every
- * call, so a stake sends this reply's own `shard_ids` and `amount`. Amounts
+ * call, so a stake sends this reply's own `shard` and `amount`. Amounts
  * are decimal atomic units.
  */
 export interface StakeQuote {
-  shard_ids: number[];
-  storage_bytes: number;
-  bond: string;
+  shard: number[];
+  /** Bytes. */
+  archival_size: number;
+  bond_total: string;
   post_fee: string;
   release_fee: string;
   amount: string;
-  cover_min: string;
-  cover_max: string;
-  cooldown_epochs: number;
+  padding_min: string;
+  padding_max: string;
+  /** Counted from the start of the last epoch served. */
+  cooldown_blocks: number;
   epoch_blocks: number;
-  slash_missed_epochs: number;
-  slash_window_epochs: number;
+  slash_failure_count: number;
+  slash_epoch_count: number;
   /** One epoch's pay, or `null` while it is not known. */
-  expected_pay: string | null;
+  profit: string | null;
   /** The first block that can carry the bond, or `null` when one can now. */
   admissible_height: number | null;
 }
@@ -36,7 +38,7 @@ export interface StakeQuote {
 export interface StakeResult {
   slot: number;
   funding_tx: string;
-  shard_ids: number[];
+  shard: number[];
   state: string;
 }
 

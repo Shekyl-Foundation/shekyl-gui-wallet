@@ -6,27 +6,14 @@ import StakeForm from "../StakeForm";
 import { DaemonContext, type DaemonState } from "../../../context/daemonState";
 import { ShardPickerProvider } from "../../../context/ShardPickerContext";
 import { useShardPicker } from "../../../context/useShardPicker";
+import WIRE from "../../../test/stakeWire.json";
 import { answering, rejected } from "../../../test/tauri";
 import type { StakeQuote } from "../../../types/staking";
 
-const QUOTE: StakeQuote = {
-  shard_ids: [3, 11],
-  storage_bytes: 6_000_000,
-  bond: "1500000000",
-  post_fee: "400000000",
-  release_fee: "4100000000",
-  amount: "6000000000",
-  cover_min: "1",
-  cover_max: "749999999",
-  cooldown_epochs: 2,
-  epoch_blocks: 10_000,
-  slash_missed_epochs: 3,
-  slash_window_epochs: 5,
-  expected_pay: null,
-  admissible_height: null,
-};
+/** Read by the back end's tests too, against the contract's own types. */
+const QUOTE: StakeQuote = WIRE.quote;
 
-const SENT = { slot: 0, funding_tx: "ab".repeat(32), shard_ids: [3, 11], state: "pending" };
+const SENT = { slot: 0, funding_tx: "ab".repeat(32), shard: [3, 11], state: "pending" };
 
 const daemon = {
   health: { height: 1_000, synchronized: true, block_spacing: 120 },
@@ -55,7 +42,7 @@ function renderForm(onStaked: () => void = () => {}) {
   );
 }
 
-/** Answers `get_stake_quote` and `stake`, and records what each was asked. */
+/** Answers `stake_quote` and `stake`, and records what each was asked. */
 function wallet(answers: { quote?: () => unknown; stake?: () => unknown } = {}) {
   const asked = { quotes: [] as unknown[], stakes: [] as unknown[] };
   vi.mocked(invoke).mockImplementation(
@@ -63,7 +50,7 @@ function wallet(answers: { quote?: () => unknown; stake?: () => unknown } = {}) 
       switch (cmd) {
         case "get_chain_constants":
           return { coinbase_lock_window: 60, block_spacing: 120 };
-        case "get_stake_quote":
+        case "stake_quote":
           asked.quotes.push(args);
           return (answers.quote ?? (() => QUOTE))();
         case "stake":
@@ -107,11 +94,7 @@ describe("StakeForm", () => {
     await user.click(seeTerms());
     await terms();
 
-    expect(asked.quotes).toEqual([
-      { choice: { amount: "6500000000" } },
-      { choice: { storage_bytes: 10_000_000 } },
-      { choice: { shard_ids: [2, 7] } },
-    ]);
+    expect(asked.quotes).toEqual(WIRE.choices.map((choice) => ({ choice })));
     expect(asked.stakes).toEqual([]);
   });
 
@@ -131,7 +114,7 @@ describe("StakeForm", () => {
     await user.click(screen.getByRole("button", { name: "Stake on these terms" }));
     expect(await screen.findByText(/Stake sent \(slot 0/)).toBeInTheDocument();
     expect(screen.getByText("3, 11")).toBeInTheDocument();
-    expect(asked.stakes).toEqual([{ shardIds: [3, 11], amount: "6000000000", password: "pw" }]);
+    expect(asked.stakes).toEqual([{ shard: [3, 11], amount: "6000000000", password: "pw" }]);
     expect(onStaked).toHaveBeenCalledOnce();
   });
 
@@ -142,7 +125,7 @@ describe("StakeForm", () => {
     await user.type(screen.getByLabelText("Amount to stake (SKL)"), "6.5");
     await user.click(seeTerms());
     const shown = await terms();
-    await waitFor(() => expect(shown).toHaveTextContent(/2 epochs \(about 28 days\)/));
+    await waitFor(() => expect(shown).toHaveTextContent(/20,000 blocks \(about 28 days\) has passed, counted from the start of the last epoch you served/));
     for (const words of [
       /0\.006 GB on this computer/,
       /2 shards/,
@@ -169,10 +152,10 @@ describe("StakeForm", () => {
     expect(within(shown).getByText("Not known yet.")).toBeInTheDocument();
     expect(shown).toHaveTextContent(/cannot be posted before block 20,000/);
 
-    quote = { ...QUOTE, expected_pay: "20000000" };
+    quote = { ...QUOTE, profit: "20000000" };
     await user.click(screen.getByRole("button", { name: "Back" }));
     await user.click(seeTerms());
-    expect(await terms()).toHaveTextContent(/About 0\.02 SKL in 1 epoch/);
+    expect(await terms()).toHaveTextContent(/About 0\.02 SKL in 1 epoch \(about 14 days\)/);
   });
 
   // Red edit: keep the quote whatever the choice is now.

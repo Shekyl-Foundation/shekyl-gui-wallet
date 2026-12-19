@@ -34,13 +34,13 @@ export function stakeRefusalWords(err: unknown, at: "quote" | "stake", clock: Ch
   switch (refusalCode(err)) {
     case STAKE_NOTHING_TO_BOND: {
       const height = typeof data.height === "number" ? blockWithWait(data.height, clock) : null;
-      if (data.cause === "none_closed") {
+      if (data.cause === "open") {
         return "There is nothing to stake on yet: the chain has not filled its first shard. Nothing was sent. Try again once the Shards page lists one.";
       }
-      if (data.cause === "none_final" && height !== null) {
+      if (data.cause === "unfinal" && height !== null) {
         return `There is nothing to stake on yet: no shard is final. The first is final from ${height}. Nothing was sent.`;
       }
-      if (data.cause === "none_priced" && height !== null) {
+      if (data.cause === "unpriced" && height !== null) {
         return `The wallet has no shard to choose for you yet: none has a price. The first can be bonded from ${height}. Nothing was sent. You can wait, or choose the shards yourself now: their bond is posted once a block can carry it.`;
       }
       return describeError(err);

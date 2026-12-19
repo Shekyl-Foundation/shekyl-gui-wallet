@@ -59,9 +59,9 @@ export default function StakeForm({ onStaked }: { onStaked: () => void }) {
   const storage = checkGigabytes(storageText);
   let choice: StakeChoice | null = null;
   if (way === "amount" && amount.atomic !== null) choice = { amount: amount.atomic.toString() };
-  if (way === "storage" && storage.bytes !== null) choice = { storage_bytes: storage.bytes };
+  if (way === "storage" && storage.bytes !== null) choice = { archival_size: storage.bytes };
   if (way === "shards" && selectedCount > 0) {
-    choice = { shard_ids: [...selectedIds].sort((a, b) => a - b) };
+    choice = { shard: [...selectedIds].sort((a, b) => a - b) };
   }
   const asked = JSON.stringify(choice);
   const quote = quoted?.asked === asked ? quoted.quote : null;
@@ -79,7 +79,7 @@ export default function StakeForm({ onStaked }: { onStaked: () => void }) {
     setSent(null);
     setBusy("quoting");
     try {
-      setQuoted({ asked, quote: await invoke<StakeQuote>("get_stake_quote", { choice }) });
+      setQuoted({ asked, quote: await invoke<StakeQuote>("stake_quote", { choice }) });
     } catch (e) {
       setError(stakeRefusalWords(e, "quote", clock));
     } finally {
@@ -93,7 +93,7 @@ export default function StakeForm({ onStaked }: { onStaked: () => void }) {
     setBusy("staking");
     try {
       const result = await invoke<StakeResult>("stake", {
-        shardIds: quote.shard_ids,
+        shard: quote.shard,
         amount: quote.amount,
         password,
       });
@@ -196,7 +196,7 @@ export default function StakeForm({ onStaked }: { onStaked: () => void }) {
             posted by itself after the send confirms; until then, keep this wallet open.
           </p>
           <p>
-            Shards: <span className="font-mono">{sent.shard_ids.join(", ")}</span>
+            Shards: <span className="font-mono">{sent.shard.join(", ")}</span>
           </p>
         </div>
       )}
