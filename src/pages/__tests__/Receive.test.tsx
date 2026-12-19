@@ -101,6 +101,56 @@ describe("Receive page", () => {
   });
 });
 
+/** A lowercase string as long as a full address (2,144 characters). */
+const FULL_ADDRESS = ("tshekyl1" + "qpzry9x8gf2tvdw0s3jn54khce6mua7l".repeat(70)).slice(0, 2144);
+
+/** The page's QR codes (lucide's icons are 24-unit SVGs). */
+const qrCodes = (root: HTMLElement) =>
+  Array.from(root.querySelectorAll("svg")).filter((s) => s.getAttribute("viewBox") !== "0 0 24 24");
+
+/**
+ * **The address's code can be read off the screen.** A full address at L
+ * with its 4-module quiet zone is 161 cells, drawn at two CSS pixels a
+ * module or more. Dev drew it at M with no quiet zone, 173 cells in 192
+ * pixels: 1.1 a module, which decoders could not read from a screenshot.
+ * Red edit: put `level="M" marginSize={0} size={192}` back.
+ */
+describe("Receive — the address as a QR code", () => {
+  it("is drawn at L with its quiet zone, two pixels a module or more", async () => {
+    route({ ...BASE, get_primary_address: () => ({ address: FULL_ADDRESS }) });
+    const { container } = render(<Receive />);
+    await screen.findByRole("form", { name: /request a payment/i });
+    const [code] = qrCodes(container);
+    expect(code.getAttribute("viewBox")).toBe("0 0 161 161");
+    expect(Number(code.getAttribute("width")) / 161).toBeGreaterThanOrEqual(2);
+  });
+
+  /**
+   * **A payment link too long for any QR code says so, and the link is
+   * still there to copy; the window does not go blank.** A long label
+   * pushes the link past version 40, where the encoder throws; dev had
+   * nothing to catch it. Red edit: render `QRCodeSVG` without the
+   * `FitsInACode` boundary.
+   */
+  it("says a link is too long for a code and keeps the link to copy", async () => {
+    const quiet = vi.spyOn(console, "error").mockImplementation(() => {});
+    const label = encodeURIComponent("€".repeat(256));
+    const uri = `shekyl:${FULL_ADDRESS}?amount=1500000000&label=${label}&rid=42`;
+    const u = userEvent.setup();
+    route({ ...BASE, create_payment_request: () => ({ id: "42", uri }) });
+    render(<Receive />);
+    await screen.findByRole("form", { name: /request a payment/i });
+    await u.type(screen.getByLabelText(/amount \(skl\)/i), "1.5");
+    await u.click(screen.getByRole("button", { name: /create payment link/i }));
+    const card = await screen.findByTestId("payment-link");
+    expect(within(card).getByRole("status")).toHaveTextContent(/too long to show as a QR code/i);
+    expect(qrCodes(card)).toHaveLength(0);
+    expect(within(card).getByTitle("Copy payment link")).toBeInTheDocument();
+    expect(screen.getByText("Receive SKL")).toBeInTheDocument();
+    quiet.mockRestore();
+  });
+});
+
 describe("Payment requests", () => {
   it("creates a request with the contract's parameters and shows its link", async () => {
     const u = userEvent.setup();

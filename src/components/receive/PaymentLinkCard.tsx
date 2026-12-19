@@ -1,4 +1,4 @@
-import { QRCodeSVG } from "qrcode.react";
+import ScanCode from "../ScanCode";
 import { Copy, Check, X, AlertCircle } from "lucide-react";
 import AddressText from "../AddressText";
 import { useCopyFeedback } from "../../lib/useCopyFeedback";
@@ -27,8 +27,8 @@ export default function PaymentLinkCard({ uri, title, onDismiss }: PaymentLinkCa
           <X className="h-4 w-4" />
         </button>
       </div>
-      <div className="mx-auto flex w-fit items-center justify-center rounded-xl bg-white p-3">
-        <QRCodeSVG value={uri} size={192} level="M" marginSize={0} bgColor="#ffffff" fgColor="#1a1025" />
+      <div className="mx-auto flex w-fit items-center justify-center">
+        <ScanCode value={uri} />
       </div>
       <div className="flex items-start gap-2 rounded-lg bg-purple-800 p-3 text-left">
         {held ? (
