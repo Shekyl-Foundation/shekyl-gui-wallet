@@ -2,11 +2,12 @@ import { useDaemon } from "../context/useDaemon";
 import { AlertTriangle, FlaskConical } from "lucide-react";
 
 export default function TestnetBanner() {
-  const { health } = useDaemon();
+  // The wallet's own network, so the banner stays up while the node is away.
+  const network = useDaemon().status?.network;
 
-  if (!health || health.network === "mainnet") return null;
+  if (!network || network === "mainnet") return null;
 
-  const isTestnet = health.network === "testnet";
+  const isTestnet = network === "testnet";
 
   return (
     <div

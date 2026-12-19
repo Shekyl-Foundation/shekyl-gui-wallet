@@ -4,13 +4,28 @@ import { MemoryRouter } from "react-router";
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { invoke } from "@tauri-apps/api/core";
 import { ShardPickerProvider } from "../../context/ShardPickerContext";
+import { DaemonContext, type DaemonState } from "../../context/daemonState";
 import Shards from "../Shards";
+import type { ChainHealth, WalletStatus } from "../../types/daemon";
 import type { ShardCoverageList, ShardCoverageRow } from "../../types/shards";
-import { answering, rejected } from "../../test/tauri";
+import { answering, rejected, settle } from "../../test/tauri";
 
 beforeEach(() => {
   vi.mocked(invoke).mockReset();
 });
+
+const DAEMON: DaemonState = {
+  health: null,
+  pqc: null,
+  security: null,
+  status: null,
+  connected: true,
+  hasEverConnected: true,
+  waitingSeconds: 0,
+  loading: false,
+  error: null,
+  refresh: () => {},
+};
 
 const SAMPLE_ROW: ShardCoverageRow = {
   shard_id: 2,
@@ -62,7 +77,7 @@ describe("Shards", () => {
     ).toBeInTheDocument();
     expect(screen.queryByText(/Pre-archival preview/)).not.toBeInTheDocument();
     await waitFor(() => {
-      expect(screen.getByText(/No frozen archives yet/)).toBeInTheDocument();
+      expect(screen.getByText(/No frozen shards yet/)).toBeInTheDocument();
     });
   });
 
@@ -75,12 +90,12 @@ describe("Shards", () => {
     });
     renderShards();
     await waitFor(() => {
-      expect(screen.getByText("Archive #3")).toBeInTheDocument();
+      expect(screen.getByText("Shard #3")).toBeInTheDocument();
     });
     expect(screen.getByText("5.000000 SKL / epoch")).toBeInTheDocument();
     expect(screen.getByText("profit estimate unavailable")).toBeInTheDocument();
     // Selecting only the estimated shard totals it.
-    await user.click(screen.getByRole("button", { name: /Archive #2/i }));
+    await user.click(screen.getByRole("button", { name: /Shard #2/i }));
     expect(screen.getByText(/about 5\.000000 SKL \/ epoch/)).toBeInTheDocument();
   });
 
@@ -88,7 +103,7 @@ describe("Shards", () => {
     mockCoverage(SAMPLE_LIST);
     renderShards();
     await waitFor(() => {
-      expect(screen.getByText("Archive #2")).toBeInTheDocument();
+      expect(screen.getByText("Shard #2")).toBeInTheDocument();
     });
     expect(screen.getByText("5.000000 SKL / epoch")).toBeInTheDocument();
     expect(screen.queryByText("genesis")).not.toBeInTheDocument();
@@ -102,17 +117,17 @@ describe("Shards", () => {
     const user = userEvent.setup();
     mockCoverage(SAMPLE_LIST);
     renderShards();
-    const card = await screen.findByRole("button", { name: /Archive #2/i });
+    const card = await screen.findByRole("button", { name: /Shard #2/i });
     await user.click(card);
     expect(screen.getByText("Selected")).toBeInTheDocument();
-    expect(screen.getByText(/1 of 4096 archives selected/)).toBeInTheDocument();
+    expect(screen.getByText(/1 of 4096 shards selected/)).toBeInTheDocument();
   });
 
   it("surfaces a backend error with retry and never substitutes fixtures", async () => {
     vi.mocked(invoke).mockRejectedValue("boom");
     renderShards();
     await waitFor(() => {
-      expect(screen.getByText(/Could not load archive coverage/)).toBeInTheDocument();
+      expect(screen.getByText(/Could not load shard coverage/)).toBeInTheDocument();
       expect(screen.getByText(/boom/)).toBeInTheDocument();
     });
     expect(screen.getByText("Retry")).toBeInTheDocument();
@@ -125,24 +140,24 @@ describe("Shards", () => {
     vi.mocked(invoke).mockImplementation(answering((cmd: string) => {
       if (cmd === "list_shards") return SAMPLE_LIST;
       if (cmd === "get_shard_view") {
-        throw new Error("could not retrieve this archive");
+        throw new Error("could not retrieve this shard");
       }
       return null;
     }));
     renderShards();
-    const card = await screen.findByRole("button", { name: /Archive #2/i });
+    const card = await screen.findByRole("button", { name: /Shard #2/i });
     await user.click(card);
     await waitFor(() => {
       expect(
         vi.mocked(invoke).mock.calls.some((c) => c[0] === "get_shard_view"),
       ).toBe(true);
     });
-    expect(screen.getByText("Archive #2")).toBeInTheDocument();
+    expect(screen.getByText("Shard #2")).toBeInTheDocument();
     expect(screen.getByText("5.000000 SKL / epoch")).toBeInTheDocument();
     expect(screen.getByText("Selected")).toBeInTheDocument();
     expect(await screen.findByLabelText("Could not draw")).toHaveAttribute(
       "title",
-      "could not retrieve this archive",
+      "could not retrieve this shard",
     );
   });
 
@@ -172,7 +187,7 @@ describe("Shards", () => {
       return null;
     }));
     renderShards();
-    await user.click(await screen.findByRole("button", { name: /Archive #2/i }));
+    await user.click(await screen.findByRole("button", { name: /Shard #2/i }));
     await waitFor(() => {
       expect(document.querySelector("img[src^='data:image/png;base64,']")).not.toBeNull();
     });
@@ -181,7 +196,7 @@ describe("Shards", () => {
   it.each([
     ["SHARD_STILL_OPEN", "Still open"],
     ["SHARD_NOT_FINAL", "Not final yet; check again"],
-    ["SHARD_NO_HOLDER", "Nobody keeps this archive yet; check again"],
+    ["SHARD_NO_HOLDER", "Nobody keeps this shard yet; check again"],
     ["SHARD_UNAVAILABLE", "Could not be retrieved; retry"],
     ["SHARD_VIEW_BUSY", "The node is busy; retry"],
     ["SHARD_VIEW_NOT_OFFERED", "Not offered by this daemon"],
@@ -195,12 +210,12 @@ describe("Shards", () => {
       return null;
     }));
     renderShards();
-    await user.click(await screen.findByRole("button", { name: /Archive #2/i }));
+    await user.click(await screen.findByRole("button", { name: /Shard #2/i }));
     expect(await screen.findByLabelText(label)).toBeInTheDocument();
     expect(document.querySelector("img")).toBeNull();
   });
 
-  // The three reasons a closed archive has no picture each say what to do:
+  // The three reasons a closed shard has no picture each say what to do:
   // wait for a block, wait for a holder, or try again with the whole account
   // of what was tried. Red edit: map SHARD_NOT_FINAL and SHARD_NO_HOLDER to
   // `unavailable`, as one state.
@@ -211,7 +226,7 @@ describe("Shards", () => {
       /not final yet\. It can be drawn from block 1,588/,
     ],
     ["SHARD_NO_HOLDER", { shard_id: 2, detail: "d" }, /once\s+someone bonds it/],
-    ["SHARD_VIEW_BUSY", { detail: "d" }, /fetching another archive/],
+    ["SHARD_VIEW_BUSY", { detail: "d" }, /fetching another shard/],
   ])("says on the card what ends %s", async (code, data, words) => {
     const user = userEvent.setup();
     vi.mocked(invoke).mockImplementation(answering((cmd: string) => {
@@ -220,7 +235,7 @@ describe("Shards", () => {
       return null;
     }));
     renderShards();
-    await user.click(await screen.findByRole("button", { name: /Archive #2/i }));
+    await user.click(await screen.findByRole("button", { name: /Shard #2/i }));
     expect(await screen.findByText(words)).toBeInTheDocument();
     expect(screen.queryByText(/could not be fetched/)).toBeNull();
   });
@@ -242,37 +257,148 @@ describe("Shards", () => {
       return null;
     }));
     renderShards();
-    await user.click(await screen.findByRole("button", { name: /Archive #2/i }));
+    await user.click(await screen.findByRole("button", { name: /Shard #2/i }));
     expect(
-      await screen.findByText(`This archive could not be fetched: ${detail}. Try again later.`),
+      await screen.findByText(`This shard could not be fetched: ${detail}. Try again later.`),
     ).toBeInTheDocument();
   });
 
-  it("lists a closed archive with the block it is final from, and no card to pick", async () => {
-    const list: ShardCoverageList = {
+  describe("shards closed and not final yet", () => {
+    const UNFINAL: ShardCoverageList = {
       ...SAMPLE_LIST,
       as_of_height: 1500,
       frozen_count: 0,
       shards: [],
-      unfinal_shards: [{ shard_id: 0, closing_height: 868, final_height: 1588 }],
+      unfinal_shards: [
+        { shard_id: 1, closing_height: 900, final_height: 1620 },
+        { shard_id: 0, closing_height: 868, final_height: 1588 },
+      ],
     };
-    vi.mocked(invoke).mockImplementation(answering((cmd: string) => {
-      if (cmd === "list_shards") return list;
-      if (cmd === "get_chain_constants") return { block_spacing: 120 };
-      return null;
-    }));
-    renderShards();
-    expect(await screen.findByText(/it can be kept once it is final/)).toBeInTheDocument();
-    const waiting = screen.getByRole("region", { name: "Closed, not final yet" });
-    await waitFor(() =>
-      expect(waiting).toHaveTextContent(
-        "Archive #0 closed at block 868 and is final from block 1,588, in about 3 hours.",
-      ),
+
+    /** The daemon as the page reads it: its status now, and its last health. */
+    function daemon(status: { synced: boolean }, health: { synchronized: boolean; height: number }) {
+      return { ...DAEMON, status: status as WalletStatus, health: health as ChainHealth };
+    }
+    const SYNCED = daemon({ synced: true }, { synchronized: true, height: 1500 });
+    const SYNCING = daemon({ synced: false }, { synchronized: false, height: 1500 });
+
+    const page = (state: DaemonState) => (
+      <DaemonContext.Provider value={state}>
+        <ShardPickerProvider>
+          <Shards />
+        </ShardPickerProvider>
+      </DaemonContext.Provider>
     );
-    expect(screen.queryByRole("button", { name: /Archive #0/i })).toBeNull();
+
+    async function renderUnfinal(list: ShardCoverageList, state: DaemonState) {
+      let answer = list;
+      vi.mocked(invoke).mockImplementation(answering((cmd: string) => {
+        if (cmd === "list_shards") return answer;
+        if (cmd === "get_chain_constants") return { block_spacing: 120 };
+        return null;
+      }));
+      const { rerender } = render(page(state));
+      const waiting = await screen.findByRole("region", { name: "Closed, not final yet" });
+      await waitFor(() => expect(invoke).toHaveBeenCalledWith("get_chain_constants"));
+      await settle();
+      return {
+        waiting,
+        /** The daemon's state changes, and the list reads as `next` from here. */
+        become: async (nextState: DaemonState, next: ShardCoverageList = answer) => {
+          answer = next;
+          await settle(() => rerender(page(nextState)));
+        },
+      };
+    }
+
+    const listReads = () => vi.mocked(invoke).mock.calls.filter(([cmd]) => cmd === "list_shards").length;
+
+    // Red edits: start the list open; name the first row, not the soonest.
+    it("gives them one line, and lists them when it is opened", async () => {
+      const user = userEvent.setup();
+      const { waiting } = await renderUnfinal(UNFINAL, SYNCED);
+      await waitFor(() =>
+        expect(waiting).toHaveTextContent(
+          "2 shards closed, not final yet. The next is final from block 1,588, in about 3 hours.",
+        ),
+      );
+      const summary = within(waiting).getByRole("button", { expanded: false });
+      expect(within(waiting).queryByRole("listitem")).toBeNull();
+
+      await user.click(summary);
+      expect(summary).toHaveAttribute("aria-expanded", "true");
+      expect(within(waiting).getAllByRole("listitem").map((row) => row.textContent)).toEqual([
+        "Shard #1 closed at block 900 and is final from block 1,620, in about 4 hours.",
+        "Shard #0 closed at block 868 and is final from block 1,588, in about 3 hours.",
+      ]);
+      // A row is words, not a card to pick.
+      expect(screen.queryByRole("button", { name: /Shard #0/i })).toBeNull();
+
+      await user.click(summary);
+      expect(within(waiting).queryByRole("listitem")).toBeNull();
+    });
+
+    it("says when a single one is final", async () => {
+      const { waiting } = await renderUnfinal(
+        { ...UNFINAL, unfinal_shards: UNFINAL.unfinal_shards.slice(1) },
+        SYNCED,
+      );
+      expect(screen.getByText(/it can be kept once it is final/)).toBeInTheDocument();
+      await waitFor(() =>
+        expect(waiting).toHaveTextContent(
+          "1 shard closed, not final yet. It is final from block 1,588, in about 3 hours.",
+        ),
+      );
+    });
+
+    // Red edit: drop the synced check, and a node catching up promises hours
+    // for blocks it reads in minutes.
+    it("gives the block and no time while the node is syncing", async () => {
+      const user = userEvent.setup();
+      const { waiting } = await renderUnfinal(UNFINAL, SYNCING);
+      await user.click(within(waiting).getByRole("button"));
+      expect(waiting).toHaveTextContent("The next is final from block 1,588.");
+      expect(waiting).not.toHaveTextContent("in about");
+    });
+
+    // The page keeps the last health after the node goes. Red edit: read
+    // synced from the health alone, and the time stays up.
+    it("gives no time once the node has gone, and keeps the list", async () => {
+      const { waiting, become } = await renderUnfinal(UNFINAL, SYNCED);
+      expect(waiting).toHaveTextContent("in about 3 hours");
+      await become(daemon({ synced: false }, { synchronized: true, height: 1500 }));
+      expect(waiting).toHaveTextContent("The next is final from block 1,588.");
+      expect(waiting).not.toHaveTextContent("in about");
+      expect(listReads()).toBe(1);
+    });
+
+    // Red edit: read the list on arrival only, and it stays the one a node
+    // still syncing gave.
+    it("reads the list again when the node finishes syncing", async () => {
+      const { waiting, become } = await renderUnfinal(UNFINAL, SYNCING);
+      await become(daemon({ synced: true }, { synchronized: true, height: 2789 }), {
+        ...UNFINAL,
+        as_of_height: 2789,
+        unfinal_shards: [{ shard_id: 40, closing_height: 2074, final_height: 2794 }],
+      });
+      expect(waiting).toHaveTextContent(
+        "1 shard closed, not final yet. It is final from block 2,794, in about 10 minutes.",
+      );
+      expect(listReads()).toBe(2);
+    });
+
+    // Red edit: count from the list's own height, and an open page promises
+    // the same wait for ever.
+    it("counts the wait from the chain's height now, not the list's", async () => {
+      const { waiting, become } = await renderUnfinal(UNFINAL, SYNCED);
+      expect(waiting).toHaveTextContent("in about 3 hours");
+      await become(daemon({ synced: true }, { synchronized: true, height: 1573 }));
+      expect(waiting).toHaveTextContent("final from block 1,588, in about 30 minutes.");
+      expect(listReads()).toBe(1);
+    });
   });
 
-  // Red edit: read a null count as 0, and an uncounted archive says nobody
+  // Red edit: read a null count as 0, and an uncounted shard says nobody
   // serves it.
   it("says a served count the node has not made, and never shows it as zero", async () => {
     mockCoverage({
@@ -281,9 +407,9 @@ describe("Shards", () => {
       shards: [SAMPLE_ROW, { ...SAMPLE_ROW, shard_id: 3, served_count: null }],
     });
     renderShards();
-    const uncounted = await screen.findByRole("button", { name: /Archive #3/i });
+    const uncounted = await screen.findByRole("button", { name: /Shard #3/i });
     expect(within(uncounted).getByText("not counted yet")).toBeInTheDocument();
-    expect(within(screen.getByRole("button", { name: /Archive #2/i })).getByText("0")).toBeInTheDocument();
+    expect(within(screen.getByRole("button", { name: /Shard #2/i })).getByText("0")).toBeInTheDocument();
   });
 
   // A frame shows only the answer to its own request. A retry is a new
@@ -304,7 +430,7 @@ describe("Shards", () => {
       return Promise.resolve(null);
     });
     renderShards();
-    await user.click(await screen.findByRole("button", { name: /Archive #2/i }));
+    await user.click(await screen.findByRole("button", { name: /Shard #2/i }));
     await user.click(await screen.findByLabelText("Could not be retrieved; retry"));
     expect(await screen.findByLabelText("Fetching")).toBeInTheDocument();
     expect(screen.queryByLabelText("Could not be retrieved; retry")).toBeNull();
@@ -322,7 +448,7 @@ describe("Shards", () => {
       return null;
     }));
     renderShards();
-    await user.click(await screen.findByRole("button", { name: /Archive #2/i }));
+    await user.click(await screen.findByRole("button", { name: /Shard #2/i }));
     const retry = await screen.findByLabelText("Could not be retrieved; retry");
     await user.click(retry);
     await waitFor(() => expect(views).toBe(2));
@@ -337,7 +463,7 @@ describe("Shards", () => {
     ["SHARD_UNAVAILABLE", "Could not be retrieved; retry", "{Enter}"],
     ["SHARD_VIEW_BUSY", "The node is busy; retry", " "],
     ["SHARD_NOT_FINAL", "Not final yet; check again", "{Enter}"],
-    ["SHARD_NO_HOLDER", "Nobody keeps this archive yet; check again", " "],
+    ["SHARD_NO_HOLDER", "Nobody keeps this shard yet; check again", " "],
   ])("retries %s from the keyboard without toggling the card", async (code, label, key) => {
     const user = userEvent.setup();
     let views = 0;
@@ -350,7 +476,7 @@ describe("Shards", () => {
       return null;
     }));
     renderShards();
-    await user.click(await screen.findByRole("button", { name: /Archive #2/i }));
+    await user.click(await screen.findByRole("button", { name: /Shard #2/i }));
     (await screen.findByLabelText(label)).focus();
     await user.keyboard(key);
     await waitFor(() => expect(views).toBe(2));
@@ -368,14 +494,14 @@ describe("Shards", () => {
       return null;
     }));
     renderShards();
-    const card = await screen.findByRole("button", { name: /Archive #2/i });
+    const card = await screen.findByRole("button", { name: /Shard #2/i });
     await user.click(card);
-    expect(screen.getByText(/1 of 4096 archives selected/)).toBeInTheDocument();
+    expect(screen.getByText(/1 of 4096 shards selected/)).toBeInTheDocument();
     list = { ...SAMPLE_LIST, frozen_count: 0, shards: [] };
     await user.click(screen.getByRole("button", { name: /Refresh/i }));
     await waitFor(() => {
-      expect(screen.getByText(/No frozen archives yet/)).toBeInTheDocument();
+      expect(screen.getByText(/No frozen shards yet/)).toBeInTheDocument();
     });
-    expect(screen.queryByText(/archives selected/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/shards selected/)).not.toBeInTheDocument();
   });
 });
