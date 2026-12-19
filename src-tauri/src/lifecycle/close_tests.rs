@@ -8,6 +8,7 @@
 
 use super::tests::offline;
 use super::*;
+use shekyl_engine_core::ShardChoice;
 
 /// **A close that another task still holds leaves the wallet open, as it
 /// was.** A send's proof or a stake being signed holds a clone of the
@@ -226,7 +227,7 @@ async fn a_close_whose_save_cannot_land_leaves_the_wallet_open_as_it_was() {
 async fn a_stake_whose_close_another_task_holds_keeps_the_wallet_open() {
     let (_dir, state, node) = offline("stake-held").await;
     let password = engine_session::test_password();
-    let amount = shekyl_units::AtomicUnits::from_raw(1);
+    let choice = ShardChoice::Amount(shekyl_units::AtomicUnits::from_raw(1));
     let mut eng = state.engine.lock().await;
     let daemon = EngineNode::of(&state, &node).await;
     let wallet_dir = state.wallet_dir().await.unwrap();
@@ -236,10 +237,13 @@ async fn a_stake_whose_close_another_task_holds_keeps_the_wallet_open() {
 
     let held = eng.shared_engine().expect("the wallet is open");
     let refused = eng
-        .stake(&password, amount)
+        .stake(&password, choice.clone())
         .await
         .expect_err("a held engine cannot be closed to stake");
-    assert!(refused.contains("could not close to stake"), "{refused}");
+    assert!(
+        refused.message.contains("could not close to stake"),
+        "{refused:?}"
+    );
     assert!(eng.is_open(), "the refused stake keeps the wallet");
     assert!(
         eng.cadence_armed(),
@@ -250,7 +254,7 @@ async fn a_stake_whose_close_another_task_holds_keeps_the_wallet_open() {
     drop(held);
     // What the stake itself then answers, with no node to answer it, is
     // not this test's subject: the reopen it makes is.
-    let second = eng.stake(&password, amount).await;
+    let second = eng.stake(&password, choice.clone()).await;
     assert!(
         eng.stake_engine_resident().await && eng.cadence_armed(),
         "once let go the stake reopens with its stake engine; it answered {second:?}"

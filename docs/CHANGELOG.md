@@ -2,6 +2,20 @@
 
 ## [Unreleased]
 
+- **Stake on the market, with the terms shown first.** Paired with
+  shekyl-core's market stake (wallet RPC 0.45.0). The Stake card asks what to
+  commit in one of three ways: an amount of SKL, an amount of disk space, or
+  shards you choose from the list. It then shows what the stake would commit
+  you to: the disk space and the shards, the bond and when it comes back, the
+  fees, what is sent now and the range of the privacy amount on top, what
+  losing part of the bond takes, the expected pay or "not known yet", and
+  that the send returns change to this wallet. The password is asked for
+  beside those terms, and the stake is on exactly the shards and the amount
+  shown. Changing the choice puts the terms away.
+- **A stake that cannot be made yet says what it waits for.** No shard has
+  closed, none is final, or none has a price, each with the block and about
+  how long that is. An amount too small says how much is needed in SKL. A
+  network fee that rose after the terms were shown asks for new terms.
 - **The Shards page says why a closed archive has no picture.** One that is
   not final yet names the block it can be drawn from; one nobody holds says
   so; one whose holders did not serve it says how many were tried, in how

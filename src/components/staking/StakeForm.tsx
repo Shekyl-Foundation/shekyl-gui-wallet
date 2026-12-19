@@ -1,0 +1,231 @@
+import { useState } from "react";
+import { invoke } from "@tauri-apps/api/core";
+import { Loader2 } from "lucide-react";
+import StakeTerms from "./StakeTerms";
+import { useDaemon } from "../../context/useDaemon";
+import { useShardPicker } from "../../context/useShardPicker";
+import { useChainConstants } from "../../hooks/useChainConstants";
+import { checkAmount } from "../../lib/format";
+import { refusalCode, stakeRefusalWords } from "../../lib/stakeRefusal";
+import { checkGigabytes } from "../../lib/storage";
+import {
+  STAKE_AMOUNT_CANNOT_BOND,
+  type StakeChoice,
+  type StakeQuote,
+  type StakeResult,
+} from "../../types/staking";
+
+type Way = "amount" | "storage" | "shards";
+
+const WAYS: ReadonlyArray<{ way: Way; name: string; says: string }> = [
+  { way: "amount", name: "An amount", says: "The wallet chooses as many shards as your SKL covers." },
+  { way: "storage", name: "Disk space", says: "The wallet chooses as many shards as fit, and works out the SKL." },
+  { way: "shards", name: "Shards I choose", says: "You pick the shards, and the wallet works out the SKL." },
+];
+
+/**
+ * The Stake card's form: say what to commit in one of the contract's three
+ * ways, read the terms, then stake on them (shekyl-core
+ * `MARKET_STAKE_ENTRY.md` SL-D9, SL-D10).
+ *
+ * A quote belongs to the choice it answered. Any change to the choice, a
+ * shard picked in the list below included, puts the quote away, and the
+ * stake sends the quote's own shards and amount: what is staked is what was
+ * on the screen.
+ *
+ * Nothing here writes to the console: a request and its replies name the
+ * shards of a bond (SL-D12).
+ */
+export default function StakeForm({ onStaked }: { onStaked: () => void }) {
+  const { health, status } = useDaemon();
+  const constants = useChainConstants();
+  const { selectedIds, selectedCount, clear } = useShardPicker();
+
+  const [way, setWay] = useState<Way>("amount");
+  const [amountText, setAmountText] = useState("");
+  const [storageText, setStorageText] = useState("");
+  const [quoted, setQuoted] = useState<{ asked: string; quote: StakeQuote } | null>(null);
+  const [busy, setBusy] = useState<"quoting" | "staking" | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [sent, setSent] = useState<StakeResult | null>(null);
+
+  const synced = status?.synced === true && health?.synchronized === true;
+  const clock = {
+    height: synced ? health.height : null,
+    blockSpacing: constants?.block_spacing ?? null,
+  };
+
+  const amount = checkAmount(amountText);
+  const storage = checkGigabytes(storageText);
+  let choice: StakeChoice | null = null;
+  if (way === "amount" && amount.atomic !== null) choice = { amount: amount.atomic.toString() };
+  if (way === "storage" && storage.bytes !== null) choice = { storage_bytes: storage.bytes };
+  if (way === "shards" && selectedCount > 0) {
+    choice = { shard_ids: [...selectedIds].sort((a, b) => a - b) };
+  }
+  const asked = JSON.stringify(choice);
+  const quote = quoted?.asked === asked ? quoted.quote : null;
+
+  const change = (apply: () => void) => {
+    setQuoted(null);
+    setError(null);
+    setSent(null);
+    apply();
+  };
+
+  const onQuote = async () => {
+    if (choice === null || busy !== null) return;
+    setError(null);
+    setSent(null);
+    setBusy("quoting");
+    try {
+      setQuoted({ asked, quote: await invoke<StakeQuote>("get_stake_quote", { choice }) });
+    } catch (e) {
+      setError(stakeRefusalWords(e, "quote", clock));
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const onStake = async (password: string) => {
+    if (quote === null || busy !== null) return;
+    setError(null);
+    setBusy("staking");
+    try {
+      const result = await invoke<StakeResult>("stake", {
+        shardIds: quote.shard_ids,
+        amount: quote.amount,
+        password,
+      });
+      setSent(result);
+      setQuoted(null);
+      setAmountText("");
+      setStorageText("");
+      // A second stake on the same shards could tie its persona to this one.
+      clear();
+      onStaked();
+    } catch (e) {
+      setError(stakeRefusalWords(e, "stake", clock));
+      // These terms can no longer be had: only new ones can go on.
+      if (refusalCode(e) === STAKE_AMOUNT_CANNOT_BOND) setQuoted(null);
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const words = way === "amount" ? amount.words : way === "storage" ? storage.words : null;
+
+  return (
+    <div className="space-y-4">
+      <fieldset className="space-y-2" disabled={busy !== null}>
+        <legend className="text-xs font-medium text-purple-200">What do you want to stake?</legend>
+        {WAYS.map((w) => (
+          <label key={w.way} className="flex cursor-pointer items-start gap-2 text-xs text-purple-200">
+            <input
+              type="radio"
+              name="stake-way"
+              className="mt-0.5"
+              checked={way === w.way}
+              onChange={() => change(() => setWay(w.way))}
+            />
+            <span>
+              <span className="font-semibold text-purple-100">{w.name}</span>
+              <span className="block text-purple-300">{w.says}</span>
+            </span>
+          </label>
+        ))}
+      </fieldset>
+
+      {way === "amount" && (
+        <div className="space-y-1.5">
+          <label className="text-xs font-medium text-purple-200" htmlFor="stake-amount">
+            Amount to stake (SKL)
+          </label>
+          <input
+            id="stake-amount"
+            className="input"
+            inputMode="decimal"
+            placeholder="Amount (SKL)"
+            value={amountText}
+            onChange={(e) => change(() => setAmountText(e.target.value))}
+            disabled={busy !== null}
+          />
+        </div>
+      )}
+      {way === "storage" && (
+        <div className="space-y-1.5">
+          <label className="text-xs font-medium text-purple-200" htmlFor="stake-storage">
+            Disk space to offer (GB)
+          </label>
+          <input
+            id="stake-storage"
+            className="input"
+            inputMode="decimal"
+            placeholder="Size (GB)"
+            value={storageText}
+            onChange={(e) => change(() => setStorageText(e.target.value))}
+            disabled={busy !== null}
+          />
+        </div>
+      )}
+      {way === "shards" && (
+        <p className="text-xs text-purple-200">
+          {selectedCount === 0 ? (
+            "Click a shard in the list below, or on the Shards page, to choose it. Click it again to take it out."
+          ) : (
+            <>
+              {selectedCount.toLocaleString("en-US")} {selectedCount === 1 ? "shard" : "shards"} chosen.{" "}
+              <button type="button" className="underline" disabled={busy !== null} onClick={() => change(clear)}>
+                Clear
+              </button>
+            </>
+          )}
+        </p>
+      )}
+
+      {words && <p className="text-xs text-amber-200">{words}</p>}
+      {error && (
+        <p role="alert" className="text-xs text-red-300">
+          {error}
+        </p>
+      )}
+      {sent && (
+        <div className="space-y-1 text-xs text-emerald-200">
+          <p>
+            Stake sent (slot {sent.slot}, funding <span className="font-mono">{sent.funding_tx}</span>). Its bond is
+            posted by itself after the send confirms; until then, keep this wallet open.
+          </p>
+          <p>
+            Shards: <span className="font-mono">{sent.shard_ids.join(", ")}</span>
+          </p>
+        </div>
+      )}
+
+      {quote !== null ? (
+        <StakeTerms
+          quote={quote}
+          clock={clock}
+          staking={busy === "staking"}
+          onStake={(password) => void onStake(password)}
+          onBack={() => change(() => {})}
+        />
+      ) : (
+        <button
+          type="button"
+          className="btn btn-primary w-full"
+          disabled={choice === null || busy !== null}
+          onClick={() => void onQuote()}
+        >
+          {busy === "quoting" ? (
+            <>
+              <Loader2 className="h-4 w-4 animate-spin" />
+              Working out the terms…
+            </>
+          ) : (
+            "See the terms"
+          )}
+        </button>
+      )}
+    </div>
+  );
+}

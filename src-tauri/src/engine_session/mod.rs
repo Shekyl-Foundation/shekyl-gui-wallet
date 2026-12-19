@@ -19,23 +19,23 @@ use std::sync::{Arc, OnceLock, Weak};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use crate::engine_daemon::{make_daemon, EngineNode};
-use crate::engine_errors::{map_open_err, map_stake_err, open_refusal, OpenRefusal};
+use crate::engine_errors::{map_open_err, open_refusal, OpenRefusal};
 use shekyl_crypto_pq::wallet_envelope::KdfParams;
 use shekyl_engine_core::{
     creation_floor, BalanceView, Capability, CapabilityInput, Credentials, DaemonClient,
-    DrainBalanceReadError, Engine, EngineCreateParams, Network, OpenedEngine, SoloSigner,
-    StakeFacade, StakePosture, TorFile,
+    DrainBalanceReadError, Engine, EngineCreateParams, Network, OpenedEngine, ShardChoice,
+    SoloSigner, StakeFacade, StakeRequest, TorFile,
 };
 use shekyl_engine_file::paths::keys_path_from;
 use shekyl_engine_file::SafetyOverrides;
-use shekyl_units::AtomicUnits;
-use shekyl_wallet_contract::StakingRecordState;
 use tokio::sync::RwLock;
 use tracing::warn;
 use zeroize::Zeroizing;
 
+use crate::at_tip::GatedError;
 use crate::drain_balance::DrainBalance;
 use crate::seed_phrase::{self, SeedBackup, WalletSeed};
+use crate::stake_request::StakeOutcome;
 use crate::staking_view::StakingView;
 use crate::state::NetworkType;
 use crate::transfer_history::{self, IncomingFact, TransferRow};
@@ -438,7 +438,7 @@ impl EngineSession {
         })
     }
 
-    /// The contract's `stake { amount, password }` (`SINGLE_STAKE_ENTRY.md`
+    /// The contract's `stake` on `choice`'s shards (`SINGLE_STAKE_ENTRY.md`
     /// SV-Q1): optional credentialed intent reopen →
     /// [`StakeFacade::stake`], which funds the cursor persona, plans
     /// its bond and sends the funding. The bond post is sent at its due
@@ -448,8 +448,8 @@ impl EngineSession {
     pub async fn stake(
         &mut self,
         password: &str,
-        amount: AtomicUnits,
-    ) -> Result<StakeOutcome, String> {
+        choice: ShardChoice,
+    ) -> Result<StakeOutcome, GatedError> {
         let shared = self
             .engine
             .clone()
@@ -511,9 +511,9 @@ impl EngineSession {
         // opened with. Its first call is the fee snapshot, before any bond
         // record is written: a peer check latched since refuses it without
         // a dial.
-        let outcome = StakeFacade::stake(shared, slot, amount, StakePosture::Market)
+        let outcome = StakeFacade::stake(shared, slot, StakeRequest::Market(choice))
             .await
-            .map_err(map_stake_err)?;
+            .map_err(|refused| GatedError::from_rpc(refused.into()))?;
 
         Ok(StakeOutcome::from(outcome))
     }
@@ -678,26 +678,6 @@ impl PasswordRefused {
         match self {
             Self::Wrong => OpenRefusal::wrong_password(),
             other => OpenRefusal::other(other.to_stake_error()),
-        }
-    }
-}
-
-/// The contract's `StakeResult`: the funding was sent and the bond is
-/// planned; its post is sent at its due block.
-#[derive(Debug, Clone, serde::Serialize)]
-pub struct StakeOutcome {
-    pub slot: u32,
-    /// The funding send's transaction id, hex.
-    pub funding_tx: String,
-    pub state: &'static str,
-}
-
-impl From<shekyl_engine_core::StakeOutcome> for StakeOutcome {
-    fn from(o: shekyl_engine_core::StakeOutcome) -> Self {
-        Self {
-            slot: o.p_slot,
-            funding_tx: o.funding_tx.to_string(),
-            state: StakingRecordState::Pending.as_str(),
         }
     }
 }

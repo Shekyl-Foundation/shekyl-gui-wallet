@@ -119,7 +119,12 @@ impl GatedError {
         self.code == Some(WalletRpcError::WalletNotOpen.code().name())
     }
 
-    fn contract(err: ContractError) -> Self {
+    /// The contract's refusal, with its code and its data.
+    pub(crate) fn from_rpc(err: WalletRpcError) -> Self {
+        Self::contract(ContractError::from_rpc(err))
+    }
+
+    pub(crate) fn contract(err: ContractError) -> Self {
         Self {
             code: Some(err.code),
             message: err.message,
@@ -181,7 +186,7 @@ impl<'a> OpenAtTip<'a> {
         let engine = engine.read().await;
         self.pass
             .check(&engine)
-            .map_err(|refusal| GatedError::contract(ContractError::from_rpc(refusal.into())))?;
+            .map_err(|refusal| GatedError::from_rpc(refusal.into()))?;
         Ok(engine)
     }
 }
@@ -225,9 +230,7 @@ where
         let gated = Arc::downgrade(&shared);
         // The gate takes the engine and drops it, so a close that comes
         // after the wait is not refused for a clone held here.
-        let pass = gate(shared)
-            .await
-            .map_err(|refusal| GatedError::contract(ContractError::from_rpc(refusal)))?;
+        let pass = gate(shared).await.map_err(GatedError::from_rpc)?;
         let session = state.engine.lock().await;
         if session.holds(&gated) {
             return Ok(OpenAtTip { session, pass });

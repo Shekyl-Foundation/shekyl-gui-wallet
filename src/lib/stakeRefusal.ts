@@ -1,0 +1,65 @@
+import { describeError } from "./errors";
+import { blocksAsTime, formatSklExact } from "./format";
+import { STAKE_AMOUNT_CANNOT_BOND, STAKE_NOTHING_TO_BOND } from "../types/staking";
+import { SHARD_NOT_FINAL, SHARD_STILL_OPEN } from "../types/shards";
+
+/** What turns a block into a wait: the chain's height now, and its pace. */
+export interface ChainClock {
+  /** `null` while the node is away or syncing: no time can be given then. */
+  height: number | null;
+  /** Seconds between blocks, or `null` while unread. */
+  blockSpacing: number | null;
+}
+
+/** "block 1,588, in about 10 minutes"; the time is left out when not known. */
+export function blockWithWait(block: number, clock: ChainClock): string {
+  const named = `block ${block.toLocaleString("en-US")}`;
+  if (clock.height === null || clock.blockSpacing === null || block <= clock.height) return named;
+  return `${named}, in about ${blocksAsTime(block - clock.height, clock.blockSpacing)}`;
+}
+
+/** The refusal's code, when it is the contract's. */
+export function refusalCode(err: unknown): string | null {
+  const code = typeof err === "object" && err !== null ? (err as { code?: unknown }).code : undefined;
+  return typeof code === "string" ? code : null;
+}
+
+/**
+ * Why a quote or a stake was refused, and what to do about it. Read from the
+ * contract's code and `data`, never from its sentence. A refusal this does
+ * not know keeps the wallet's own words.
+ */
+export function stakeRefusalWords(err: unknown, at: "quote" | "stake", clock: ChainClock): string {
+  const data = ((err as { data?: unknown } | null)?.data ?? {}) as Record<string, unknown>;
+  switch (refusalCode(err)) {
+    case STAKE_NOTHING_TO_BOND: {
+      const height = typeof data.height === "number" ? blockWithWait(data.height, clock) : null;
+      if (data.cause === "none_closed") {
+        return "There is nothing to stake on yet: the chain has not filled its first shard. Nothing was sent. Try again once the Shards page lists one.";
+      }
+      if (data.cause === "none_final" && height !== null) {
+        return `There is nothing to stake on yet: no shard is final. The first is final from ${height}. Nothing was sent.`;
+      }
+      if (data.cause === "none_priced" && height !== null) {
+        return `The wallet has no shard to choose for you yet: none has a price. The first can be bonded from ${height}. Nothing was sent. You can wait, or choose the shards yourself now: their bond is posted once a block can carry it.`;
+      }
+      return describeError(err);
+    }
+    case STAKE_AMOUNT_CANNOT_BOND: {
+      if (typeof data.required !== "string" || typeof data.shortfall !== "string") return describeError(err);
+      const required = formatSklExact(data.required);
+      return at === "stake"
+        ? `The network fee rose after these terms were shown: this stake now needs ${required} SKL. Nothing was sent. See the new terms to go on.`
+        : `A stake needs at least ${required} SKL at today's network fee, ${formatSklExact(data.shortfall)} SKL more than this. Nothing was sent.`;
+    }
+    case SHARD_STILL_OPEN:
+      return "One of the shards you chose has not closed yet. Nothing was sent. Refresh the shard list and choose again.";
+    case SHARD_NOT_FINAL:
+      return typeof data.shard_id === "number" && typeof data.final_height === "number"
+        ? `Shard ${data.shard_id} is not final until ${blockWithWait(data.final_height, clock)}. Nothing was sent. Take it out of your choice, or wait.`
+        : describeError(err);
+    case null:
+    default:
+      return describeError(err);
+  }
+}
