@@ -223,7 +223,8 @@ mod tests {
 
     const KINDS: [ProofKind; 2] = [ProofKind::Tx, ProofKind::Reserve];
 
-    /// A directory of this test's own, removed when the test ends.
+    /// A directory of this test's own, removed when this is dropped: bind it,
+    /// or it is gone before its path is used.
     struct TestDir(PathBuf);
 
     impl std::ops::Deref for TestDir {
@@ -310,7 +311,8 @@ mod tests {
     /// A folder that cannot be written is said, and no file is claimed.
     #[tokio::test]
     async fn a_save_that_fails_says_so() {
-        let path = fresh_dir("missing").join("no-such-folder").join("p.txt");
+        let dir = fresh_dir("missing");
+        let path = dir.join("no-such-folder").join("p.txt");
         let refused = save_where("a proof".to_owned(), |_| {
             let path = path.clone();
             async move { Some(path) }
@@ -333,7 +335,8 @@ mod tests {
     #[test]
     fn a_saved_proof_is_this_accounts_alone() {
         use std::os::unix::fs::PermissionsExt;
-        let path = fresh_dir("mode").join("p.txt");
+        let dir = fresh_dir("mode");
+        let path = dir.join("p.txt");
         assert!(write(&path, b"a proof").expect("written"));
         let mode = std::fs::metadata(&path).unwrap().permissions().mode();
         assert_eq!(mode & 0o777, 0o600);
@@ -343,7 +346,8 @@ mod tests {
     #[cfg(windows)]
     #[test]
     fn a_saved_proof_is_this_accounts_alone() {
-        let path = fresh_dir("mode").join("p.txt");
+        let dir = fresh_dir("mode");
+        let path = dir.join("p.txt");
         assert!(write(&path, b"a proof").expect("written"));
         shekyl_os_account::private_file::check_private(&path).expect("this account's alone");
     }
