@@ -13,6 +13,9 @@
   the node is syncing it names the block and gives no time.
 - **The Shards, Staking and Help pages say "shard" throughout.** They called
   the same thing an archive in some places and a shard in others.
+- **The network badge names the wallet's own network.** With no node
+  answering, it said mainnet on every network, and the testnet and stagenet
+  banner was gone.
 - Build: the wallet's library is an rlib only, so `cargo test` no longer
   writes two builds of it to one file; CI fails on such a collision.
 - **The wallet follows the chain, and answers from it only at the tip.**

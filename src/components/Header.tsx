@@ -6,7 +6,9 @@ import { BLOCK_NUMBER_TIP } from "../lib/format";
 export default function Header() {
   const { health, loading, status } = useDaemon();
 
-  const network = health?.network ?? "mainnet";
+  // The wallet's own network, known with or without a node. Until the
+  // first status read there is none to name.
+  const network = status?.network;
   const connected = !!health;
   // The node can be caught up while this wallet is still scanning. Both
   // have to be done before the header says so.
@@ -15,7 +17,7 @@ export default function Header() {
   return (
     <header className="flex items-center justify-between border-b border-purple-700/50 bg-purple-900/60 px-6 py-3">
       <div className="flex items-center gap-3">
-        <NetworkBadge network={network} />
+        {network && <NetworkBadge network={network} />}
         <SecurityBadge />
       </div>
 
