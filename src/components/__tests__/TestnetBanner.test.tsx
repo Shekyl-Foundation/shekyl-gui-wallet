@@ -1,7 +1,9 @@
 import { render, screen } from "@testing-library/react";
+import { MemoryRouter } from "react-router";
 import { describe, it, expect, vi } from "vitest";
+import Header from "../Header";
 import TestnetBanner from "../TestnetBanner";
-import type { ChainHealth } from "../../types/daemon";
+import type { WalletStatus } from "../../types/daemon";
 
 vi.mock("../../context/useDaemon", () => ({
   useDaemon: vi.fn(),
@@ -9,38 +11,36 @@ vi.mock("../../context/useDaemon", () => ({
 
 import { useDaemon } from "../../context/useDaemon";
 
-const baseHealth: ChainHealth = {
-  height: 0,
-  hash: "",
-  difficulty: "0",
-  tx_count: 0,
-  txpool_count: 0,
-  synchronized: true,
-  emission: "0",
-  emission_multiplier: 1_000_000,
-  burn: 0,
-  burn_total: "0",
-  stake_share: 0,
-  block_spacing: 120,
-  network: "mainnet",
-  last_block: null,
-  curve_tree: null,
-};
+/** The wallet on `network`, with no node answering. */
+function onNetwork(network: string) {
+  const status: WalletStatus = {
+    connected: false,
+    wallet_open: true,
+    wallet_name: "w",
+    remote_endpoint: null,
+    network,
+    address_prefix: "shekyl",
+    synced: false,
+    catching_up: false,
+    refusal: null,
+  };
+  vi.mocked(useDaemon).mockReturnValue({
+    health: null,
+    pqc: null,
+    security: null,
+    status,
+    connected: false,
+    hasEverConnected: false,
+    waitingSeconds: 0,
+    loading: false,
+    error: null,
+    refresh: vi.fn(),
+  });
+}
 
 describe("TestnetBanner", () => {
   it("renders nothing on mainnet", () => {
-    vi.mocked(useDaemon).mockReturnValue({
-      health: { ...baseHealth, network: "mainnet" },
-      pqc: null,
-      security: null,
-      status: null,
-      connected: true,
-      hasEverConnected: true,
-      waitingSeconds: 0,
-      loading: false,
-      error: null,
-      refresh: vi.fn(),
-    });
+    onNetwork("mainnet");
 
     const { container } = render(<TestnetBanner />);
     expect(container.innerHTML).toBe("");
@@ -52,18 +52,7 @@ describe("TestnetBanner", () => {
    * "Get test SKL" link to the unresolvable faucet host.
    */
   it("renders the testnet warning with no faucet link", () => {
-    vi.mocked(useDaemon).mockReturnValue({
-      health: { ...baseHealth, network: "testnet" },
-      pqc: null,
-      security: null,
-      status: null,
-      connected: true,
-      hasEverConnected: true,
-      waitingSeconds: 0,
-      loading: false,
-      error: null,
-      refresh: vi.fn(),
-    });
+    onNetwork("testnet");
 
     render(<TestnetBanner />);
 
@@ -75,21 +64,29 @@ describe("TestnetBanner", () => {
   });
 
   it("renders stagenet banner", () => {
-    vi.mocked(useDaemon).mockReturnValue({
-      health: { ...baseHealth, network: "stagenet" },
-      pqc: null,
-      security: null,
-      status: null,
-      connected: true,
-      hasEverConnected: true,
-      waitingSeconds: 0,
-      loading: false,
-      error: null,
-      refresh: vi.fn(),
-    });
+    onNetwork("stagenet");
 
     render(<TestnetBanner />);
 
     expect(screen.getByText(/StageNet/)).toBeInTheDocument();
+  });
+});
+
+// Red edit: read the network from the node's answer, "mainnet" when there is
+// none, and a testnet wallet whose node is away is called a mainnet one.
+describe("Header's network badge", () => {
+  it("names the wallet's network while no node answers", () => {
+    onNetwork("testnet");
+    render(<Header />, { wrapper: MemoryRouter });
+    expect(screen.getByText("testnet")).toBeInTheDocument();
+    expect(screen.queryByText("mainnet")).toBeNull();
+    expect(screen.getByText("Daemon unavailable")).toBeInTheDocument();
+  });
+
+  it("names no network before the first status read", () => {
+    onNetwork("testnet");
+    vi.mocked(useDaemon).mockReturnValue({ ...useDaemon(), status: null, loading: true });
+    render(<Header />, { wrapper: MemoryRouter });
+    expect(screen.queryByText(/^(mainnet|testnet|stagenet)$/)).toBeNull();
   });
 });

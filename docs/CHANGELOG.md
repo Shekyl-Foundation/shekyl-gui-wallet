@@ -2,13 +2,20 @@
 
 ## [Unreleased]
 
-- **The Shards page says why a closed archive has no picture.** One that is
+- **The Shards page says why a closed shard has no picture.** One that is
   not final yet names the block it can be drawn from; one nobody holds says
   so; one whose holders did not serve it says how many were tried, in how
   many attempts, and how each ended. A node busy with another fetch asks to
-  try again shortly. Archives that have closed and are not final are listed
-  with when they become final, and an archive's served count that the node
-  has not made reads "not counted yet", not 0.
+  try again shortly. A shard's served count that the node has not made reads
+  "not counted yet", not 0.
+- **Shards that have closed and are not final take one line.** It says how
+  many there are and when the next is final, and opens the full list. While
+  the node is syncing it names the block and gives no time.
+- **The Shards, Staking and Help pages say "shard" throughout.** They called
+  the same thing an archive in some places and a shard in others.
+- **The network badge names the wallet's own network.** With no node
+  answering, it said mainnet on every network, and the testnet and stagenet
+  banner was gone.
 - **The drop-down boxes can be read on Linux.** "Expires" on the Receive page
   and the two filters on Transactions showed white text on a near-white box.
 - **A refused send says what to do about it.** Every refusal read "Confirm
