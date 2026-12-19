@@ -223,12 +223,27 @@ mod tests {
 
     const KINDS: [ProofKind; 2] = [ProofKind::Tx, ProofKind::Reserve];
 
-    /// A directory of this test's own.
-    fn fresh_dir(label: &str) -> PathBuf {
+    /// A directory of this test's own, removed when the test ends.
+    struct TestDir(PathBuf);
+
+    impl std::ops::Deref for TestDir {
+        type Target = Path;
+        fn deref(&self) -> &Path {
+            &self.0
+        }
+    }
+
+    impl Drop for TestDir {
+        fn drop(&mut self) {
+            drop(std::fs::remove_dir_all(&self.0));
+        }
+    }
+
+    fn fresh_dir(label: &str) -> TestDir {
         let dir = std::env::temp_dir().join(format!("shekyl_proof_{label}_{}", std::process::id()));
         drop(std::fs::remove_dir_all(&dir));
         std::fs::create_dir_all(&dir).unwrap();
-        dir
+        TestDir(dir)
     }
 
     /// A proof string of `kind`, `chars` long. Its checksum is not a real
