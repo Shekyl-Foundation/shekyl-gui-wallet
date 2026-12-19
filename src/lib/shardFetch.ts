@@ -17,7 +17,7 @@ export function fetchSummary(err: unknown): string | null {
   return typeof detail === "string" && detail !== "" ? detail : null;
 }
 
-/** The block a `SHARD_NOT_FINAL` archive is final from, or `null`. */
+/** The block a `SHARD_NOT_FINAL` shard is final from, or `null`. */
 export function finalHeight(err: unknown): number | null {
   const { final_height } = dataOf(err);
   return typeof final_height === "number" && Number.isSafeInteger(final_height) && final_height >= 0

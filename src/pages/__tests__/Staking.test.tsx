@@ -10,7 +10,7 @@ import type { ChainHealth } from "../../types/daemon";
 import Staking from "../Staking";
 import { answering, rejected, settle } from "../../test/tauri";
 
-/** No frozen archives: the staking page's gallery reads this shape. */
+/** No frozen shards: the staking page's gallery reads this shape. */
 const NO_SHARDS = {
   as_of_height: 0,
   leaf_count: 0,
@@ -131,8 +131,8 @@ describe("Staking (the stake card)", () => {
     ).toBeInTheDocument();
     expect(screen.getByLabelText("Amount to stake (SKL)")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Stake" })).toBeDisabled();
-    expect(screen.queryByText(/No archives selected/)).not.toBeInTheDocument();
-    expect(screen.queryByText(/Pick archives on the Shards page/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/No shards selected/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/Pick shards on the Shards page/)).not.toBeInTheDocument();
     expect(screen.queryByText(/you choose them/)).not.toBeInTheDocument();
   });
 
