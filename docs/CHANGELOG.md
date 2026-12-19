@@ -9,6 +9,8 @@
   try again shortly. Archives that have closed and are not final are listed
   with when they become final, and an archive's served count that the node
   has not made reads "not counted yet", not 0.
+- **The drop-down boxes can be read on Linux.** "Expires" on the Receive page
+  and the two filters on Transactions showed white text on a near-white box.
 - **A refused send says what to do about it.** Every refusal read "Confirm
   to try again", which met the same refusal when the wallet or its node was
   behind. The Send page now says what to wait for, or that the payment is
