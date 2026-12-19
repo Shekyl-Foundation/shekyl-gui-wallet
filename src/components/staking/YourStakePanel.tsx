@@ -9,7 +9,9 @@ import {
 } from "../../lib/format";
 import { catchingUp, catchingUpWords, type CatchingUp } from "../../lib/catchingUp";
 import { contractSentence } from "../../lib/errors";
-import type { StakingView } from "../../types/daemon";
+import OpenStake from "./OpenStake";
+import type { InFlightView, StakingView } from "../../types/daemon";
+import { GATHERING, READY_TO_FUND } from "../../types/staking";
 
 /**
  * Load state for the WI-RPC-1 staking read (GUI-PR3b).
@@ -31,6 +33,11 @@ export interface YourStakePanelProps {
    * stakes comes from this panel's own read (`view.staking_enabled`).
    */
   refreshKey?: unknown;
+  /**
+   * Whether the wallet has a stake engine, known without the node. A stake
+   * waiting to be funded can then be cancelled while the read is refused.
+   */
+  mayWait?: boolean;
 }
 
 /**
@@ -51,8 +58,12 @@ export interface YourStakePanelProps {
  * useState default; re-polls keep the previous ready view until the new
  * result lands (or a fault replaces it, fail-closed).
  */
-export default function YourStakePanel({ refreshKey }: YourStakePanelProps) {
+export default function YourStakePanel({ refreshKey, mayWait = false }: YourStakePanelProps) {
   const [load, setLoad] = useState<StakeViewLoad>({ kind: "loading" });
+  // Whether a stake waits to be funded, by the last read that answered.
+  const [waits, setWaits] = useState<boolean | null>(null);
+  const [changes, setChanges] = useState(0);
+  const changed = () => setChanges((n) => n + 1);
 
   useEffect(() => {
     let cancelled = false;
@@ -69,6 +80,7 @@ export default function YourStakePanel({ refreshKey }: YourStakePanelProps) {
           return;
         }
         setLoad({ kind: "ready", view });
+        setWaits(view.in_flight.some(waitsForFunds));
       })
       .catch((err: unknown) => {
         if (cancelled) return;
@@ -90,7 +102,7 @@ export default function YourStakePanel({ refreshKey }: YourStakePanelProps) {
     return () => {
       cancelled = true;
     };
-  }, [refreshKey]);
+  }, [refreshKey, changes]);
 
   if (load.kind === "loading") return null;
   if (load.kind === "ready" && !hasAnythingToShow(load.view)) return null;
@@ -115,10 +127,21 @@ export default function YourStakePanel({ refreshKey }: YourStakePanelProps) {
           {load.refused && <p>{load.refused}</p>}
         </div>
       ) : (
-        <StakeViewBody view={load.view} />
+        <StakeViewBody view={load.view} onChanged={changed} />
+      )}
+      {load.kind !== "ready" && (waits ?? mayWait) && (
+        <div className="text-xs text-purple-200">
+          <p>A stake that has not been paid for yet can be cancelled now.</p>
+          <OpenStake asks={false} onChanged={changed} />
+        </div>
       )}
     </div>
   );
+}
+
+/** A stake saved and not paid for yet: its shards are being fetched, or it asks. */
+function waitsForFunds(row: InFlightView): boolean {
+  return row.state === GATHERING || row.state === READY_TO_FUND;
 }
 
 /** A staker always has its holdings to show; anyone else, only its work. */
@@ -144,11 +167,11 @@ function pscanSentence(frontier: number | null): string {
     : `Persona scan scanned through block ${block.toLocaleString()}.`;
 }
 
-function StakeViewBody({ view }: { view: StakingView }) {
+function StakeViewBody({ view, onChanged }: { view: StakingView; onChanged: () => void }) {
   return (
     <>
       {view.staking_enabled && <StakeHoldings view={view} />}
-      <StakeWork view={view} />
+      <StakeWork view={view} onChanged={onChanged} />
       {view.staking_enabled && (
         <p className="text-[10px] text-purple-300/80">
           {pscanSentence(view.pscan_synced_height)}
@@ -235,7 +258,7 @@ function setAside(reserved: string | null): string {
  * longer be mined, and the wallet settles the record once its scan reaches
  * it, returning what it set aside (`setAside`).
  */
-function StakeWork({ view }: { view: StakingView }) {
+function StakeWork({ view, onChanged }: { view: StakingView; onChanged: () => void }) {
   return (
     <>
       {view.in_flight.length > 0 && (
@@ -250,7 +273,7 @@ function StakeWork({ view }: { view: StakingView }) {
                 className="rounded-lg bg-purple-900/40 px-3 py-2 text-xs"
               >
                 <p className="text-purple-100">
-                  {kindLabel(row.kind)} — {stateLabel(row.state)}
+                  {kindLabel(row.kind)} — {stateLabel(row)}
                 </p>
                 {row.reason && (
                   <p className="mt-1 text-purple-200">{row.reason}</p>
@@ -264,6 +287,7 @@ function StakeWork({ view }: { view: StakingView }) {
                       `${row.attempts > 0 ? " " : ""}Decided when the wallet's scan reaches block ${row.funds_return_at.toLocaleString()}.`}
                   </p>
                 )}
+                {waitsForFunds(row) && <OpenStake asks={row.state === READY_TO_FUND} onChanged={onChanged} />}
               </li>
             ))}
           </ul>
@@ -319,10 +343,14 @@ function kindLabel(kind: string): string {
   }
 }
 
-function stateLabel(state: string): string {
+function stateLabel({ kind, state }: InFlightView): string {
   switch (state) {
+    case GATHERING:
+      return "fetching its shards, nothing sent yet";
+    case READY_TO_FUND:
+      return "needs your agreement";
     case "pending":
-      return "not sent yet";
+      return kind === "stake" ? "paid for, bond not posted yet" : "not sent yet";
     case "dispatched":
       return "sent, not confirmed";
     case "refused":

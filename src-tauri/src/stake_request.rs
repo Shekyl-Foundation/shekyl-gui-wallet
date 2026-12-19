@@ -3,8 +3,9 @@
 // All rights reserved.
 // BSD-3-Clause
 
-//! Asking for a stake: the terms first, then the stake on those terms
-//! (shekyl-core `MARKET_STAKE_ENTRY.md` SL-D9, SL-D10).
+//! Asking for a stake: the terms first, then the stake on those terms, and
+//! the agreement to or the cancelling of one not yet funded (shekyl-core
+//! `MARKET_STAKE_ENTRY.md` SL-D9, SL-D10, SL-D11, SL-D19).
 //!
 //! The wallet contract draws a quote's shards afresh on every call, so a
 //! stake asked for by amount or by storage would hold other shards than the
@@ -27,7 +28,8 @@ use crate::state::AppState;
 use crate::validate;
 
 /// The contract's `stake_quote`: what a stake on this choice would
-/// commit to. Reads only.
+/// commit to. A choice that names nothing asks about the stake that waits to
+/// be funded. Reads only.
 ///
 /// No session lock is held: the quote reads the node, and no other command
 /// should wait on the wallet for that.
@@ -36,7 +38,11 @@ pub async fn stake_quote(
     state: State<'_, AppState>,
     choice: StakeChoiceParams,
 ) -> Result<StakeQuoteResult, GatedError> {
-    let choice = choice.into_market().map_err(GatedError::from_rpc)?;
+    let choice = if choice.is_empty() {
+        None
+    } else {
+        Some(choice.into_market().map_err(GatedError::from_rpc)?)
+    };
     let shared = contract_error::open_engine(&state)
         .await
         .map_err(GatedError::contract)?;
@@ -46,16 +52,22 @@ pub async fn stake_quote(
         .checked()
         .await
         .map_err(GatedError::from_rpc)?;
-    let quote = StakeFacade::stake_quote(shared, choice)
-        .await
-        .map_err(|refused| GatedError::from_rpc(refused.into()))?;
+    let quote = match choice {
+        Some(choice) => StakeFacade::stake_quote(shared, choice)
+            .await
+            .map_err(|refused| GatedError::from_rpc(refused.into()))?,
+        None => StakeFacade::open_stake_quote(shared)
+            .await
+            .map_err(|refused| GatedError::from_rpc(refused.into()))?,
+    };
     Ok(quote.into())
 }
 
 /// The contract's `stake { shard, amount, password }`
-/// (`SINGLE_STAKE_ENTRY.md` SV-Q1): fund a new persona with `amount`, plan
-/// its bond on `shard` and send the funding. Both are a quote's own
-/// ([`stake_quote`]). Posture is always `market`.
+/// (`SINGLE_STAKE_ENTRY.md` SV-Q1): save a stake of `amount` on `shard` and
+/// start gathering its shards. Nothing is sent yet: it is funded once they
+/// are held. Both are a quote's own ([`stake_quote`]). Posture is always
+/// `market`.
 #[tauri::command]
 pub async fn stake(
     state: State<'_, AppState>,
@@ -79,13 +91,49 @@ pub async fn stake(
     staked
 }
 
-/// The contract's `StakeResult`: the funding was sent and the bond is
-/// planned; its post is sent at its due block.
+/// The contract's `stake_confirm { amount }` (SL-D19): the person agrees, in
+/// this session, to fund the stake that waits, for the amount its quote
+/// showed. It is funded once its shards are held.
+///
+/// It takes no password, as the contract takes none: the open wallet is the
+/// authority, as it is for `unstake`.
+#[tauri::command]
+pub async fn stake_confirm(
+    state: State<'_, AppState>,
+    amount: AtomicUnitsString,
+) -> Result<(), GatedError> {
+    let shared = contract_error::open_engine(&state)
+        .await
+        .map_err(GatedError::contract)?;
+    let shared = crate::at_tip::reached(shared)
+        .await
+        .map_err(GatedError::from_rpc)?
+        .checked()
+        .await
+        .map_err(GatedError::from_rpc)?;
+    StakeFacade::confirm_stake(shared, amount.to_atomic_units())
+        .await
+        .map_err(|refused| GatedError::from_rpc(refused.into()))
+}
+
+/// The contract's `stake_cancel` (SL-D11): end the stake that waits before
+/// it is funded. It asks the node nothing, so it answers while the node is
+/// away or the wallet is behind.
+#[tauri::command]
+pub async fn stake_cancel(state: State<'_, AppState>) -> Result<(), GatedError> {
+    let shared = contract_error::open_engine(&state)
+        .await
+        .map_err(GatedError::contract)?;
+    StakeFacade::cancel_stake(shared)
+        .await
+        .map_err(|refused| GatedError::from_rpc(refused.into()))
+}
+
+/// The contract's `StakeResult`: the stake is saved and its shards are being
+/// gathered. Nothing has been sent.
 #[derive(Clone, Serialize)]
 pub struct StakeOutcome {
     pub slot: u32,
-    /// The funding send's transaction id, hex.
-    pub funding_tx: String,
     /// The shards the bond will hold, ascending.
     pub shard: Vec<u64>,
     pub state: &'static str,
@@ -97,7 +145,6 @@ impl std::fmt::Debug for StakeOutcome {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("StakeOutcome")
             .field("slot", &self.slot)
-            .field("funding_tx", &self.funding_tx)
             .field("state", &self.state)
             .finish_non_exhaustive()
     }
@@ -107,9 +154,8 @@ impl From<shekyl_engine_core::StakeOutcome> for StakeOutcome {
     fn from(o: shekyl_engine_core::StakeOutcome) -> Self {
         Self {
             slot: o.p_slot,
-            funding_tx: o.funding_tx.to_string(),
             shard: o.shard_ids,
-            state: StakingRecordState::Pending.as_str(),
+            state: StakingRecordState::Gathering.as_str(),
         }
     }
 }
@@ -117,7 +163,7 @@ impl From<shekyl_engine_core::StakeOutcome> for StakeOutcome {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use shekyl_engine_core::{NothingToBond, StakeError};
+    use shekyl_engine_core::{NothingToBond, OpenStakeError, StakeError, UnstakeError};
     use shekyl_types::BlockHeight;
 
     /// A refusal keeps the contract's code and data, which the page reads to
@@ -179,6 +225,29 @@ mod tests {
             serde_json::to_value(&quote).expect("it serializes"),
             wire["quote"]
         );
+        let waiting: StakeChoiceParams =
+            serde_json::from_value(wire["waiting_choice"].clone()).expect("it parses");
+        assert!(waiting.is_empty());
+
+        let saved = StakeOutcome {
+            slot: 0,
+            shard: vec![3, 11],
+            state: StakingRecordState::Gathering.as_str(),
+        };
+        assert_eq!(
+            serde_json::to_value(&saved).expect("it serializes"),
+            wire["stake"]
+        );
+        for (refused, name) in [
+            (OpenStakeError::NoneOpen.into(), "none_open"),
+            (OpenStakeError::AlreadyFunded.into(), "already_funded"),
+            (UnstakeError::NotFunded.into(), "not_funded"),
+        ] {
+            assert_eq!(
+                GatedError::from_rpc(refused).code,
+                wire["open_refusals"][name].as_str()
+            );
+        }
 
         let choices = wire["choices"].as_array().expect("a list");
         assert_eq!(choices.len(), 3);
@@ -215,9 +284,8 @@ mod tests {
     fn a_stakes_shards_reach_the_page_and_not_its_debug() {
         let outcome = StakeOutcome {
             slot: 0,
-            funding_tx: "ab".repeat(32),
             shard: vec![70_707, 80_808],
-            state: StakingRecordState::Pending.as_str(),
+            state: StakingRecordState::Gathering.as_str(),
         };
         let wire = serde_json::to_value(&outcome).expect("it serializes");
         assert_eq!(wire["shard"], serde_json::json!([70_707, 80_808]));

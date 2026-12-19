@@ -7,6 +7,9 @@ export type StakeChoice =
   | { archival_size: number }
   | { shard: number[] };
 
+/** The choice that names nothing: a quote of the stake that waits to be funded. */
+export const WAITING_STAKE = {};
+
 /**
  * The contract's `StakeQuoteResult`: the terms shown before a stake is
  * made. A choice of money or disk space draws its shards afresh on every
@@ -14,6 +17,8 @@ export type StakeChoice =
  * are decimal atomic units.
  */
 export interface StakeQuote {
+  /** `market`, or `support_complete_tree` for a stake made outside this app. */
+  posture: string;
   shard: number[];
   /** Bytes. */
   archival_size: number;
@@ -34,10 +39,9 @@ export interface StakeQuote {
   admissible_height: number | null;
 }
 
-/** The contract's `StakeResult`. */
+/** The contract's `StakeResult`: the stake is saved, and nothing is sent yet. */
 export interface StakeResult {
   slot: number;
-  funding_tx: string;
   shard: number[];
   state: string;
 }
@@ -45,4 +49,10 @@ export interface StakeResult {
 /** The contract codes a quote and a stake refuse with that the page words itself. */
 export const STAKE_NOTHING_TO_BOND = "STAKE_NOTHING_TO_BOND";
 export const STAKE_AMOUNT_CANNOT_BOND = "STAKE_AMOUNT_CANNOT_BOND";
-export const STAKE_SCAN_BEHIND = "STAKE_SCAN_BEHIND";
+export const STAKE_NOT_FUNDED = "STAKE_NOT_FUNDED";
+export const STAKE_ALREADY_FUNDED = "STAKE_ALREADY_FUNDED";
+export const STAKE_NONE_OPEN = "STAKE_NONE_OPEN";
+
+/** The states of a stake not yet funded, as `get_staking_view` names them. */
+export const GATHERING = "gathering";
+export const READY_TO_FUND = "ready_to_fund";

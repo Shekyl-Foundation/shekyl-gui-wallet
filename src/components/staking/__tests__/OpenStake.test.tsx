@@ -1,0 +1,172 @@
+import { render, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { invoke } from "@tauri-apps/api/core";
+import YourStakePanel from "../YourStakePanel";
+import { DaemonContext, type DaemonState } from "../../../context/daemonState";
+import WIRE from "../../../test/stakeWire.json";
+import { answering, rejected } from "../../../test/tauri";
+import type { StakingView } from "../../../types/daemon";
+
+const daemon = {
+  health: { height: 1_000, synchronized: true, block_spacing: 120 },
+  status: { synced: true },
+} as unknown as DaemonState;
+
+/** A wallet whose one stake is in `state`, or that has none. */
+function viewOf(state: string | null): StakingView {
+  return {
+    staking_enabled: false,
+    bonded_principal_confirmed: "0",
+    bonded_principal_pending: "0",
+    rewards_received_unspent: "0",
+    staked_outputs: [],
+    pscan_synced_height: null,
+    recovery_pending_reopen: false,
+    in_flight:
+      state === null
+        ? []
+        : [
+            {
+              kind: "stake",
+              state,
+              dispatched_at_height: null,
+              attempts: 0,
+              funds_return_at: null,
+              reason: "The wallet's own sentence.",
+              reserved: "0",
+            },
+          ],
+    outcomes: [],
+  };
+}
+
+/** Answers the panel's commands; `view` is read afresh on every call. */
+function wallet(view: () => unknown, answers: Record<string, () => unknown> = {}) {
+  const asked: Array<[string, unknown]> = [];
+  vi.mocked(invoke).mockImplementation(
+    answering((cmd: string, args?: unknown) => {
+      if (cmd === "get_chain_constants") return { coinbase_lock_window: 60, block_spacing: 120 };
+      if (cmd === "get_staking_view") return view();
+      asked.push([cmd, args]);
+      return (answers[cmd] ?? (() => rejected(`unexpected command ${cmd}`)))();
+    }),
+  );
+  return asked;
+}
+
+const panel = (props: { mayWait?: boolean; refreshKey?: unknown } = {}) => (
+  <DaemonContext.Provider value={daemon}>
+    <YourStakePanel {...props} />
+  </DaemonContext.Provider>
+);
+const cancel = () => screen.findByRole("button", { name: "Cancel this stake" });
+
+beforeEach(() => {
+  vi.mocked(invoke).mockReset();
+});
+
+describe("a stake that waits to be paid for", () => {
+  // Red edit: leave out the read after a cancel, and the row stays.
+  it("shows what it waits for while its shards are fetched, and cancels it", async () => {
+    const user = userEvent.setup();
+    let state: string | null = "gathering";
+    const asked = wallet(() => viewOf(state), {
+      stake_cancel: () => {
+        state = null;
+        return null;
+      },
+    });
+    render(panel());
+    expect(await screen.findByText(/fetching its shards, nothing sent yet/)).toBeInTheDocument();
+    expect(screen.getByText("The wallet's own sentence.")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "See the terms" })).not.toBeInTheDocument();
+    await user.click(await cancel());
+    await waitFor(() => expect(screen.queryByText(/fetching its shards/)).not.toBeInTheDocument());
+    expect(asked).toEqual([["stake_cancel", undefined]]);
+  });
+
+  // Red edit: agree without showing the terms, or agree to another amount.
+  it("shows the terms again before it asks, and agrees to the amount shown", async () => {
+    const user = userEvent.setup();
+    let state = "ready_to_fund";
+    const asked = wallet(() => viewOf(state), {
+      stake_quote: () => WIRE.quote,
+      stake_confirm: () => {
+        state = "pending";
+        return null;
+      },
+    });
+    render(panel());
+    expect(await screen.findByText(/needs your agreement/)).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Pay for this stake" })).not.toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "See the terms" }));
+    const terms = await screen.findByRole("region", { name: "The terms of this stake" });
+    expect(terms).toHaveTextContent(/1\.5 SKL is locked/);
+    expect(within(terms).queryByLabelText("Wallet password")).not.toBeInTheDocument();
+    await user.click(within(terms).getByRole("button", { name: "Pay for this stake" }));
+    expect(await screen.findByText(/paid for, bond not posted yet/)).toBeInTheDocument();
+    expect(asked).toEqual([
+      ["stake_quote", { choice: WIRE.waiting_choice }],
+      ["stake_confirm", { amount: WIRE.quote.amount }],
+    ]);
+  });
+
+  // Red edit: keep the old terms, and the person agrees into the same refusal.
+  it("puts the terms away when the fee rose under them", async () => {
+    const user = userEvent.setup();
+    wallet(() => viewOf("ready_to_fund"), {
+      stake_quote: () => WIRE.quote,
+      stake_confirm: () =>
+        rejected({
+          code: "STAKE_AMOUNT_CANNOT_BOND",
+          message: "atomic units",
+          data: { required: "7000000000", shortfall: "1000000000" },
+        }),
+    });
+    render(panel());
+    await user.click(await screen.findByRole("button", { name: "See the terms" }));
+    await user.click(await screen.findByRole("button", { name: "Pay for this stake" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent(/now needs 7 SKL/);
+    expect(screen.getByRole("button", { name: "See the terms" })).toBeEnabled();
+  });
+
+  // The other posture never earns and holds every shard. Red edit: show it
+  // the market's terms.
+  it("does not ask for agreement to a stake that keeps every shard", async () => {
+    const user = userEvent.setup();
+    wallet(() => viewOf("ready_to_fund"), {
+      stake_quote: () => ({ ...WIRE.quote, posture: "support_complete_tree", shard: [] }),
+    });
+    render(panel());
+    await user.click(await screen.findByRole("button", { name: "See the terms" }));
+    expect(await screen.findByText(/keeps every shard there is.*never earns/)).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Pay for this stake" })).not.toBeInTheDocument();
+    expect(await cancel()).toBeEnabled();
+  });
+
+  // Cancelling asks the node nothing. Red edit: show the button only in a row.
+  it("can still be cancelled while the node is away", async () => {
+    const behind = () => rejected({ code: "DAEMON_SYNCING", message: "syncing" });
+    let read: () => unknown = behind;
+    wallet(() => read());
+    const { rerender } = render(panel({ mayWait: true }));
+    expect(await cancel()).toBeEnabled();
+
+    read = () => viewOf(null);
+    rerender(panel({ mayWait: true, refreshKey: 1 }));
+    await waitFor(() => expect(screen.queryByRole("button", { name: "Cancel this stake" })).not.toBeInTheDocument());
+    // The last read that answered said none waits.
+    read = behind;
+    rerender(panel({ mayWait: true, refreshKey: 2 }));
+    expect(await screen.findByTestId("catching-up")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Cancel this stake" })).not.toBeInTheDocument();
+  });
+
+  it("offers no cancelling to a wallet that has never staked", async () => {
+    wallet(() => rejected({ code: "DAEMON_SYNCING", message: "syncing" }));
+    render(panel());
+    expect(await screen.findByTestId("catching-up")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Cancel this stake" })).not.toBeInTheDocument();
+  });
+});

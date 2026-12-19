@@ -13,7 +13,7 @@ import type { StakeQuote } from "../../../types/staking";
 /** Read by the back end's tests too, against the contract's own types. */
 const QUOTE: StakeQuote = WIRE.quote;
 
-const SENT = { slot: 0, funding_tx: "ab".repeat(32), shard: [3, 11], state: "pending" };
+const SAVED = WIRE.stake;
 
 const daemon = {
   health: { height: 1_000, synchronized: true, block_spacing: 120 },
@@ -55,7 +55,7 @@ function wallet(answers: { quote?: () => unknown; stake?: () => unknown } = {}) 
           return (answers.quote ?? (() => QUOTE))();
         case "stake":
           asked.stakes.push(args);
-          return (answers.stake ?? (() => SENT))();
+          return (answers.stake ?? (() => SAVED))();
         default:
           return rejected(`unexpected command ${cmd}`);
       }
@@ -112,7 +112,7 @@ describe("StakeForm", () => {
     await terms();
     await user.type(screen.getByLabelText("Wallet password"), "pw");
     await user.click(screen.getByRole("button", { name: "Stake on these terms" }));
-    expect(await screen.findByText(/Stake sent \(slot 0/)).toBeInTheDocument();
+    expect(await screen.findByText(/Stake saved \(slot 0/)).toBeInTheDocument();
     expect(screen.getByText("3, 11")).toBeInTheDocument();
     expect(asked.stakes).toEqual([{ shard: [3, 11], amount: "6000000000", password: "pw" }]);
     expect(onStaked).toHaveBeenCalledOnce();
@@ -131,7 +131,7 @@ describe("StakeForm", () => {
       /2 shards/,
       /1\.5 SKL is locked/,
       /0\.4 SKL to post the bond, and 4\.1 SKL to release it/,
-      /6 SKL, plus a privacy amount between 0\.000000001 and 0\.749999999 SKL/,
+      /6 SKL once all of those shards are on this computer, plus a privacy amount between 0\.000000001 and 0\.749999999 SKL/,
       /misses 3 of its last 5 checked epochs loses its share/,
       /returns change to this wallet/,
     ]) {
@@ -156,10 +156,10 @@ describe("StakeForm", () => {
     expect(shown.compareDocumentPosition(refusal)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
     expect(scrolled.mock.contexts).toEqual([refusal]);
 
-    stake = () => SENT;
+    stake = () => SAVED;
     await user.click(screen.getByRole("button", { name: "Stake on these terms" }));
-    expect(await screen.findByText(/Stake sent/)).toHaveTextContent(
-      /posted by itself some time after block 20,000, in about 26 days\. Have this wallet open then\./,
+    expect(await screen.findByText(/Stake saved/)).toHaveTextContent(
+      /Nothing has been sent yet.*then posts the bond some time after block 20,000, in about 26 days\./,
     );
     expect(scrolled).toHaveBeenCalledTimes(2);
     scrolled.mockRestore();
@@ -208,7 +208,7 @@ describe("StakeForm", () => {
     await terms();
     await user.type(screen.getByLabelText("Wallet password"), "pw");
     await user.click(screen.getByRole("button", { name: "Stake on these terms" }));
-    expect(await screen.findByText(/Stake sent/)).toBeInTheDocument();
+    expect(await screen.findByText(/Stake saved/)).toBeInTheDocument();
     expect(screen.getByText(/Click a shard in the list below/)).toBeInTheDocument();
   });
 
@@ -249,8 +249,8 @@ describe("StakeForm", () => {
     await user.type(screen.getByLabelText("Wallet password"), "pw");
     await user.dblClick(screen.getByRole("button", { name: "Stake on these terms" }));
     expect(asked.stakes).toHaveLength(1);
-    answer(SENT);
-    expect(await screen.findByText(/Stake sent/)).toBeInTheDocument();
+    answer(SAVED);
+    expect(await screen.findByText(/Stake saved/)).toBeInTheDocument();
     expect(asked.stakes).toHaveLength(1);
   });
 

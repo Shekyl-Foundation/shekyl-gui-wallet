@@ -75,7 +75,7 @@ describe("StakeActions unstake", () => {
     render(<StakeActions />);
     await user.click(screen.getByRole("button", { name: "Unstake" }));
     await user.click(screen.getByRole("button", { name: "Unstake permanently" }));
-    expect(await screen.findByText(/had not been sent yet, so it was withdrawn/)).toBeInTheDocument();
+    expect(await screen.findByText(/bond had not been posted yet, so it was withdrawn/)).toBeInTheDocument();
   });
 
   /**

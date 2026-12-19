@@ -2,9 +2,8 @@ import { useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { Loader2 } from "lucide-react";
 import StakeTerms from "./StakeTerms";
-import { useDaemon } from "../../context/useDaemon";
 import { useShardPicker } from "../../context/useShardPicker";
-import { useChainConstants } from "../../hooks/useChainConstants";
+import { useChainClock } from "../../hooks/useChainClock";
 import { checkAmount } from "../../lib/format";
 import { blockWithWait, refusalCode, stakeRefusalWords } from "../../lib/stakeRefusal";
 import { checkGigabytes } from "../../lib/storage";
@@ -41,23 +40,17 @@ function intoView(answer: HTMLElement | null) {
  * shards of a bond (SL-D12).
  */
 export default function StakeForm({ onStaked }: { onStaked: () => void }) {
-  const { health, status } = useDaemon();
-  const constants = useChainConstants();
+  const clock = useChainClock();
   const { selectedIds, selectedCount, clear } = useShardPicker();
 
   const [way, setWay] = useState<Way>("amount");
   const [amountText, setAmountText] = useState("");
   const [storageText, setStorageText] = useState("");
+  const [password, setPassword] = useState("");
   const [quoted, setQuoted] = useState<{ asked: string; quote: StakeQuote } | null>(null);
   const [busy, setBusy] = useState<"quoting" | "staking" | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [sent, setSent] = useState<{ result: StakeResult; bondFrom: number | null } | null>(null);
-
-  const synced = status?.synced === true && health?.synchronized === true;
-  const clock = {
-    height: synced ? health.height : null,
-    blockSpacing: constants?.block_spacing ?? null,
-  };
+  const [saved, setSaved] = useState<{ result: StakeResult; bondFrom: number | null } | null>(null);
 
   const amount = checkAmount(amountText);
   const storage = checkGigabytes(storageText);
@@ -72,15 +65,16 @@ export default function StakeForm({ onStaked }: { onStaked: () => void }) {
 
   const change = (apply: () => void) => {
     setQuoted(null);
+    setPassword("");
     setError(null);
-    setSent(null);
+    setSaved(null);
     apply();
   };
 
   const onQuote = async () => {
     if (choice === null || busy !== null) return;
     setError(null);
-    setSent(null);
+    setSaved(null);
     setBusy("quoting");
     try {
       setQuoted({ asked, quote: await invoke<StakeQuote>("stake_quote", { choice }) });
@@ -91,7 +85,7 @@ export default function StakeForm({ onStaked }: { onStaked: () => void }) {
     }
   };
 
-  const onStake = async (password: string) => {
+  const onStake = async () => {
     if (quote === null || busy !== null) return;
     setError(null);
     setBusy("staking");
@@ -101,8 +95,9 @@ export default function StakeForm({ onStaked }: { onStaked: () => void }) {
         amount: quote.amount,
         password,
       });
-      setSent({ result, bondFrom: quote.admissible_height });
+      setSaved({ result, bondFrom: quote.admissible_height });
       setQuoted(null);
+      setPassword("");
       setAmountText("");
       setStorageText("");
       // A second stake on the same shards could tie its persona to this one.
@@ -192,8 +187,10 @@ export default function StakeForm({ onStaked }: { onStaked: () => void }) {
         <StakeTerms
           quote={quote}
           clock={clock}
-          staking={busy === "staking"}
-          onStake={(password) => void onStake(password)}
+          agreeing={busy === "staking"}
+          agree="Stake on these terms"
+          password={{ value: password, onChange: setPassword }}
+          onAgree={() => void onStake()}
           onBack={() => change(() => {})}
         />
       ) : (
@@ -221,17 +218,21 @@ export default function StakeForm({ onStaked }: { onStaked: () => void }) {
           {error}
         </p>
       )}
-      {sent && (
+      {saved && (
         <div ref={intoView} className="space-y-1 text-xs text-emerald-200">
           <p>
-            Stake sent (slot {sent.result.slot}, funding <span className="font-mono">{sent.result.funding_tx}</span>).
-            Its bond is posted by itself{" "}
-            {sent.bondFrom === null
-              ? "after the send confirms; until then, keep this wallet open."
-              : `some time after ${blockWithWait(sent.bondFrom, clock)}. Have this wallet open then.`}
+            Stake saved (slot {saved.result.slot}). Nothing has been sent yet. The wallet now fetches the shards this
+            stake must keep. When all of them are here it sends the SKL by itself, then posts the bond{" "}
+            {saved.bondFrom === null
+              ? "after that send confirms."
+              : `some time after ${blockWithWait(saved.bondFrom, clock)}.`}
           </p>
           <p>
-            Shards: <span className="font-mono">{sent.result.shard.join(", ")}</span>
+            Keep this wallet open until then. If you lock or close it before the SKL is sent, it asks for your agreement
+            again. &quot;Your stake&quot; below shows how far it is, and cancels it.
+          </p>
+          <p>
+            Shards: <span className="font-mono">{saved.result.shard.join(", ")}</span>
           </p>
         </div>
       )}

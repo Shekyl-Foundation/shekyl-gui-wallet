@@ -4,7 +4,9 @@
     { "archival_size": 10000000 },
     { "shard": [2, 7] }
   ],
+  "waiting_choice": {},
   "quote": {
+    "posture": "market",
     "shard": [3, 11],
     "archival_size": 6000000,
     "bond_total": "1500000000",
@@ -19,6 +21,12 @@
     "slash_epoch_count": 5,
     "profit": null,
     "admissible_height": null
+  },
+  "stake": { "slot": 0, "shard": [3, 11], "state": "gathering" },
+  "open_refusals": {
+    "none_open": "STAKE_NONE_OPEN",
+    "already_funded": "STAKE_ALREADY_FUNDED",
+    "not_funded": "STAKE_NOT_FUNDED"
   },
   "nothing_to_bond": {
     "open": { "cause": "open", "height": null },

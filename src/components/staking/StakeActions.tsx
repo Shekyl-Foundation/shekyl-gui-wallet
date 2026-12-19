@@ -2,6 +2,7 @@ import { useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { describeError } from "../../lib/errors";
 import { parseSkl } from "../../lib/format";
+import { stakeRefusalWords } from "../../lib/stakeRefusal";
 
 interface SealedReceipt {
   tx_hash: string;
@@ -25,7 +26,7 @@ function unstakeNote(result: UnstakeReceipt): string {
         ? "Your stake stopped and will not be served again. The wallet releases it when its cooldown ends; after that confirms, collect the funds."
         : "Your stake stopped and will not be served again, though it had not finished going offline when this answer came. The wallet releases it when its cooldown ends; after that confirms, collect the funds.";
     case "WITHDRAWN":
-      return "Your stake had not been sent yet, so it was withdrawn. Nothing was posted, and its funds come back to this wallet by themselves.";
+      return "Your stake's bond had not been posted yet, so it was withdrawn. Nothing was posted, and its funds come back to this wallet by themselves.";
   }
 }
 
@@ -109,7 +110,7 @@ export default function StakeActions() {
       setNotice(unstakeNote(result));
       setConfirmUnstake(false);
     } catch (err) {
-      setError(describeError(err));
+      setError(stakeRefusalWords(err, "stake", { height: null, blockSpacing: null }));
     } finally {
       setBusy(false);
     }

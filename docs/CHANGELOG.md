@@ -2,6 +2,13 @@
 
 ## [Unreleased]
 
+- **A stake fetches its shards first, and pays after.** Paired with
+  shekyl-core's gather-then-fund stake (wallet RPC 0.46.0). Staking saves the
+  stake and answers at once; nothing is sent until every shard it must keep
+  is on this computer. "Your stake" shows how far that is and cancels the
+  stake until then, also while the node is away. A wallet locked or closed
+  before the SKL is sent, or a fee that rose, shows the terms as they are now
+  and asks for agreement again.
 - **Stake on the market, with the terms shown first.** Paired with
   shekyl-core's market stake (wallet RPC 0.45.0). The Stake card asks what to
   commit in one of three ways: an amount of SKL, an amount of disk space, or

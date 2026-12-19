@@ -9,6 +9,7 @@
 
 use std::sync::Arc;
 
+use shekyl_engine_core::StakeFacade;
 use tokio::sync::RwLock;
 use tracing::warn;
 
@@ -48,6 +49,7 @@ impl EngineSession {
             return;
         };
         std::mem::take(&mut self.tasks).shutdown().await;
+        StakeFacade::pause_stake(&shared).await;
         match Arc::try_unwrap(shared) {
             Ok(lock) => {
                 let engine = lock.into_inner();
@@ -80,7 +82,10 @@ impl EngineSession {
     ///    serving is down and no leg holds the engine. The sync leg's
     ///    teardown stops its pass at a chunk boundary, keeping the chunks
     ///    it scanned, and a call waiting on it ends as stopped.
-    /// 2. Only then can sole ownership be taken back.
+    /// 2. A stake still gathering its shards is paused, so nothing pays for
+    ///    it while the wallet saves and closes. A close that does not finish
+    ///    takes it up again with the staker scan ([`restart_tasks`]).
+    /// 3. Only then can sole ownership be taken back.
     ///
     /// Every refusal after the engine is taken puts it back as the open
     /// wallet ([`Self::reinstate`]), indistinguishable from one never
@@ -92,6 +97,7 @@ impl EngineSession {
     pub(super) async fn release_open(&mut self) -> Result<(), CloseRefused> {
         let shared = self.engine.take().ok_or(CloseRefused::NotOpen)?;
         std::mem::take(&mut self.tasks).shutdown().await;
+        StakeFacade::pause_stake(&shared).await;
         let lock = match Arc::try_unwrap(shared) {
             Ok(lock) => lock,
             Err(shared) => {

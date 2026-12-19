@@ -451,20 +451,24 @@ archival rewards under protocol rules.
 
 Staking runs on the Engine wallet backend, from the Staking page:
 
-- **Stake** — enter an amount and your password. One step funds your
-  archival persona from this wallet and plans its first bond; the bond is
-  posted at its scheduled block once the funding confirms, not at once. If
-  the amount cannot pay for a bond and its fees, the wallet says how much
-  more is needed and sends nothing. If no shards can be assigned to you
-  yet, it says so and sends nothing.
+- **Stake** — say what to commit: an amount, disk space, or shards you
+  choose. Read the terms, then agree with your password. The wallet saves the
+  stake and fetches the shards it must keep. When it has them all it sends
+  the SKL, and it posts the bond some time after that send confirms. Keep the
+  wallet open meanwhile. If you lock or close it before the SKL is sent, it
+  shows the terms and asks for your agreement again. If the amount cannot pay
+  for a bond and its fees, the wallet says how much more is needed. If there
+  is no shard to stake on yet, it says what that waits for.
+- **Cancel this stake**, under Your stake, ends a stake before its SKL is
+  sent. Nothing leaves the wallet. It works while your node is away.
 - **Your stake** shows your staked balance — bonded collateral (confirmed
   and pending shown separately), rewards received and still unspent — plus
   each staked output with its slot, amount, and unlock height, and how far
   the persona scan has synced.
-- **Unstake** is permanent. A stake whose bond was not sent yet is withdrawn
-  and its funds come back; a serving stake stops being served, and the
-  wallet releases it by itself when its cooldown ends. Neither sends a
-  transaction at the moment you click.
+- **Unstake** is permanent. A stake whose SKL was sent and whose bond was not
+  posted yet is withdrawn and its funds come back; a serving stake stops
+  being served, and the wallet releases it by itself when its cooldown ends.
+  Neither sends a transaction at the moment you click.
 - **Collect** brings released collateral back to this wallet after the
   release confirms, and **Return** sends staking funds back to it.
 - You can read **network-wide** stats (stake ratio, emission share, pool

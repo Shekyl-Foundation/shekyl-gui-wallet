@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from "react";
+import type { ReactNode } from "react";
 import { Loader2, Lock } from "lucide-react";
 import { blocksAsTime, formatSklExact } from "../../lib/format";
 import { blockWithWait, type ChainClock } from "../../lib/stakeRefusal";
@@ -22,23 +22,32 @@ function Term({ name, children }: { name: string; children: ReactNode }) {
 /**
  * What a stake commits the person to, and the agreement to it
  * (shekyl-core `MARKET_STAKE_ENTRY.md` SL-D10). Every figure is the quote's;
- * nothing here is priced by the page. The stake that follows is on these
- * shards at this amount.
+ * nothing here is priced by the page. The stake is on these shards at this
+ * amount.
+ *
+ * A new stake asks for the wallet password (`password`); agreeing to one
+ * already saved does not, as the wallet contract asks for none.
  */
 export default function StakeTerms({
   quote,
   clock,
-  staking,
-  onStake,
+  agreeing,
+  agree,
+  password,
+  onAgree,
   onBack,
 }: {
   quote: StakeQuote;
   clock: ChainClock;
-  staking: boolean;
-  onStake: (password: string) => void;
+  /** The agreement is on its way. */
+  agreeing: boolean;
+  /** The words of the button that agrees. */
+  agree: string;
+  password?: { value: string; onChange: (value: string) => void };
+  onAgree: () => void;
   onBack: () => void;
 }) {
-  const [password, setPassword] = useState("");
+  const ready = (password === undefined || password.value.length > 0) && !agreeing;
   const lasting = (named: string, blocks: number) =>
     clock.blockSpacing === null ? named : `${named} (about ${blocksAsTime(blocks, clock.blockSpacing)})`;
   return (
@@ -64,8 +73,8 @@ export default function StakeTerms({
           {formatSklExact(quote.post_fee)} SKL to post the bond, and {formatSklExact(quote.release_fee)} SKL
           to release it later, at today&apos;s rate.
         </Term>
-        <Term name="Sent now">
-          {formatSklExact(quote.amount)} SKL, plus a privacy amount between {formatSklExact(quote.padding_min)} and{" "}
+        <Term name="Sent">
+          {formatSklExact(quote.amount)} SKL once all of those shards are on this computer, plus a privacy amount between {formatSklExact(quote.padding_min)} and{" "}
           {formatSklExact(quote.padding_max)} SKL and the network fee of the send. The privacy amount is drawn at
           random. It stays yours inside the stake, as does anything the bond and the fees do not use.
         </Term>
@@ -95,34 +104,27 @@ export default function StakeTerms({
         className="space-y-3"
         onSubmit={(e) => {
           e.preventDefault();
-          if (password.length > 0 && !staking) onStake(password);
+          if (ready) onAgree();
         }}
       >
-        <input
-          type="password"
-          className="input"
-          placeholder="Wallet password"
-          aria-label="Wallet password"
-          value={password}
-          onChange={(e) => setPassword(e.target.value)}
-          disabled={staking}
-          autoComplete="current-password"
-        />
+        {password && (
+          <input
+            type="password"
+            className="input"
+            placeholder="Wallet password"
+            aria-label="Wallet password"
+            value={password.value}
+            onChange={(e) => password.onChange(e.target.value)}
+            disabled={agreeing}
+            autoComplete="current-password"
+          />
+        )}
         <div className="flex gap-2">
-          <button type="submit" className="btn btn-primary flex-1" disabled={password.length === 0 || staking}>
-            {staking ? (
-              <>
-                <Loader2 className="h-4 w-4 animate-spin" />
-                Staking…
-              </>
-            ) : (
-              <>
-                <Lock className="h-4 w-4" />
-                Stake on these terms
-              </>
-            )}
+          <button type="submit" className="btn btn-primary flex-1" disabled={!ready}>
+            {agreeing ? <Loader2 className="h-4 w-4 animate-spin" /> : <Lock className="h-4 w-4" />}
+            {agree}
           </button>
-          <button type="button" className="btn btn-ghost" disabled={staking} onClick={onBack}>
+          <button type="button" className="btn btn-ghost" disabled={agreeing} onClick={onBack}>
             Back
           </button>
         </div>

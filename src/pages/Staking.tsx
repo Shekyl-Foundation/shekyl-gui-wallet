@@ -54,6 +54,9 @@ export default function Staking() {
     setDrain(null);
   }
 
+  // Counts the stakes made here, so "Your stake" reads again at once.
+  const [stakes, setStakes] = useState(0);
+
   const refreshStatus = useCallback(() => {
     if (!walletOpen) return;
     invoke<StakerStatusInfo>("get_staker_status")
@@ -108,8 +111,8 @@ export default function Staking() {
             <p className="mt-1 text-xs leading-relaxed text-emerald-200/80">
               Staking means keeping shards of the chain and serving them to
               others. Say what to commit, read the terms, then stake: the
-              wallet sends the SKL and posts the bond after that send
-              confirms. You can return funds, unstake, or collect released
+              wallet fetches the shards, then sends the SKL, and posts the bond
+              after that send confirms. You can return funds, unstake, or collect released
               collateral.
             </p>
           </div>
@@ -167,7 +170,14 @@ export default function Staking() {
 
         {/* Open to any open wallet: an earlier stake serving or cooling down does
             not block a new one (SV-Q6); the engine refuses what does. */}
-        {walletOpen && status && <StakeForm onStaked={refreshStatus} />}
+        {walletOpen && status && (
+          <StakeForm
+            onStaked={() => {
+              setStakes((n) => n + 1);
+              refreshStatus();
+            }}
+          />
+        )}
       </div>
 
       {stakerActive && <StakeActions />}
@@ -175,8 +185,9 @@ export default function Staking() {
         // Keyed on staker-hood so activation (or a reopen that clears a
         // phantom slot) reads again at once instead of at the next refresh.
         <YourStakePanel
-          key={status?.staking_enabled ? "staker" : "not-staker"}
+          key={`${status?.staking_enabled ? "staker" : "not-staker"}-${stakes}`}
           refreshKey={health}
+          mayWait={status?.has_stake_engine === true}
         />
       )}
 

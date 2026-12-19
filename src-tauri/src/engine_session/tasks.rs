@@ -165,9 +165,10 @@ pub(super) async fn arm_intent_scan(shared: &SharedEngine) -> Result<PScanHandle
 }
 
 /// Release an engine this session is not keeping, after its tasks have
-/// exited. Awaited so a later open is not refused as locked.
+/// exited and a stake its scan took up again is paused. Awaited so a later open is not refused as locked.
 pub(super) async fn release_uninstalled(shared: SharedEngine, tasks: OpenTasks) {
     tasks.shutdown().await;
+    StakeFacade::pause_stake(&shared).await;
     match Arc::try_unwrap(shared) {
         Ok(lock) => lock.into_inner().release().await,
         Err(still_shared) => {

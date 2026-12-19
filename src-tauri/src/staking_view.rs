@@ -57,8 +57,8 @@ pub struct StakingView {
 }
 
 /// One outstanding staking record. `kind` and `state` are open strings:
-/// `stake` / `claim` / `drain` / `exit`, and `pending` / `dispatched` /
-/// `refused` / `expired` / `held`. An unknown value is shown as itself.
+/// `stake` / `claim` / `drain` / `exit`, and `gathering` / `ready_to_fund` /
+/// `pending` / `dispatched` / `refused` / `expired` / `held`. An unknown value is shown as itself.
 /// Its `Debug` redacts `reserved`, as core's `InFlightRecord` does.
 #[derive(PartialEq, Eq, Serialize)]
 pub struct InFlightView {
@@ -100,7 +100,8 @@ impl std::fmt::Debug for InFlightView {
 
 /// How one kind of staking action last ended (WR-Q2). `outcome` is an open
 /// string: `rejected`, `expired`, `ended_unconfirmed`, `spent_elsewhere`,
-/// `withdrawn`, `unbondable`, `waited_out`, or `unfunded`.
+/// `withdrawn`, `unbondable`, `waited_out`, `unfunded`, `cancelled`,
+/// `ungathered`, or `balance_short`.
 #[derive(Debug, PartialEq, Eq, Serialize)]
 pub struct StakingOutcomeView {
     pub kind: String,
@@ -182,7 +183,9 @@ mod tests {
     use super::*;
 
     use shekyl_engine_core::engine::staking_outcomes::Sends;
-    use shekyl_engine_core::{InFlightRecord, InFlightState, ReportedOutcome, StakedBalance};
+    use shekyl_engine_core::{
+        InFlightRecord, InFlightState, ReportedOutcome, ShardProgress, StakedBalance,
+    };
     use shekyl_engine_state::pending_post_block::{
         OutcomeKind, PlanWait, RecordKind, TerminalCause,
     };
@@ -428,6 +431,40 @@ mod tests {
         assert_eq!(quiet.reason, None);
     }
 
+    /// A stake not funded yet reads `gathering`, then `ready_to_fund` when
+    /// its owner's agreement is asked for (SL-D19). The page offers its
+    /// actions by these two words.
+    #[test]
+    fn an_unfunded_stake_says_which_stage_it_is_in() {
+        for (state, word) in [
+            (
+                InFlightState::Gathering {
+                    shards: Some(ShardProgress { held: 3, owed: 7 }),
+                    wait: None,
+                },
+                "gathering",
+            ),
+            (
+                InFlightState::ReadyToFund {
+                    amount: AtomicUnits::from_raw(6_000_000_000),
+                },
+                "ready_to_fund",
+            ),
+        ] {
+            let record = InFlightRecord {
+                kind: RecordKind::Post,
+                state,
+                sends: None,
+                reserved: Some(AtomicUnits::ZERO),
+            };
+            let view = in_flight_view(&record);
+            assert_eq!(view.state, word);
+            assert_eq!(view.reason, state.reason());
+            assert!(view.reason.is_some());
+            assert_eq!(view.funds_return_at, None);
+        }
+    }
+
     /// A plan's endings keep the spellings `staking_info` uses. The panel
     /// shows the engine's sentence; a renamed arm here would disagree with it.
     #[test]
@@ -453,19 +490,27 @@ mod tests {
         }
     }
 
-    /// A stake whose funding never landed (`SINGLE_STAKE_ENTRY.md` SV-Q2)
-    /// held nothing at the persona, so the panel says nothing was set aside.
+    /// A stake whose funding never landed (`SINGLE_STAKE_ENTRY.md` SV-Q2),
+    /// or that ended before it was funded (SL-D11), held nothing at the
+    /// persona, so the panel says nothing was set aside.
     #[test]
     fn an_unfunded_stake_reports_that_nothing_was_held() {
-        let reported = ReportedOutcome {
-            kind: RecordKind::Post,
-            outcome: OutcomeKind::Unfunded,
-            at_height: BlockHeight::from_raw(9),
-            sent: false,
-        };
-        let view = outcome_view(&reported);
-        assert_eq!(view.outcome, "unfunded");
-        assert_eq!(view.funds, "none_held");
-        assert_eq!(view.reason, reported.reason());
+        for (outcome, spelling) in [
+            (OutcomeKind::Unfunded, "unfunded"),
+            (OutcomeKind::Cancelled, "cancelled"),
+            (OutcomeKind::Ungathered, "ungathered"),
+            (OutcomeKind::BalanceShort, "balance_short"),
+        ] {
+            let reported = ReportedOutcome {
+                kind: RecordKind::Post,
+                outcome,
+                at_height: BlockHeight::from_raw(9),
+                sent: false,
+            };
+            let view = outcome_view(&reported);
+            assert_eq!(view.outcome, spelling);
+            assert_eq!(view.funds, "none_held");
+            assert_eq!(view.reason, reported.reason());
+        }
     }
 }
