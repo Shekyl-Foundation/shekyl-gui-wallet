@@ -1,7 +1,8 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
-import { AlertTriangle, Boxes, RefreshCw } from "lucide-react";
+import { AlertTriangle, Boxes, ChevronDown, RefreshCw } from "lucide-react";
 import ShardCard from "./ShardCard";
+import { useDaemon } from "../../context/useDaemon";
 import { useShardPicker } from "../../context/useShardPicker";
 import { useChainConstants } from "../../hooks/useChainConstants";
 import { blocksAsTime, formatSklCompact } from "../../lib/format";
@@ -40,14 +41,22 @@ export default function ShardCoverageGallery({
   const [capNotice, setCapNotice] = useState(false);
   const [visibleCount, setVisibleCount] = useState(GALLERY_PAGE_SIZE);
 
-  /** Reads, and sets state only when the read answers. */
+  const { health, status } = useDaemon();
+  // Both, as `health` outlives the node that gave it and `status` does not.
+  const synced = status?.synced === true && health?.synchronized === true;
+  const latestRead = useRef(0);
+
+  /** Reads, and sets state only when the latest read answers. */
   const fetchList = useCallback(() => {
+    const mine = ++latestRead.current;
     invoke<ShardCoverageList>("list_shards")
       .then((list) => {
+        if (mine !== latestRead.current) return;
         setLoad({ kind: "ready", value: list });
         setVisibleCount(GALLERY_PAGE_SIZE);
       })
       .catch((e: unknown) => {
+        if (mine !== latestRead.current) return;
         setLoad({ kind: "fault", message: String(e) });
       });
   }, []);
@@ -58,9 +67,14 @@ export default function ShardCoverageGallery({
     fetchList();
   }, [fetchList]);
 
+  // Once on arrival, and again when the node finishes syncing: a list read
+  // before that is of a much shorter chain.
+  const arrived = useRef(false);
   useEffect(() => {
+    if (arrived.current && !synced) return;
+    arrived.current = true;
     fetchList();
-  }, [fetchList]);
+  }, [synced, fetchList]);
 
   useEffect(() => {
     if (load.kind === "ready") {
@@ -89,7 +103,7 @@ export default function ShardCoverageGallery({
             <Boxes className="h-5 w-5 text-gold-400" />
             {asSection ? (
               <h2 className="text-sm font-semibold text-purple-200">
-                Archives on the chain
+                Shards on the chain
               </h2>
             ) : (
               <h1 className="text-xl font-bold text-purple-100">Shards</h1>
@@ -97,8 +111,8 @@ export default function ShardCoverageGallery({
           </div>
           <p className="mt-1 text-sm text-purple-300">
             {asSection
-              ? "The chain's frozen archives, from this node. A picture is that archive after the node fetches it."
-              : "Expected SKL per epoch is a ranking hint for the archives you pick — the network does not assign them, and the figure is not a payout. Click a card to toggle it for this session."}
+              ? "The chain's frozen shards, from this node. A picture is that shard after the node fetches it."
+              : "Expected SKL per epoch is a ranking hint for the shards you pick — the network does not assign them, and the figure is not a payout. Click a card to toggle it for this session."}
           </p>
         </div>
         <button
@@ -116,7 +130,7 @@ export default function ShardCoverageGallery({
 
       {selectedCount > 0 && (
         <p className="text-sm text-purple-200">
-          {selectedCount} of {MAX_HOLDINGS_SHARDS} archives selected
+          {selectedCount} of {MAX_HOLDINGS_SHARDS} shards selected
           {load.kind === "ready" && expectedProfitSumAtomic !== null
             ? ` · about ${formatSklCompact(expectedProfitSumAtomic)} SKL / epoch (hint, not a payout)`
             : ""}
@@ -125,7 +139,7 @@ export default function ShardCoverageGallery({
 
       {capNotice && atCap && (
         <p className="text-xs text-amber-200">
-          A bond can hold at most {MAX_HOLDINGS_SHARDS} archives. Deselect
+          A bond can hold at most {MAX_HOLDINGS_SHARDS} shards. Deselect
           one before adding another.
         </p>
       )}
@@ -134,7 +148,7 @@ export default function ShardCoverageGallery({
         <div className="flex items-center justify-between gap-2 rounded-lg border border-red-500/30 bg-red-500/10 px-4 py-3 text-sm text-red-200">
           <span className="flex items-start gap-2">
             <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
-            Could not load archive coverage. {load.message}
+            Could not load shard coverage. {load.message}
           </span>
           <button
             type="button"
@@ -156,13 +170,13 @@ export default function ShardCoverageGallery({
       {load.kind === "ready" && load.value.frozen_count === 0 && (
         <p className="rounded-lg border border-purple-700/40 bg-purple-950/40 px-4 py-6 text-sm text-purple-200">
           {load.value.unfinal_shards.length > 0
-            ? "No frozen archives yet. The chain has closed its first, and it can be kept once it is final."
-            : "No frozen archives yet. Coverage is empty until the chain has frozen segments; this is not a preview of sample data."}
+            ? "No frozen shards yet. The chain has closed its first, and it can be kept once it is final."
+            : "No frozen shards yet. Coverage is empty until the chain has frozen segments; this is not a preview of sample data."}
         </p>
       )}
 
       {load.kind === "ready" && load.value.unfinal_shards.length > 0 && (
-        <UnfinalShards rows={load.value.unfinal_shards} height={load.value.as_of_height} />
+        <UnfinalShards rows={load.value.unfinal_shards} height={synced ? health.height : null} />
       )}
 
       {load.kind === "ready" && load.value.frozen_count > 0 && (
@@ -201,27 +215,50 @@ export default function ShardCoverageGallery({
 }
 
 /**
- * Archives that have closed and are not final yet. They can be neither
- * picked nor drawn, so they are listed with when that changes and not as
- * cards.
+ * Shards that have closed and are not final yet. They can be neither picked
+ * nor drawn, so they are not cards. There can be dozens, so one line says how
+ * many and when the next is final, and opens the list.
+ *
+ * `height` is the chain's, or `null` while the node is away or syncing. Then
+ * a wait is given no time: blocks a node is catching up on arrive much
+ * faster than the chain makes them.
  */
-function UnfinalShards({ rows, height }: { rows: UnfinalShardRow[]; height: number }) {
+function UnfinalShards({ rows, height }: { rows: UnfinalShardRow[]; height: number | null }) {
   const constants = useChainConstants();
+  const [open, setOpen] = useState(false);
+  const finalFrom = (finalHeight: number) => {
+    const blocks = height === null ? 0 : finalHeight - height;
+    const wait =
+      constants !== null && blocks > 0 ? `, in about ${blocksAsTime(blocks, constants.block_spacing)}` : "";
+    return `final from block ${finalHeight.toLocaleString("en-US")}${wait}`;
+  };
+  const next = Math.min(...rows.map((row) => row.final_height));
   return (
-    <section aria-label="Closed, not final yet" className="rounded-lg border border-purple-700/40 px-4 py-3">
-      <h2 className="text-sm font-semibold text-purple-200">Closed, not final yet</h2>
-      <ul className="mt-1 space-y-1 text-sm text-purple-300">
-        {rows.map((row) => {
-          const blocks = row.final_height - height;
-          return (
+    <section aria-label="Closed, not final yet" className="rounded-lg border border-purple-700/40">
+      <button
+        type="button"
+        aria-expanded={open}
+        onClick={() => setOpen((o) => !o)}
+        className="flex w-full items-center justify-between gap-3 px-4 py-3 text-left text-sm text-purple-300"
+      >
+        <span>
+          <span className="font-semibold text-purple-200">
+            {rows.length.toLocaleString("en-US")} {rows.length === 1 ? "shard" : "shards"} closed, not final yet.
+          </span>{" "}
+          {rows.length === 1 ? "It is" : "The next is"} {finalFrom(next)}.
+        </span>
+        <ChevronDown className={`h-4 w-4 shrink-0 transition-transform ${open ? "rotate-180" : ""}`} />
+      </button>
+      {open && (
+        <ul className="space-y-1 px-4 pb-3 text-sm text-purple-300">
+          {rows.map((row) => (
             <li key={row.shard_id}>
-              Archive #{row.shard_id} closed at block {row.closing_height.toLocaleString("en-US")} and is final from
-              block {row.final_height.toLocaleString("en-US")}
-              {constants !== null && blocks > 0 ? `, in about ${blocksAsTime(blocks, constants.block_spacing)}` : ""}.
+              Shard #{row.shard_id} closed at block {row.closing_height.toLocaleString("en-US")} and is{" "}
+              {finalFrom(row.final_height)}.
             </li>
-          );
-        })}
-      </ul>
+          ))}
+        </ul>
+      )}
     </section>
   );
 }

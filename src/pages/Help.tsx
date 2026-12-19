@@ -207,7 +207,7 @@ export default function Help() {
               return funds to this wallet, unstake (the wallet releases the
               bond when its cooldown ends), and collect the released
               collateral. The Staking page lists the chain's frozen
-              archives, the same ones as the Shards page, and shows{" "}
+              shards, the same ones as the Shards page, and shows{" "}
               <strong>network-wide</strong> stats when a daemon is connected.
             </p>
           </div>
