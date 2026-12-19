@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { formatSkl, SKL_DECIMALS } from "../../lib/format";
-import { ProofNoticeLine, type ProofNotice } from "./notice";
+import { ProofFileHint, ProofNoticeLine, type ProofNotice } from "./notice";
 import { useProofRun } from "./useProofRun";
 import { useDaemon } from "../../context/useDaemon";
 import { addressPlaceholder } from "../../lib/addressDisplay";
@@ -57,8 +57,7 @@ export default function PaymentProof() {
   const [txid, setTxid] = useState("");
   const [address, setAddress] = useState("");
   const [message, setMessage] = useState("");
-  const [proof, setProof] = useState("");
-  const { notice, busy, edit, run } = useProofRun(setProof);
+  const { notice, busy, edit, run } = useProofRun();
 
   return (
     <div className="card space-y-2">
@@ -105,16 +104,17 @@ export default function PaymentProof() {
           disabled={busy || txid.length === 0 || address.length === 0}
           onClick={() =>
             void run(async () => {
-              const result = await invoke<{ proof: string; direction: string }>("get_tx_proof", {
+              const result = await invoke<{ path: string | null; direction: string }>("get_tx_proof", {
                 txid,
                 address,
                 message,
               });
+              if (result.path === null) return { notice: null };
               return {
-                proof: result.proof,
+                saved: true,
                 notice: {
                   kind: "ready",
-                  text: `Payment proof created for ${paymentDirection(result.direction)}. Share the string below only with the person who must see it. An outbound proof also reveals the transaction key.`,
+                  text: `Payment proof for ${paymentDirection(result.direction)} saved to ${result.path}. Share it only with the person who must see it. An outbound proof also reveals the transaction key.`,
                 },
               };
             })
@@ -125,28 +125,18 @@ export default function PaymentProof() {
         <button
           type="button"
           className="btn btn-ghost"
-          disabled={busy || txid.length === 0 || address.length === 0 || proof.length === 0}
+          disabled={busy || txid.length === 0 || address.length === 0}
           onClick={() =>
             void run(async () => {
-              const result = await invoke<TxCheck>("check_tx_proof", { txid, address, proof, message });
-              return { notice: checkedPayment(result) };
+              const result = await invoke<TxCheck | null>("check_tx_proof", { txid, address, message });
+              return { notice: result && checkedPayment(result) };
             })
           }
         >
           Check payment
         </button>
       </div>
-      <div className="space-y-1.5">
-        <label className="text-xs font-medium text-purple-200" htmlFor="payment-proof">
-          Payment proof
-        </label>
-        <textarea
-          id="payment-proof"
-          className="input min-h-28 font-mono text-xs"
-          value={proof}
-          onChange={edit(setProof)}
-        />
-      </div>
+      <ProofFileHint />
       <ProofNoticeLine notice={notice} />
     </div>
   );

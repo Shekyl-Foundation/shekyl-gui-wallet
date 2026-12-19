@@ -70,6 +70,7 @@ mod multisig;
 mod node_commands;
 mod node_launch;
 mod node_link;
+mod proof_file;
 mod proofs;
 mod receiving;
 mod remote_node;

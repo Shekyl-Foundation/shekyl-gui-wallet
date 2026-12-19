@@ -2,6 +2,13 @@
 
 ## [Unreleased]
 
+- **A proof is a file.** Proving a payment or a reserve asks where to save
+  the proof and writes a new file that only your account can read; a file
+  that is already there is never replaced. Checking asks for the file. The
+  proof itself is no longer shown or pasted: a reserve proof can run to a
+  million characters. A file that is the other kind of proof, or was damaged
+  on its way, is said for what it is. Paired with shekyl-core's armored
+  proofs, so a proof made by alpha.13 or earlier no longer reads.
 - **The Shards page says why a closed archive has no picture.** One that is
   not final yet names the block it can be drawn from; one nobody holds says
   so; one whose holders did not serve it says how many were tried, in how
