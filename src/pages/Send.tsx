@@ -16,9 +16,8 @@ import {
   DEFAULT_TIER,
   isSendError,
   RELEASE_FAILED_ADVICE,
-  HELD_ADVICE,
-  IN_FLIGHT_ADVICE,
   sendErrorMessage,
+  submitFailureWords,
   verdictNotSaved,
 } from "../types/send";
 import { PAYMENT_URI_SCHEME, type ParsedPaymentUri } from "../types/receiving";
@@ -306,7 +305,7 @@ export default function Send() {
         // locked: stay in review with it, so the person confirms again once
         // the cause is fixed, or cancels to release it. Leaving the page
         // releases it too.
-        setError(`${e.message} ${HELD_ADVICE}`);
+        setError(submitFailureWords(e));
         enterPhase("review");
         return;
       }
@@ -314,14 +313,14 @@ export default function Send() {
         // Ambiguous or still pending on the network: the engine keeps the
         // reservation so a retry cannot double-spend. It is no longer ours.
         owned.current = null;
-        setError(`${e.message} ${IN_FLIGHT_ADVICE}`);
+        setError(submitFailureWords(e));
         setBuilt(null);
         enterPhase("compose");
         return;
       }
       // Anything else: the engine has released the funds; start over.
       owned.current = null;
-      setError(sendErrorMessage(e));
+      setError(submitFailureWords(e));
       setBuilt(null);
       enterPhase("compose");
     }

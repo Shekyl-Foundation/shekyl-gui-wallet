@@ -9,6 +9,11 @@
   try again shortly. Archives that have closed and are not final are listed
   with when they become final, and an archive's served count that the node
   has not made reads "not counted yet", not 0.
+- **A refused send says what to do about it.** Every refusal read "Confirm
+  to try again", which met the same refusal when the wallet or its node was
+  behind. The Send page now says what to wait for, or that the payment is
+  over and its funds are released, or to check Transactions first when
+  another transaction already spends the same money.
 - Build: the wallet's library is an rlib only, so `cargo test` no longer
   writes two builds of it to one file; CI fails on such a collision.
 - **The wallet follows the chain, and answers from it only at the tip.**
