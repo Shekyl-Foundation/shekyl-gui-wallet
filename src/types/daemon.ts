@@ -262,7 +262,7 @@ export interface StakingView {
   recovery_pending_reopen: boolean;
   /**
    * Staking actions still outstanding. Empty means none. `kind` is `stake`,
-   * `claim`, `drain`, or `exit`; `state` is `gathering`, `ready_to_fund`,
+   * `claim`, `drain`, or `exit`; `state` is `gathering`, `ready`,
    * `pending`, `dispatched`, `refused`, `expired`, or `held`. An unknown string is shown as itself.
    */
   in_flight: InFlightView[];

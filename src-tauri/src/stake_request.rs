@@ -163,7 +163,9 @@ impl From<shekyl_engine_core::StakeOutcome> for StakeOutcome {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use shekyl_engine_core::{NothingToBond, OpenStakeError, SendError, StakeError, UnstakeError};
+    use shekyl_engine_core::{
+        NothingToBond, OpenStakeError, SendError, StageMismatch, StageNow, StageVerb, StakeError,
+    };
     use shekyl_types::BlockHeight;
 
     /// A refusal keeps the contract's code and data, which the page reads to
@@ -246,16 +248,21 @@ mod tests {
             GatedError::from_rpc(short.into()).data.as_ref(),
             Some(&wire["funds_short"])
         );
-        for (refused, name) in [
-            (OpenStakeError::NoneOpen.into(), "none_open"),
-            (OpenStakeError::Superseded.into(), "superseded"),
-            (OpenStakeError::AlreadyFunded.into(), "already_funded"),
-            (UnstakeError::NotFunded.into(), "not_funded"),
+        assert_eq!(
+            GatedError::from_rpc(OpenStakeError::Superseded.into()).code,
+            wire["superseded"].as_str()
+        );
+        for (stage, verb, name) in [
+            (StageNow::Idle, Some(StageVerb::Stake), "none_open"),
+            (StageNow::Idle, None, "returning"),
+            (StageNow::Gathering, Some(StageVerb::Cancel), "not_funded"),
+            (StageNow::Pending, Some(StageVerb::Unstake), "funded"),
+            (StageNow::Dispatched, None, "signed"),
         ] {
-            assert_eq!(
-                GatedError::from_rpc(refused).code,
-                wire["open_refusals"][name].as_str()
-            );
+            let refused =
+                GatedError::from_rpc(OpenStakeError::from(StageMismatch { stage, verb }).into());
+            assert_eq!(refused.code, Some("STAKE_STAGE_MISMATCH"));
+            assert_eq!(refused.data.as_ref(), Some(&wire["stage_mismatch"][name]));
         }
 
         let choices = wire["choices"].as_array().expect("a list");

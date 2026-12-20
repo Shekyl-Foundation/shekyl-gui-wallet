@@ -188,7 +188,7 @@ mod tests {
     /// Red edit: put the raw error in the sentence.
     #[test]
     fn a_stake_that_cannot_load_is_refused_in_the_contracts_words() {
-        let source = std::io::Error::other("/wallets/alice.wallet.pending: version 20, not 21");
+        let source = std::io::Error::other("/wallets/alice.wallet.pscan: the seal does not open");
         let shown = open_refused(PScanStartError::LoadFailed(Box::new(source)));
         assert!(shown.starts_with("This wallet was not opened: "), "{shown}");
         for inner in ["/wallets", "P-scan", "fail-closed"] {

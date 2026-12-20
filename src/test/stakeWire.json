@@ -23,11 +23,13 @@
     "admissible_height": null
   },
   "stake": { "slot": 0, "shard": [3, 11], "state": "gathering" },
-  "open_refusals": {
-    "none_open": "STAKE_NONE_OPEN",
-    "superseded": "STAKE_SUPERSEDED",
-    "already_funded": "STAKE_ALREADY_FUNDED",
-    "not_funded": "STAKE_NOT_FUNDED"
+  "superseded": "STAKE_SUPERSEDED",
+  "stage_mismatch": {
+    "none_open": { "stage": "idle", "verb": "stake" },
+    "returning": { "stage": "idle", "verb": null },
+    "not_funded": { "stage": "gathering", "verb": "stake_cancel" },
+    "funded": { "stage": "pending", "verb": "unstake" },
+    "signed": { "stage": "dispatched", "verb": null }
   },
   "funds_short": { "required": "6760000000", "shortfall": "250000000" },
   "nothing_to_bond": {

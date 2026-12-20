@@ -50,11 +50,10 @@ export interface StakeResult {
 export const STAKE_NOTHING_TO_BOND = "STAKE_NOTHING_TO_BOND";
 export const STAKE_AMOUNT_CANNOT_BOND = "STAKE_AMOUNT_CANNOT_BOND";
 export const INSUFFICIENT_FUNDS = "INSUFFICIENT_FUNDS";
-export const STAKE_NOT_FUNDED = "STAKE_NOT_FUNDED";
-export const STAKE_ALREADY_FUNDED = "STAKE_ALREADY_FUNDED";
-export const STAKE_NONE_OPEN = "STAKE_NONE_OPEN";
+/** A staking action used at another stage: `data` is `{ stage, verb }`. */
+export const STAKE_STAGE_MISMATCH = "STAKE_STAGE_MISMATCH";
 export const STAKE_SUPERSEDED = "STAKE_SUPERSEDED";
 
 /** The states of a stake not yet funded, as `get_staking_view` names them. */
 export const GATHERING = "gathering";
-export const READY_TO_FUND = "ready_to_fund";
+export const READY = "ready";

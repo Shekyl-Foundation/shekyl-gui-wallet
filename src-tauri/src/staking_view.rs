@@ -57,7 +57,7 @@ pub struct StakingView {
 }
 
 /// One outstanding staking record. `kind` and `state` are open strings:
-/// `stake` / `claim` / `drain` / `exit`, and `gathering` / `ready_to_fund` /
+/// `stake` / `claim` / `drain` / `exit`, and `gathering` / `ready` /
 /// `pending` / `dispatched` / `refused` / `expired` / `held`. An unknown value is shown as itself.
 /// Its `Debug` redacts `reserved`, as core's `InFlightRecord` does.
 #[derive(PartialEq, Eq, Serialize)]
@@ -101,7 +101,7 @@ impl std::fmt::Debug for InFlightView {
 /// How one kind of staking action last ended (WR-Q2). `outcome` is an open
 /// string: `rejected`, `expired`, `ended_unconfirmed`, `spent_elsewhere`,
 /// `withdrawn`, `unbondable`, `waited_out`, `unfunded`, `cancelled`,
-/// `ungathered`, or `balance_short`.
+/// `unheld`, or `balance-short`.
 #[derive(Debug, PartialEq, Eq, Serialize)]
 pub struct StakingOutcomeView {
     pub kind: String,
@@ -431,7 +431,7 @@ mod tests {
         assert_eq!(quiet.reason, None);
     }
 
-    /// A stake not funded yet reads `gathering`, then `ready_to_fund` when
+    /// A stake not funded yet reads `gathering`, then `ready` when
     /// its owner's agreement is asked for (SL-D19). The page offers its
     /// actions by these two words.
     #[test]
@@ -445,10 +445,10 @@ mod tests {
                 "gathering",
             ),
             (
-                InFlightState::ReadyToFund {
+                InFlightState::Ready {
                     amount: AtomicUnits::from_raw(6_000_000_000),
                 },
-                "ready_to_fund",
+                "ready",
             ),
         ] {
             let record = InFlightRecord {
@@ -498,8 +498,8 @@ mod tests {
         for (outcome, spelling) in [
             (OutcomeKind::Unfunded, "unfunded"),
             (OutcomeKind::Cancelled, "cancelled"),
-            (OutcomeKind::Ungathered, "ungathered"),
-            (OutcomeKind::BalanceShort, "balance_short"),
+            (OutcomeKind::Unheld, "unheld"),
+            (OutcomeKind::BalanceShort, "balance-short"),
         ] {
             let reported = ReportedOutcome {
                 kind: RecordKind::Post,

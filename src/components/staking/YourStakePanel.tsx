@@ -11,7 +11,7 @@ import { catchingUp, catchingUpWords, type CatchingUp } from "../../lib/catching
 import { contractSentence } from "../../lib/errors";
 import OpenStake from "./OpenStake";
 import type { InFlightView, StakingView } from "../../types/daemon";
-import { GATHERING, READY_TO_FUND } from "../../types/staking";
+import { GATHERING, READY } from "../../types/staking";
 
 /**
  * Load state for the WI-RPC-1 staking read (GUI-PR3b).
@@ -155,7 +155,7 @@ export default function YourStakePanel({ refreshKey, mayWait = false }: YourStak
 
 /** A stake saved and not paid for yet: its shards are being fetched, or it asks. */
 function waitsForFunds(row: InFlightView): boolean {
-  return row.state === GATHERING || row.state === READY_TO_FUND;
+  return row.state === GATHERING || row.state === READY;
 }
 
 /** A staker always has its holdings to show; anyone else, only its work. */
@@ -260,13 +260,16 @@ function StakeHoldings({ view }: { view: StakingView }) {
  * an amount, nothing (a zero-fee reward claim reserves no inputs), or not
  * yet known, before the staking scan has run. Three distinct sentences: a
  * record whose amount cannot be read is never shown as holding nothing.
+ *
+ * A stake that sets nothing aside says nothing here: its state already says
+ * whether it was paid for, and "nothing" beside "paid for" reads as a loss.
  */
-function setAside(reserved: string | null): string {
+function setAside({ kind, reserved }: InFlightView): string | null {
   if (reserved == null) {
     return "What it sets aside is known once the staking scan has run.";
   }
   if (atomicAmount(reserved) === 0n) {
-    return "Nothing is set aside for it.";
+    return kind === "stake" ? null : "Nothing is set aside for it.";
   }
   return `${formatSklCompact(reserved)} SKL is set aside for it.`;
 }
@@ -298,7 +301,7 @@ function StakeWork({ view, ...changes }: { view: StakingView } & StakeChanges) {
                 {row.reason && (
                   <p className="mt-1 text-purple-200">{row.reason}</p>
                 )}
-                <p className="mt-1 text-purple-200">{setAside(row.reserved)}</p>
+                {setAside(row) && <p className="mt-1 text-purple-200">{setAside(row)}</p>}
                 {(row.attempts > 0 || row.funds_return_at != null) && (
                   <p className="mt-1 text-purple-300">
                     {row.attempts === 1 && "Sent once."}
@@ -307,7 +310,7 @@ function StakeWork({ view, ...changes }: { view: StakingView } & StakeChanges) {
                       `${row.attempts > 0 ? " " : ""}Decided when the wallet's scan reaches block ${row.funds_return_at.toLocaleString()}.`}
                   </p>
                 )}
-                {waitsForFunds(row) && <OpenStake asks={row.state === READY_TO_FUND} {...changes} />}
+                {waitsForFunds(row) && <OpenStake asks={row.state === READY} {...changes} />}
               </li>
             ))}
           </ul>
@@ -367,7 +370,7 @@ function stateLabel({ kind, state }: InFlightView): string {
   switch (state) {
     case GATHERING:
       return "fetching its shards, nothing sent yet";
-    case READY_TO_FUND:
+    case READY:
       return "needs your agreement";
     case "pending":
       return kind === "stake" ? "paid for, bond not posted yet" : "not sent yet";

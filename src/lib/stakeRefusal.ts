@@ -2,11 +2,9 @@ import { describeError } from "./errors";
 import { blocksAsTime, formatSklExact } from "./format";
 import {
   INSUFFICIENT_FUNDS,
-  STAKE_ALREADY_FUNDED,
   STAKE_AMOUNT_CANNOT_BOND,
-  STAKE_NONE_OPEN,
-  STAKE_NOT_FUNDED,
   STAKE_NOTHING_TO_BOND,
+  STAKE_STAGE_MISMATCH,
   STAKE_SUPERSEDED,
 } from "../types/staking";
 import { SHARD_NOT_FINAL, SHARD_STILL_OPEN } from "../types/shards";
@@ -68,14 +66,10 @@ export function stakeRefusalWords(err: unknown, at: "quote" | "stake", clock: Ch
         : "Your balance does not cover this stake. It must cover more than the amount shown";
       return `${short}: the amount, the largest privacy amount that can be drawn, and the network fee. Nothing was sent. Stake less, or wait until more of your SKL can be spent.`;
     }
-    case STAKE_NONE_OPEN:
-      return "No stake is waiting to be paid for. It was cancelled, or it ended by itself: \"Recently ended\" under Your stake says how.";
+    case STAKE_STAGE_MISMATCH:
+      return stageWords(data) ?? describeError(err);
     case STAKE_SUPERSEDED:
       return "This stake was replaced after these terms were shown. Nothing was agreed to. See the terms of the one that waits now.";
-    case STAKE_ALREADY_FUNDED:
-      return "This stake has already been paid for, so it cannot be cancelled. Unstake withdraws it.";
-    case STAKE_NOT_FUNDED:
-      return "This stake has not been paid for yet, so there is nothing to unstake. Cancel it under Your stake.";
     case SHARD_STILL_OPEN:
       return typeof data.shard_id === "number"
         ? `Shard ${data.shard_id} has not closed yet. Nothing was sent. Take it out of your choice.`
@@ -87,5 +81,26 @@ export function stakeRefusalWords(err: unknown, at: "quote" | "stake", clock: Ch
     case null:
     default:
       return describeError(err);
+  }
+}
+
+/**
+ * What applies to the stake instead, by this app's own buttons. The contract
+ * names its method in `verb`, or `null` when there is nothing to do but wait.
+ */
+function stageWords({ stage, verb }: Record<string, unknown>): string | null {
+  switch (verb) {
+    case "stake":
+      return "No stake is waiting to be paid for. It was cancelled, or it ended by itself: \"Recently ended\" under Your stake says how.";
+    case "stake_cancel":
+      return "This stake has not been paid for yet, so there is nothing to unstake. Cancel it under Your stake.";
+    case "unstake":
+      return "This stake has already been paid for, so it cannot be cancelled. Unstake withdraws it.";
+    case null:
+      return stage === "idle"
+        ? "No stake is waiting to be paid for. What the last one set aside is still on its way back to your balance."
+        : "This stake has been paid for and its bond is signed. Wait until the bond confirms or ends.";
+    default:
+      return null;
   }
 }

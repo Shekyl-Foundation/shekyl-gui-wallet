@@ -89,7 +89,7 @@ describe("a stake that waits to be paid for", () => {
   // Red edit: agree without showing the terms, or agree to another amount.
   it("shows the terms again before it asks, and agrees to the amount shown", async () => {
     const user = userEvent.setup();
-    let state = "ready_to_fund";
+    let state = "ready";
     const asked = wallet(() => viewOf(state), {
       stake_quote: () => WIRE.quote,
       stake_confirm: () => {
@@ -112,10 +112,30 @@ describe("a stake that waits to be paid for", () => {
     ]);
   });
 
+  // The wallet pays a while after the agreement, and until then the row still
+  // reads as asking. Red edit: say nothing in between.
+  it("says the agreement was taken while the wallet is still sending", async () => {
+    const user = userEvent.setup();
+    wallet(() => viewOf("ready"), { stake_quote: () => WIRE.quote, stake_confirm: () => null });
+    render(panel());
+    await user.click(await screen.findByRole("button", { name: "See the terms" }));
+    await user.click(await screen.findByRole("button", { name: "Pay for this stake" }));
+    expect(await screen.findByText(/^You agreed, and the wallet is sending the SKL/)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "See the terms" })).toBeEnabled();
+  });
+
+  // Red edit: say "Nothing is set aside for it" of a stake just paid for.
+  it.each(["gathering", "ready", "pending"])("does not say a stake that is %s sets nothing aside", async (state) => {
+    wallet(() => viewOf(state));
+    render(panel());
+    expect(await screen.findByText(/^Stake — /)).toBeInTheDocument();
+    expect(screen.queryByText(/Nothing is set aside/)).not.toBeInTheDocument();
+  });
+
   // Red edit: keep the old terms, and the person agrees into the same refusal.
   it("puts the terms away when the fee rose under them", async () => {
     const user = userEvent.setup();
-    wallet(() => viewOf("ready_to_fund"), {
+    wallet(() => viewOf("ready"), {
       stake_quote: () => WIRE.quote,
       stake_confirm: () =>
         rejected({
@@ -134,9 +154,9 @@ describe("a stake that waits to be paid for", () => {
   // Red edit: keep the old terms on the page, to be agreed to again.
   it("puts the terms away when another stake took this one's place", async () => {
     const user = userEvent.setup();
-    wallet(() => viewOf("ready_to_fund"), {
+    wallet(() => viewOf("ready"), {
       stake_quote: () => WIRE.quote,
-      stake_confirm: () => rejected({ code: WIRE.open_refusals.superseded, message: "look again", data: null }),
+      stake_confirm: () => rejected({ code: WIRE.superseded, message: "look again", data: null }),
     });
     render(panel());
     await user.click(await screen.findByRole("button", { name: "See the terms" }));
@@ -150,7 +170,7 @@ describe("a stake that waits to be paid for", () => {
   // the market's terms.
   it("does not ask for agreement to a stake that keeps every shard", async () => {
     const user = userEvent.setup();
-    wallet(() => viewOf("ready_to_fund"), {
+    wallet(() => viewOf("ready"), {
       stake_quote: () => ({ ...WIRE.quote, posture: "support_complete_tree", shard: [] }),
     });
     render(panel());
@@ -181,7 +201,7 @@ describe("a stake that waits to be paid for", () => {
   // Red edit: leave the page as it was, and the button asks again.
   it("says the cancel worked while the node is away", async () => {
     const user = userEvent.setup();
-    let read: () => unknown = () => viewOf("ready_to_fund");
+    let read: () => unknown = () => viewOf("ready");
     wallet(() => read(), { stake_cancel: () => null });
     const { rerender } = render(panel());
     const button = await cancel();

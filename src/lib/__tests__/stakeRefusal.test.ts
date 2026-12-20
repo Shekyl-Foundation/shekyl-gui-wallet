@@ -55,12 +55,14 @@ describe("stakeRefusalWords", () => {
   // Red edit: show the contract's sentence, which says "release" for this
   // app's Unstake.
   it("names this app's button for a stake at another stage", () => {
-    const { none_open, superseded, already_funded, not_funded } = WIRE.open_refusals;
-    const words = (code: string) => stakeRefusalWords(refused(code), "stake", CLOCK);
-    expect(words(superseded)).toMatch(/^This stake was replaced .* Nothing was agreed to/);
-    expect(words(none_open)).toMatch(/^No stake is waiting to be paid for/);
-    expect(words(already_funded)).toMatch(/Unstake withdraws it/);
+    const { none_open, returning, not_funded, funded, signed } = WIRE.stage_mismatch;
+    const words = (data: object) => stakeRefusalWords(refused("STAKE_STAGE_MISMATCH", data), "stake", CLOCK);
+    expect(words(none_open)).toMatch(/^No stake is waiting to be paid for.*Recently ended/);
+    expect(words(returning)).toMatch(/still on its way back to your balance/);
     expect(words(not_funded)).toMatch(/Cancel it under Your stake/);
+    expect(words(funded)).toMatch(/Unstake withdraws it/);
+    expect(words(signed)).toMatch(/Wait until the bond confirms or ends/);
+    expect(stakeRefusalWords(refused(WIRE.superseded), "stake", CLOCK)).toMatch(/^This stake was replaced .* Nothing was agreed to/);
   });
 
   // Red edit: show the contract's sentence, which names no shard.
