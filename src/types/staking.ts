@@ -22,6 +22,8 @@ export interface StakeQuote {
   release_fee: string;
   /** Collecting the released bond. The stake carries it, as it does the other two. */
   collect_fee: string;
+  /** The least fee of the send that funds the stake, paid beside `amount`. Spending several coins costs more. */
+  funding_fee: string;
   amount: string;
   padding_min: string;
   padding_max: string;

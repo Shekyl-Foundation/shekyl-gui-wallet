@@ -61,14 +61,14 @@ export default function StakeTerms({
           passed, counted from the start of the last epoch you served.
         </Term>
         <Term name="Fees">
-          {formatSklExact(quote.post_fee)} SKL to post the bond, then {formatSklExact(quote.release_fee)} SKL
-          to release it and {formatSklExact(quote.collect_fee)} SKL to collect it when you stop, at today&apos;s
-          rate.
+          At today&apos;s rate: {formatSklExact(quote.post_fee)} SKL to post the bond, then{" "}
+          {formatSklExact(quote.release_fee)} SKL to release it and {formatSklExact(quote.collect_fee)} SKL to
+          collect it when you stop. The stake carries all three, because your staking balance pays them.
         </Term>
         <Term name="Sent now">
           {formatSklExact(quote.amount)} SKL, plus a privacy amount between {formatSklExact(quote.padding_min)} and{" "}
-          {formatSklExact(quote.padding_max)} SKL and the network fee of the send. The privacy amount is drawn at
-          random. It stays yours inside the stake, as does anything the bond and the fees do not use.
+          {formatSklExact(quote.padding_max)} SKL. Sending it costs {formatSklExact(quote.funding_fee)} SKL at
+          today&apos;s rate, or more if it takes several of your coins. The privacy amount is drawn at random. It stays yours inside the stake, as does anything the bond and the fees do not use.
         </Term>
         <Term name="Your duty">
           Keep this wallet open and online, so it can serve these shards over Tor. A shard that misses{" "}
