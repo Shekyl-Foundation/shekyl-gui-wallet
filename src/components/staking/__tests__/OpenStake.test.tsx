@@ -112,18 +112,6 @@ describe("a stake that waits to be paid for", () => {
     ]);
   });
 
-  // The wallet pays a while after the agreement, and until then the row still
-  // reads as asking. Red edit: say nothing in between.
-  it("says the agreement was taken while the wallet is still sending", async () => {
-    const user = userEvent.setup();
-    wallet(() => viewOf("ready"), { stake_quote: () => WIRE.quote, stake_confirm: () => null });
-    render(panel());
-    await user.click(await screen.findByRole("button", { name: "See the terms" }));
-    await user.click(await screen.findByRole("button", { name: "Pay for this stake" }));
-    expect(await screen.findByText(/^You agreed, and the wallet is sending the SKL/)).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "See the terms" })).toBeEnabled();
-  });
-
   // Red edit: say "Nothing is set aside for it" of a stake just paid for.
   it.each(["gathering", "ready", "pending"])("does not say a stake that is %s sets nothing aside", async (state) => {
     wallet(() => viewOf(state));

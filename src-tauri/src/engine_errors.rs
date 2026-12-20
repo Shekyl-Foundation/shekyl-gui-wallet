@@ -326,9 +326,9 @@ mod tests {
         });
         assert_eq!(refusal.kind, OpenRefusalKind::Other);
         let said = refusal.message;
-        assert!(said.contains("main.wallet.pending"), "{said}");
-        assert!(said.contains("Do not move or delete it"), "{said}");
-        assert!(!said.contains("/home/user"), "{said}");
+        assert!(said.contains("main.wallet.pending"));
+        assert!(said.contains("Do not move or delete it"));
+        assert!(!said.contains("/home/user"));
     }
 
     /// An open failure reads as the contract's remedy for its cause, not the

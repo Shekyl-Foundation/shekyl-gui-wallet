@@ -35,9 +35,6 @@ export default function OpenStake({
   const [quote, setQuote] = useState<StakeQuote | null>(null);
   const [busy, setBusy] = useState<"quoting" | "confirming" | "cancelling" | null>(null);
   const [error, setError] = useState<string | null>(null);
-  // Agreed to here. The wallet sends on its own, so the row reads as it did
-  // until that is done, and would seem to ask again.
-  const [agreed, setAgreed] = useState(false);
 
   const run = async (doing: NonNullable<typeof busy>, work: () => Promise<void>) => {
     if (busy !== null) return;
@@ -61,7 +58,6 @@ export default function OpenStake({
     run("confirming", async () => {
       await invoke("stake_confirm", { amount });
       setQuote(null);
-      setAgreed(true);
       onChanged();
     });
   const onCancel = () =>
@@ -103,12 +99,6 @@ export default function OpenStake({
           Cancel this stake
         </button>
       </div>
-      {asks && agreed && quote === null && !error && (
-        <p role="status" className="text-emerald-200">
-          You agreed, and the wallet is sending the SKL. This can take a few minutes. If it still asks after that, see
-          the terms again: they may have changed.
-        </p>
-      )}
       {error && (
         <p role="alert" className="text-red-300">
           {error}
