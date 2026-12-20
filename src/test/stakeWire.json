@@ -13,6 +13,7 @@
     "post_fee": "400000000",
     "release_fee": "4100000000",
     "collect_fee": "2600000000",
+    "funding_fee": "10000000",
     "amount": "8600000000",
     "padding_min": "1",
     "padding_max": "749999999",
