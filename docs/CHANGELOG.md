@@ -2,6 +2,12 @@
 
 ## [Unreleased]
 
+- **A send your node takes but has not checked yet reads as delivered.**
+  A node that is behind the chain, or busy, now keeps a send and checks it
+  in its turn. The Send page says the transaction reached your node and that
+  it need not be sent again, with what Tor meant for it as for an accepted
+  send. The wallet collects the node's answer itself. Paired with
+  shekyl-core #1944.
 - **A proof is a file.** Proving a payment or a reserve asks where to save
   the proof and writes a new file that only your account can read; a file
   that is already there is never replaced. Checking asks for the file. The

@@ -5300,6 +5300,7 @@ dependencies = [
  "shekyl-curve-tree",
  "shekyl-p-store",
  "shekyl-types",
+ "socket2",
  "subtle",
  "tokio",
 ]
