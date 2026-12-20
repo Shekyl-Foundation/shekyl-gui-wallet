@@ -454,7 +454,8 @@ Staking runs on the Engine wallet backend, from the Staking page:
 - **Stake** — enter an amount and your password. One step funds your
   archival persona from this wallet and plans its first bond; the bond is
   posted at its scheduled block once the funding confirms, not at once. If
-  the amount cannot pay for a bond and its fees, the wallet says how much
+  the amount cannot pay for a bond and the fees of posting, releasing and
+  collecting it, the wallet says how much
   more is needed and sends nothing. If no shards can be assigned to you
   yet, it says so and sends nothing.
 - **Your stake** shows your staked balance — bonded collateral (confirmed

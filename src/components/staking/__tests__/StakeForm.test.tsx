@@ -77,7 +77,7 @@ describe("StakeForm", () => {
     const asked = wallet();
     renderForm();
     expect(seeTerms()).toBeDisabled();
-    await user.type(screen.getByLabelText("Amount to stake (SKL)"), "6.5");
+    await user.type(screen.getByLabelText("Amount to stake (SKL)"), "9");
     await user.click(seeTerms());
     await terms();
 
@@ -107,14 +107,14 @@ describe("StakeForm", () => {
     const asked = wallet();
     const onStaked = vi.fn();
     renderForm(onStaked);
-    await user.type(screen.getByLabelText("Amount to stake (SKL)"), "6.5");
+    await user.type(screen.getByLabelText("Amount to stake (SKL)"), "9");
     await user.click(seeTerms());
     await terms();
     await user.type(screen.getByLabelText("Wallet password"), "pw");
     await user.click(screen.getByRole("button", { name: "Stake on these terms" }));
     expect(await screen.findByText(/Stake sent \(slot 0/)).toBeInTheDocument();
     expect(screen.getByText("3, 11")).toBeInTheDocument();
-    expect(asked.stakes).toEqual([{ shard: [3, 11], amount: "6000000000", password: "pw" }]);
+    expect(asked.stakes).toEqual([{ shard: [3, 11], amount: "8600000000", password: "pw" }]);
     expect(onStaked).toHaveBeenCalledOnce();
   });
 
@@ -122,7 +122,7 @@ describe("StakeForm", () => {
     const user = userEvent.setup();
     wallet();
     renderForm();
-    await user.type(screen.getByLabelText("Amount to stake (SKL)"), "6.5");
+    await user.type(screen.getByLabelText("Amount to stake (SKL)"), "9");
     await user.click(seeTerms());
     const shown = await terms();
     await waitFor(() => expect(shown).toHaveTextContent(/20,000 blocks \(about 28 days\) has passed, counted from the start of the last epoch you served/));
@@ -130,8 +130,8 @@ describe("StakeForm", () => {
       /0\.006 GB on this computer/,
       /2 shards/,
       /1\.5 SKL is locked/,
-      /0\.4 SKL to post the bond, and 4\.1 SKL to release it/,
-      /6 SKL, plus a privacy amount between 0\.000000001 and 0\.749999999 SKL/,
+      /0\.4 SKL to post the bond, then 4\.1 SKL to release it and 2\.6 SKL to collect it when you stop/,
+      /8\.6 SKL, plus a privacy amount between 0\.000000001 and 0\.749999999 SKL/,
       /misses 3 of its last 5 checked epochs loses its share/,
       /returns change to this wallet/,
     ]) {
@@ -147,7 +147,7 @@ describe("StakeForm", () => {
     let stake: () => unknown = () => rejected("incorrect password");
     wallet({ quote: () => ({ ...QUOTE, admissible_height: 20_000 }), stake: () => stake() });
     renderForm();
-    await user.type(screen.getByLabelText("Amount to stake (SKL)"), "6.5");
+    await user.type(screen.getByLabelText("Amount to stake (SKL)"), "9");
     await user.click(seeTerms());
     const shown = await terms();
     await user.type(screen.getByLabelText("Wallet password"), "pw");
@@ -171,7 +171,7 @@ describe("StakeForm", () => {
     let quote: StakeQuote = { ...QUOTE, admissible_height: 20_000 };
     wallet({ quote: () => quote });
     renderForm();
-    await user.type(screen.getByLabelText("Amount to stake (SKL)"), "6.5");
+    await user.type(screen.getByLabelText("Amount to stake (SKL)"), "9");
     await user.click(seeTerms());
     const shown = await terms();
     expect(within(shown).getByText("Not known yet.")).toBeInTheDocument();
@@ -218,7 +218,7 @@ describe("StakeForm", () => {
     let refusal: string | object = "incorrect password";
     wallet({ stake: () => rejected(refusal) });
     renderForm();
-    await user.type(screen.getByLabelText("Amount to stake (SKL)"), "6.5");
+    await user.type(screen.getByLabelText("Amount to stake (SKL)"), "9");
     await user.click(seeTerms());
     await terms();
     await user.type(screen.getByLabelText("Wallet password"), "pw");
@@ -243,7 +243,7 @@ describe("StakeForm", () => {
     let answer: (value: unknown) => void = () => {};
     const asked = wallet({ stake: () => new Promise((resolve) => (answer = resolve)) });
     renderForm();
-    await user.type(screen.getByLabelText("Amount to stake (SKL)"), "6.5");
+    await user.type(screen.getByLabelText("Amount to stake (SKL)"), "9");
     await user.click(seeTerms());
     await terms();
     await user.type(screen.getByLabelText("Wallet password"), "pw");
@@ -260,7 +260,7 @@ describe("StakeForm", () => {
     const spies = (["log", "info", "warn", "error", "debug"] as const).map((m) => vi.spyOn(console, m));
     wallet({ stake: () => rejected({ code: "SHARD_NOT_FINAL", message: "shard 3", data: { shard_id: 3, final_height: 5 } }) });
     renderForm();
-    await user.type(screen.getByLabelText("Amount to stake (SKL)"), "6.5");
+    await user.type(screen.getByLabelText("Amount to stake (SKL)"), "9");
     await user.click(seeTerms());
     await terms();
     await user.type(screen.getByLabelText("Wallet password"), "pw");
