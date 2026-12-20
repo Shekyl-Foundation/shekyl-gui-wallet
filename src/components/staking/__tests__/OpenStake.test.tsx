@@ -186,6 +186,33 @@ describe("a stake that waits to be paid for", () => {
     expect(screen.queryByRole("button", { name: "Cancel this stake" })).not.toBeInTheDocument();
   });
 
+  /**
+   * The read after a cancel can sit unanswered. Red edit: keep the old row's
+   * cancel button until that read comes back.
+   */
+  it("says the cancel worked while the next read has not answered", async () => {
+    const user = userEvent.setup();
+    let answered = false;
+    const asked = wallet(
+      () => {
+        if (answered) return new Promise(() => {});
+        return viewOf("ready");
+      },
+      {
+        stake_cancel: () => {
+          answered = true;
+          return null;
+        },
+      },
+    );
+    render(panel());
+    await user.click(await cancel());
+    expect(await screen.findByText("The stake was cancelled. Nothing was sent.")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Cancel this stake" })).not.toBeInTheDocument();
+    expect(screen.queryByText(/needs your agreement/)).not.toBeInTheDocument();
+    expect(asked).toEqual([["stake_cancel", undefined]]);
+  });
+
   // Red edit: leave the page as it was, and the button asks again.
   it("says the cancel worked while the node is away", async () => {
     const user = userEvent.setup();

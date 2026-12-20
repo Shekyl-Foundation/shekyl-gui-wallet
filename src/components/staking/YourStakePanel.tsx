@@ -74,8 +74,9 @@ export default function YourStakePanel({
   const [waits, setWaits] = useState<boolean | null>(null);
   const [changes, setChanges] = useState(0);
   const changed = () => setChanges((n) => n + 1);
-  // Cancelled here, and no read has answered since: with the node away
-  // nothing else on the page would say so.
+  // Cancelled here, and no read has answered since. The last ready view
+  // still lists that stake until the read lands, so the view on screen
+  // leaves it out: the row would offer cancel again while saying it waits.
   const [cancelledHere, setCancelledHere] = useState(false);
   const onCancelled = () => {
     setCancelledHere(true);
@@ -146,7 +147,11 @@ export default function YourStakePanel({
           {load.refused && <p>{load.refused}</p>}
         </div>
       ) : (
-        <StakeViewBody view={load.view} onChanged={changed} onCancelled={onCancelled} />
+        <StakeViewBody
+          view={cancelledHere ? withoutStakeWaiting(load.view) : load.view}
+          onChanged={changed}
+          onCancelled={onCancelled}
+        />
       )}
       {load.kind !== "ready" && (waits ?? mayWait) && (
         <div className="text-xs text-purple-200">
@@ -154,7 +159,7 @@ export default function YourStakePanel({
           <CancelStake onCancelled={onCancelled} />
         </div>
       )}
-      {load.kind !== "ready" && cancelledHere && (
+      {cancelledHere && (
         <p className="text-xs text-emerald-200" role="status">
           The stake was cancelled. Nothing was sent.
         </p>
@@ -166,6 +171,15 @@ export default function YourStakePanel({
 /** A stake saved and not paid for yet: its shards are being fetched, or it asks. */
 function waitsForFunds(row: InFlightView): boolean {
   return row.kind === "stake" && (row.state === GATHERING || row.state === READY);
+}
+
+/**
+ * The last ready view, without the stake a cancel here already ended.
+ * Other work stays: the read has not said it ended.
+ */
+function withoutStakeWaiting(view: StakingView): StakingView {
+  if (!view.in_flight.some(waitsForFunds)) return view;
+  return { ...view, in_flight: view.in_flight.filter((row) => !waitsForFunds(row)) };
 }
 
 /** A staker always has its holdings to show; anyone else, only its work. */
