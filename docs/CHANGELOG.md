@@ -2,6 +2,13 @@
 
 ## [Unreleased]
 
+- **Collecting too early says what the wallet is doing.** Paired with
+  shekyl-core's fixed claim and release shapes. While a stopped stake's last
+  rewards are still being claimed, Collect says so, and that the wallet then
+  brings them back with the bond by itself. It does not read as a failure.
+- **The Staking page no longer says a stopped stake must be collected.** The
+  wallet brings the funds back by itself after the release, while it is open;
+  Collect asks for them at once.
 - **The Shards page says why a closed shard has no picture.** One that is
   not final yet names the block it can be drawn from; one nobody holds says
   so; one whose holders did not serve it says how many were tried, in how

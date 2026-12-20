@@ -22,8 +22,8 @@ function unstakeNote(result: UnstakeReceipt): string {
   switch (result.verdict) {
     case "STOPPED":
       return result.onion_down
-        ? "Your stake stopped and will not be served again. The wallet releases it when its cooldown ends; after that confirms, collect the funds."
-        : "Your stake stopped and will not be served again, though it had not finished going offline when this answer came. The wallet releases it when its cooldown ends; after that confirms, collect the funds.";
+        ? "Your stake stopped and will not be served again. The wallet releases it when its cooldown ends, then brings the funds back by itself. It can do that only while it is open."
+        : "Your stake stopped and will not be served again, though it had not finished going offline when this answer came. The wallet releases it when its cooldown ends, then brings the funds back by itself. It can do that only while it is open.";
     case "WITHDRAWN":
       return "Your stake had not been sent yet, so it was withdrawn. Nothing was posted, and its funds come back to this wallet by themselves.";
   }
@@ -39,6 +39,12 @@ type CollectReceipt =
     }
   | { status: "NOTHING_LEFT" };
 
+/** The contract's refusal of a collect while the stake's last claims are unsettled. */
+const COLLECT_CLAIMS_OWED = "COLLECT_CLAIMS_OWED";
+
+function isClaimsOwed(err: unknown): boolean {
+  return typeof err === "object" && err !== null && (err as { code?: unknown }).code === COLLECT_CLAIMS_OWED;
+}
 
 function collectNote(result: CollectReceipt): string {
   if (result.status === "NOTHING_LEFT") return "Nothing left to collect.";
@@ -122,7 +128,14 @@ export default function StakeActions() {
       const result = await invoke<CollectReceipt>("collect_unstaked");
       setNotice(collectNote(result));
     } catch (err) {
-      setError(describeError(err));
+      // A wait the wallet ends by itself, so it does not read as a failure.
+      if (isClaimsOwed(err)) {
+        setNotice(
+          "Your stake's last rewards are still being claimed. Once they confirm, the wallet brings them back with your bond by itself. Keep it open; there is no need to collect again.",
+        );
+      } else {
+        setError(describeError(err));
+      }
     } finally {
       setBusy(false);
     }
@@ -133,9 +146,9 @@ export default function StakeActions() {
       <h2 className="text-sm font-semibold text-purple-200">Move funds</h2>
       <p className="text-xs text-purple-300">
         Return brings staking funds back to this wallet. Unstake stops your
-        stake for good; the wallet releases it when its cooldown ends. Collect
-        moves the released collateral into this wallet after the release
-        confirms.
+        stake for good; the wallet releases it when its cooldown ends, then
+        brings the funds back by itself. Collect asks for them at once, after
+        the release confirms.
       </p>
 
       <div className="space-y-2">
@@ -172,10 +185,9 @@ export default function StakeActions() {
             <p>
               Unstake stops this stake for good: it is not served again, and
               staking again later means a new stake. The wallet releases it
-              when its cooldown ends and brings the funds back to the staking
-              balance; Collect moves them into this wallet. If your stake has
-              not been sent yet, this withdraws it instead: nothing is posted,
-              and its funds come back to this wallet by themselves.
+              when its cooldown ends, then brings the funds back to this wallet
+              by itself. If your stake has not been sent yet, this withdraws it
+              instead: nothing is posted, and its funds come back to this wallet by themselves.
             </p>
             <div className="flex gap-2">
               <button type="button" className="btn btn-primary" disabled={busy} onClick={() => void doUnstake()}>

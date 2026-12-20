@@ -204,8 +204,8 @@ export default function Help() {
               rewrite. On the Engine backend the Staking page stakes in one
               step: an amount and your password fund the stake and plan its
               bond. You can return funds to this wallet, unstake (the wallet
-              releases the bond when its cooldown ends), and collect the
-              released collateral. The Staking page lists the chain's frozen
+              releases the bond when its cooldown ends, then brings the funds
+              back by itself). The Staking page lists the chain's frozen
               shards, the same ones as the Shards page, and shows{" "}
               <strong>network-wide</strong> stats when a daemon is connected.
             </p>

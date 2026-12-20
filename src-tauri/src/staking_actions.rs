@@ -203,6 +203,15 @@ mod tests {
         assert_eq!(json["confirmed_height"], 42);
     }
 
+    /// The page shows this refusal as a wait, and finds it by this name.
+    /// Red edit: change the name here or in `StakeActions.tsx`.
+    #[test]
+    fn a_collect_before_the_last_claims_keeps_its_code() {
+        let refused =
+            ContractError::from_engine(shekyl_engine_core::CollectUnstakedError::ClaimsOwed);
+        assert_eq!(refused.code, "COLLECT_CLAIMS_OWED");
+    }
+
     #[test]
     fn collect_nothing_left_has_no_amounts() {
         let json = serde_json::to_value(CollectReceipt::NothingLeft).unwrap();

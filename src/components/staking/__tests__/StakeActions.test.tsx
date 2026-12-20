@@ -2,6 +2,7 @@ import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { invoke } from "@tauri-apps/api/core";
+import { rejected } from "../../../test/tauri";
 import StakeActions from "../StakeActions";
 
 type Handler = (args?: Record<string, unknown>) => unknown;
@@ -66,6 +67,28 @@ describe("StakeActions collect", () => {
       view.unmount();
     }
   });
+
+  /**
+   * The wallet claims, then collects, by itself, so this refusal is a wait.
+   * Red edit: show it as the error it arrives as.
+   */
+  it("says the last rewards are being claimed, as a wait and not a failure", async () => {
+    const user = userEvent.setup();
+    let refusal = { code: "COLLECT_CLAIMS_OWED", message: "the contract's sentence" };
+    route({ collect_unstaked: () => rejected(refusal) });
+    render(<StakeActions />);
+    await user.click(screen.getByRole("button", { name: "Collect" }));
+    const note = await screen.findByText(/last rewards are still being claimed/);
+    expect(note).toHaveTextContent("brings them back with your bond by itself");
+    expect(note).toHaveClass("text-emerald-200");
+    expect(screen.queryByText("the contract's sentence")).not.toBeInTheDocument();
+
+    // Any other refusal is still shown as one.
+    refusal = { code: "COLLECT_DUST_REMAINDER", message: "too small to move" };
+    await user.click(screen.getByRole("button", { name: "Collect" }));
+    expect(await screen.findByText("too small to move")).toHaveClass("text-red-300");
+    expect(screen.queryByText(/last rewards are still being claimed/)).not.toBeInTheDocument();
+  });
 });
 
 describe("StakeActions unstake", () => {
@@ -89,7 +112,7 @@ describe("StakeActions unstake", () => {
     await user.click(screen.getByRole("button", { name: "Unstake" }));
     await user.click(screen.getByRole("button", { name: "Unstake permanently" }));
     const note = await screen.findByText(/stopped and will not be served again/);
-    expect(note).toHaveTextContent("releases it when its cooldown ends");
+    expect(note).toHaveTextContent("releases it when its cooldown ends, then brings the funds back by itself");
     expect(note).not.toHaveTextContent("going offline");
   });
 
