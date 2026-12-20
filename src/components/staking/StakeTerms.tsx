@@ -70,8 +70,9 @@ export default function StakeTerms({
           passed, counted from the start of the last epoch you served.
         </Term>
         <Term name="Fees">
-          {formatSklExact(quote.post_fee)} SKL to post the bond, and {formatSklExact(quote.release_fee)} SKL
-          to release it later, at today&apos;s rate.
+          {formatSklExact(quote.post_fee)} SKL to post the bond, then {formatSklExact(quote.release_fee)} SKL
+          to release it and {formatSklExact(quote.collect_fee)} SKL to collect it when you stop, at today&apos;s
+          rate.
         </Term>
         <Term name="Sent">
           {formatSklExact(quote.amount)} SKL once all of those shards are on this computer, plus a privacy amount between {formatSklExact(quote.padding_min)} and{" "}

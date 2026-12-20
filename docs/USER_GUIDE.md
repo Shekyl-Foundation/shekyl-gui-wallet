@@ -457,8 +457,9 @@ Staking runs on the Engine wallet backend, from the Staking page:
   the SKL, and it posts the bond some time after that send confirms. Keep the
   wallet open meanwhile. If you close it before the SKL is sent, it
   shows the terms and asks for your agreement again. If the amount cannot pay
-  for a bond and its fees, the wallet says how much more is needed. If there
-  is no shard to stake on yet, it says what that waits for.
+  for a bond and the fees of posting, releasing and collecting it, the wallet
+  says how much more is needed. If there is no shard to stake on yet, it says
+  what that waits for.
 - **Cancel this stake**, under Your stake, ends a stake before its SKL is
   sent. Nothing leaves the wallet. It works while your node is away.
 - **Your stake** shows your staked balance — bonded collateral (confirmed

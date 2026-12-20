@@ -241,8 +241,8 @@ mod tests {
             wire["stake"]
         );
         let short = StakeError::FundingBuild(SendError::InsufficientFunds {
-            needed: 6_760_000_000,
-            available: 6_510_000_000,
+            needed: 9_360_000_000,
+            available: 9_110_000_000,
         });
         assert_eq!(
             GatedError::from_rpc(short.into()).data.as_ref(),

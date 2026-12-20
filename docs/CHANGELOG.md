@@ -26,7 +26,8 @@
   commit in one of three ways: an amount of SKL, an amount of disk space, or
   shards you choose from the list. It then shows what the stake would commit
   you to: the disk space and the shards, the bond and when it comes back, the
-  fees, what is sent now and the range of the privacy amount on top, what
+  fees of posting, releasing and collecting it (the stake carries all three),
+  what is sent now and the range of the privacy amount on top, what
   losing part of the bond takes, the expected pay or "not known yet", and
   that the send returns change to this wallet. The password is asked for
   beside those terms, and the stake is on exactly the shards and the amount

@@ -25,6 +25,8 @@ export interface StakeQuote {
   bond_total: string;
   post_fee: string;
   release_fee: string;
+  /** Collecting the released bond. The stake carries it, as it does the other two. */
+  collect_fee: string;
   amount: string;
   padding_min: string;
   padding_max: string;
