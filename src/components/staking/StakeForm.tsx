@@ -2,18 +2,25 @@ import { useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { Loader2 } from "lucide-react";
 import StakeTerms from "./StakeTerms";
+import {
+  beginQuote,
+  beginStake,
+  choiceMoved,
+  COMPOSE,
+  edited,
+  quoteAnswered,
+  quoteRefused,
+  stakeSettled,
+  type StakePhase,
+  type StakeSettlement,
+} from "./stakePhase";
 import { useDaemon } from "../../context/useDaemon";
 import { useShardPicker } from "../../context/useShardPicker";
 import { useChainConstants } from "../../hooks/useChainConstants";
 import { checkAmount } from "../../lib/format";
 import { blockWithWait, refusalCode, stakeRefusalWords } from "../../lib/stakeRefusal";
 import { checkGigabytes } from "../../lib/storage";
-import {
-  STAKE_AMOUNT_CANNOT_BOND,
-  type StakeChoice,
-  type StakeQuote,
-  type StakeResult,
-} from "../../types/staking";
+import { STAKE_AMOUNT_CANNOT_BOND, type StakeChoice, type StakeQuote, type StakeResult } from "../../types/staking";
 
 type Way = "amount" | "storage" | "shards";
 
@@ -32,10 +39,11 @@ function intoView(answer: HTMLElement | null) {
  * ways, read the terms, then stake on them (shekyl-core
  * `MARKET_STAKE_ENTRY.md` SL-D9, SL-D10).
  *
- * A quote belongs to the choice it answered. Any change to the choice, a
- * shard picked in the list below included, puts the quote away, and the
- * stake sends the quote's own shards and amount: what is staked is what was
- * on the screen.
+ * A quote belongs to the choice it answered, and a different choice drops
+ * it, a shard picked or dropped in the list below included. Coming back to
+ * the same shards asks again: the terms are a reading of the chain, not a
+ * cache. A stake already sent keeps the quote it was sent on until the call
+ * settles, and it sends that quote's own shards and amount.
  *
  * Nothing here writes to the console: a request and its replies name the
  * shards of a bond (SL-D12).
@@ -48,10 +56,7 @@ export default function StakeForm({ onStaked }: { onStaked: () => void }) {
   const [way, setWay] = useState<Way>("amount");
   const [amountText, setAmountText] = useState("");
   const [storageText, setStorageText] = useState("");
-  const [quoted, setQuoted] = useState<{ asked: string; quote: StakeQuote } | null>(null);
-  const [busy, setBusy] = useState<"quoting" | "staking" | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const [sent, setSent] = useState<{ result: StakeResult; bondFrom: number | null } | null>(null);
+  const [phase, setPhase] = useState<StakePhase>(COMPOSE);
 
   const synced = status?.synced === true && health?.synchronized === true;
   const clock = {
@@ -67,53 +72,65 @@ export default function StakeForm({ onStaked }: { onStaked: () => void }) {
   if (way === "shards" && selectedCount > 0) {
     choice = { shard: [...selectedIds].sort((a, b) => a - b) };
   }
-  const asked = JSON.stringify(choice);
-  const quote = quoted?.asked === asked ? quoted.quote : null;
+  // The shard list lives outside this form, so a pick there changes
+  // `choice` with no event here. Drop a quote during render, as the page
+  // drops its drainable figure when staking turns on or off. A stake in
+  // flight is not dropped: `choiceMoved` leaves that phase alone.
+  const moved = choiceMoved(phase, choice);
+  if (moved !== phase) setPhase(moved);
+  const shown = moved;
 
-  const change = (apply: () => void) => {
-    setQuoted(null);
-    setError(null);
-    setSent(null);
+  const quote = shown.kind === "terms" || shown.kind === "staking" ? shown.quote : null;
+  const fault = shown.kind === "compose" || shown.kind === "terms" ? shown.fault : null;
+  const sent = shown.kind === "sent" ? shown : null;
+  const quoting = shown.kind === "quoting";
+  const staking = shown.kind === "staking";
+
+  const edit = (apply: () => void) => {
     apply();
+    setPhase((current) => edited(current));
   };
 
   const onQuote = async () => {
-    if (choice === null || busy !== null) return;
-    setError(null);
-    setSent(null);
-    setBusy("quoting");
+    if (choice === null || shown.kind === "quoting" || shown.kind === "staking") return;
+    const submitted = choice;
+    setPhase(beginQuote(submitted));
     try {
-      setQuoted({ asked, quote: await invoke<StakeQuote>("stake_quote", { choice }) });
+      const answer = await invoke<StakeQuote>("stake_quote", { choice: submitted });
+      setPhase((current) => quoteAnswered(current, submitted, answer));
     } catch (e) {
-      setError(stakeRefusalWords(e, "quote", clock));
-    } finally {
-      setBusy(null);
+      const words = stakeRefusalWords(e, "quote", clock);
+      setPhase((current) => quoteRefused(current, submitted, words));
     }
   };
 
   const onStake = async (password: string) => {
-    if (quote === null || busy !== null) return;
-    setError(null);
-    setBusy("staking");
+    if (shown.kind !== "terms") return;
+    const submitted = shown.quote;
+    setPhase(beginStake(shown));
     try {
       const result = await invoke<StakeResult>("stake", {
-        shard: quote.shard,
-        amount: quote.amount,
+        shard: submitted.shard,
+        amount: submitted.amount,
         password,
       });
-      setSent({ result, bondFrom: quote.admissible_height });
-      setQuoted(null);
+      const settlement: StakeSettlement = {
+        kind: "sent",
+        result,
+        bondFrom: submitted.admissible_height,
+      };
+      setPhase((current) => stakeSettled(current, settlement));
       setAmountText("");
       setStorageText("");
       // A second stake on the same shards could tie its persona to this one.
       clear();
       onStaked();
     } catch (e) {
-      setError(stakeRefusalWords(e, "stake", clock));
+      const words = stakeRefusalWords(e, "stake", clock);
       // These terms can no longer be had: only new ones can go on.
-      if (refusalCode(e) === STAKE_AMOUNT_CANNOT_BOND) setQuoted(null);
-    } finally {
-      setBusy(null);
+      const settlement: StakeSettlement =
+        refusalCode(e) === STAKE_AMOUNT_CANNOT_BOND ? { kind: "drop", fault: words } : { kind: "keep", fault: words };
+      setPhase((current) => stakeSettled(current, settlement));
     }
   };
 
@@ -121,7 +138,7 @@ export default function StakeForm({ onStaked }: { onStaked: () => void }) {
 
   return (
     <div className="space-y-4">
-      <fieldset className="space-y-2" disabled={busy !== null}>
+      <fieldset className="space-y-2" disabled={quoting || staking}>
         <legend className="text-xs font-medium text-purple-200">What do you want to stake?</legend>
         {WAYS.map((w) => (
           <label key={w.way} className="flex cursor-pointer items-start gap-2 text-xs text-purple-200">
@@ -130,7 +147,7 @@ export default function StakeForm({ onStaked }: { onStaked: () => void }) {
               name="stake-way"
               className="mt-0.5"
               checked={way === w.way}
-              onChange={() => change(() => setWay(w.way))}
+              onChange={() => edit(() => setWay(w.way))}
             />
             <span>
               <span className="font-semibold text-purple-100">{w.name}</span>
@@ -151,8 +168,8 @@ export default function StakeForm({ onStaked }: { onStaked: () => void }) {
             inputMode="decimal"
             placeholder="Amount (SKL)"
             value={amountText}
-            onChange={(e) => change(() => setAmountText(e.target.value))}
-            disabled={busy !== null}
+            onChange={(e) => edit(() => setAmountText(e.target.value))}
+            disabled={quoting || staking}
           />
         </div>
       )}
@@ -167,8 +184,8 @@ export default function StakeForm({ onStaked }: { onStaked: () => void }) {
             inputMode="decimal"
             placeholder="Size (GB)"
             value={storageText}
-            onChange={(e) => change(() => setStorageText(e.target.value))}
-            disabled={busy !== null}
+            onChange={(e) => edit(() => setStorageText(e.target.value))}
+            disabled={quoting || staking}
           />
         </div>
       )}
@@ -179,7 +196,7 @@ export default function StakeForm({ onStaked }: { onStaked: () => void }) {
           ) : (
             <>
               {selectedCount.toLocaleString("en-US")} {selectedCount === 1 ? "shard" : "shards"} chosen.{" "}
-              <button type="button" className="underline" disabled={busy !== null} onClick={() => change(clear)}>
+              <button type="button" className="underline" disabled={quoting || staking} onClick={() => edit(clear)}>
                 Clear
               </button>
             </>
@@ -192,18 +209,18 @@ export default function StakeForm({ onStaked }: { onStaked: () => void }) {
         <StakeTerms
           quote={quote}
           clock={clock}
-          staking={busy === "staking"}
+          staking={staking}
           onStake={(password) => void onStake(password)}
-          onBack={() => change(() => {})}
+          onBack={() => setPhase(COMPOSE)}
         />
       ) : (
         <button
           type="button"
           className="btn btn-primary w-full"
-          disabled={choice === null || busy !== null}
+          disabled={choice === null || quoting || staking}
           onClick={() => void onQuote()}
         >
-          {busy === "quoting" ? (
+          {quoting ? (
             <>
               <Loader2 className="h-4 w-4 animate-spin" />
               Working out the terms…
@@ -216,9 +233,9 @@ export default function StakeForm({ onStaked }: { onStaked: () => void }) {
 
       {/* Under the button that asked, and brought into view: the terms are
           longer than the window. */}
-      {error && (
+      {fault && (
         <p role="alert" ref={intoView} className="text-xs text-red-300">
-          {error}
+          {fault}
         </p>
       )}
       {sent && (

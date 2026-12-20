@@ -201,9 +201,9 @@ export default function Help() {
             <h4 className="font-semibold text-white">Status in this wallet</h4>
             <p>
               The old tier-and-claim flow was retired with the protocol
-              rewrite. On the Engine backend the Staking page stakes in one
-              step. Say what to commit: an amount, disk space, or shards you
-              choose. Read the terms, then confirm with your password. You can
+              rewrite. On the Engine backend the Staking page asks what to
+              commit: an amount, disk space, or shards you choose. Read the
+              terms, then confirm with your password. You can
               return funds to this wallet, unstake (the wallet releases the
               bond when its cooldown ends), and collect the released
               collateral. The Staking page lists the chain's frozen
