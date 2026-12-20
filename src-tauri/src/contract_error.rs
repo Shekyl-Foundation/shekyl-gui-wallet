@@ -12,7 +12,7 @@
 use serde::Serialize;
 use shekyl_types::TxHash;
 use shekyl_wallet_contract::canonical_hex::{self, HEX32_BYTES};
-use shekyl_wallet_contract::error::WalletRpcError;
+use shekyl_wallet_contract::error::{WalletRpcError, WalletRpcErrorCode};
 
 use crate::engine_session::SharedEngine;
 use crate::send;
@@ -44,6 +44,16 @@ impl ContractError {
 
     pub(crate) fn closed() -> Self {
         Self::from_rpc(WalletRpcError::WalletNotOpen)
+    }
+
+    /// `code` with a sentence of this wallet's own, where the contract's
+    /// says less than the wallet knows.
+    pub(crate) fn said(code: WalletRpcErrorCode, message: String) -> Self {
+        Self {
+            code: code.name(),
+            message,
+            data: None,
+        }
     }
 
     pub(crate) fn invalid(message: impl Into<String>) -> Self {

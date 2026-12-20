@@ -10,29 +10,41 @@
 //! missing tx secret, and a syncing daemon are errors, mapped by
 //! `shekyl-wallet-contract` so this wallet and the RPC server say the
 //! same thing. Check is wallet-less: it dials the daemon directly.
+//!
+//! A proof lives in a file ([`crate::proof_file`]): proving saves one and
+//! answers with its path, checking asks for one. Neither answers with the
+//! proof. An answer with no path, or no check, is a person who closed the
+//! dialog.
 
 use serde::Serialize;
 use shekyl_address::ShekylAddress;
-use shekyl_engine_core::engine::proofs::{self, CheckedReserveProof, CheckedTxProof};
+use shekyl_engine_core::engine::proofs::{
+    self, CheckedReserveProof, CheckedTxProof, GeneratedReserveProof, GeneratedTxProof, ProofKind,
+};
 use shekyl_engine_core::Network;
+use shekyl_types::TxHash;
 use shekyl_units::{AtomicUnits, AtomicUnitsString};
 use shekyl_wallet_contract::error::WalletRpcError;
-use tauri::State;
+use tauri::{State, WebviewWindow};
 
+use crate::at_tip::Gated;
 use crate::contract_error::{self, count_as_u64, open_engine, ContractError, TXID_FIELD};
 use crate::engine_daemon;
 use crate::engine_session::map_network;
+use crate::proof_file;
 use crate::state::AppState;
 
 #[derive(Debug, Serialize)]
 pub struct TxProofOut {
-    pub proof: String,
+    /// The file the proof was saved to; `None` when the dialog was closed.
+    pub path: Option<String>,
     pub direction: String,
 }
 
 #[derive(Debug, Serialize)]
 pub struct ReserveProofOut {
-    pub proof: String,
+    /// The file the proof was saved to; `None` when the dialog was closed.
+    pub path: Option<String>,
     pub total: AtomicUnitsString,
     pub output_count: u64,
 }
@@ -74,6 +86,7 @@ pub struct ReserveCheckOut {
 
 #[tauri::command]
 pub async fn get_tx_proof(
+    window: WebviewWindow,
     state: State<'_, AppState>,
     txid: String,
     address: String,
@@ -85,19 +98,33 @@ pub async fn get_tx_proof(
     let gated = crate::at_tip::reached(shared)
         .await
         .map_err(ContractError::from_rpc)?;
-    let engine = gated.read().await.map_err(ContractError::from_rpc)?;
-    let generated = engine
-        .get_tx_proof(txid, &decoded, message.as_deref().unwrap_or(""))
-        .await
-        .map_err(ContractError::from_engine)?;
+    let message = message.as_deref().unwrap_or("");
+    let generated = prove_tx(gated, txid, &decoded, message).await?;
     Ok(TxProofOut {
-        proof: generated.proof,
+        path: saved(&window, ProofKind::Tx, generated.proof).await?,
         direction: generated.direction.as_contract_str().to_owned(),
     })
 }
 
+/// Takes the gated wallet by value, so that every hold on it ends here. A
+/// save dialog stays open as long as a person likes, and a close is refused
+/// while anything holds the wallet, a clone of the engine included.
+async fn prove_tx(
+    gated: Gated,
+    txid: TxHash,
+    address: &ShekylAddress,
+    message: &str,
+) -> Result<GeneratedTxProof, ContractError> {
+    let engine = gated.read().await.map_err(ContractError::from_rpc)?;
+    engine
+        .get_tx_proof(txid, address, message)
+        .await
+        .map_err(ContractError::from_engine)
+}
+
 #[tauri::command]
 pub async fn get_reserve_proof(
+    window: WebviewWindow,
     state: State<'_, AppState>,
     amount: Option<AtomicUnitsString>,
     message: Option<String>,
@@ -110,59 +137,81 @@ pub async fn get_reserve_proof(
     let gated = crate::at_tip::reached(shared)
         .await
         .map_err(ContractError::from_rpc)?;
-    let engine = gated.read().await.map_err(ContractError::from_rpc)?;
-    let generated = engine
-        .get_reserve_proof(amount, message.as_deref().unwrap_or(""))
-        .await
-        .map_err(ContractError::from_engine)?;
+    let generated = prove_reserve(gated, amount, message.as_deref().unwrap_or("")).await?;
     Ok(ReserveProofOut {
-        proof: generated.proof,
+        path: saved(&window, ProofKind::Reserve, generated.proof).await?,
         total: generated.total.into(),
         output_count: count_as_u64(generated.output_count),
     })
 }
 
+/// Takes the gated wallet by value for the reason [`prove_tx`] does.
+async fn prove_reserve(
+    gated: Gated,
+    amount: Option<AtomicUnits>,
+    message: &str,
+) -> Result<GeneratedReserveProof, ContractError> {
+    let engine = gated.read().await.map_err(ContractError::from_rpc)?;
+    engine
+        .get_reserve_proof(amount, message)
+        .await
+        .map_err(ContractError::from_engine)
+}
+
 #[tauri::command]
 pub async fn check_tx_proof(
+    window: WebviewWindow,
     state: State<'_, AppState>,
     node: State<'_, std::sync::Arc<crate::daemon_manager::DaemonManager>>,
     txid: String,
     address: String,
-    proof: String,
     message: Option<String>,
-) -> Result<TxCheckOut, ContractError> {
+) -> Result<Option<TxCheckOut>, ContractError> {
     let txid = contract_error::require_tx_hash(&txid, TXID_FIELD)?;
     let network = map_network(state.network().await);
     let decoded = proof_address(&address, network)?;
+    let message = message.as_deref().unwrap_or("");
+    proofs::check_proof_message(message).map_err(ContractError::from_engine)?;
+    let Some(proof) = proof_file::open(&window, ProofKind::Tx).await? else {
+        return Ok(None);
+    };
     let daemon = proof_daemon(&state, &node, network).await?;
-    let checked = proofs::check_tx_proof(
-        &daemon,
-        txid.to_bytes(),
-        &decoded,
-        message.as_deref().unwrap_or(""),
-        &proof,
-    )
-    .await
-    .map_err(ContractError::from_engine)?;
-    Ok(project_tx_check(checked))
+    let checked = proofs::check_tx_proof(&daemon, txid.to_bytes(), &decoded, message, &proof)
+        .await
+        .map_err(ContractError::from_engine)?;
+    Ok(Some(project_tx_check(checked)))
 }
 
 #[tauri::command]
 pub async fn check_reserve_proof(
+    window: WebviewWindow,
     state: State<'_, AppState>,
     node: State<'_, std::sync::Arc<crate::daemon_manager::DaemonManager>>,
     address: String,
-    proof: String,
     message: Option<String>,
-) -> Result<ReserveCheckOut, ContractError> {
+) -> Result<Option<ReserveCheckOut>, ContractError> {
     let network = map_network(state.network().await);
     let decoded = proof_address(&address, network)?;
+    let message = message.as_deref().unwrap_or("");
+    proofs::check_proof_message(message).map_err(ContractError::from_engine)?;
+    let Some(proof) = proof_file::open(&window, ProofKind::Reserve).await? else {
+        return Ok(None);
+    };
     let daemon = proof_daemon(&state, &node, network).await?;
-    let checked =
-        proofs::check_reserve_proof(&daemon, &decoded, message.as_deref().unwrap_or(""), &proof)
-            .await
-            .map_err(ContractError::from_engine)?;
-    Ok(project_reserve_check(checked))
+    let checked = proofs::check_reserve_proof(&daemon, &decoded, message, &proof)
+        .await
+        .map_err(ContractError::from_engine)?;
+    Ok(Some(project_reserve_check(checked)))
+}
+
+/// Save a generated proof and say where, for the page to show.
+async fn saved(
+    window: &WebviewWindow,
+    kind: ProofKind,
+    proof: String,
+) -> Result<Option<String>, ContractError> {
+    let path = proof_file::save(window, kind, proof).await?;
+    Ok(path.map(|path| path.display().to_string()))
 }
 
 fn project_tx_check(checked: CheckedTxProof) -> TxCheckOut {
