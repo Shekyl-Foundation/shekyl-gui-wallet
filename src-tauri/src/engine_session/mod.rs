@@ -24,7 +24,7 @@ use shekyl_crypto_pq::wallet_envelope::KdfParams;
 use shekyl_engine_core::{
     creation_floor, BalanceView, Capability, CapabilityInput, Credentials, DaemonClient,
     DrainBalanceReadError, Engine, EngineCreateParams, Network, OpenedEngine, ShardChoice,
-    SoloSigner, StakeFacade, StakeRequest, TorFile,
+    SoloSigner, StakeError, StakeFacade, StakeOutcome, StakeRequest, TorFile,
 };
 use shekyl_engine_file::paths::keys_path_from;
 use shekyl_engine_file::SafetyOverrides;
@@ -32,10 +32,8 @@ use tokio::sync::RwLock;
 use tracing::warn;
 use zeroize::Zeroizing;
 
-use crate::at_tip::GatedError;
 use crate::drain_balance::DrainBalance;
 use crate::seed_phrase::{self, SeedBackup, WalletSeed};
-use crate::stake_request::StakeOutcome;
 use crate::staking_view::StakingView;
 use crate::state::NetworkType;
 use crate::transfer_history::{self, IncomingFact, TransferRow};
@@ -445,11 +443,14 @@ impl EngineSession {
     /// is funded by itself once they are held, in this session. Posture
     /// is always `Market`; the desktop wallet offers no path to name
     /// `SupportCompleteTree`.
+    ///
+    /// The engine's [`StakeOutcome`] is returned as core handed it back.
+    /// The command maps it, and a [`StakeFault`], onto the wire.
     pub async fn stake(
         &mut self,
         password: &str,
         choice: ShardChoice,
-    ) -> Result<StakeOutcome, GatedError> {
+    ) -> Result<StakeOutcome, StakeFault> {
         let shared = self
             .engine
             .clone()
@@ -512,9 +513,9 @@ impl EngineSession {
         // latched since refuses it without a dial.
         let outcome = StakeFacade::stake(shared, slot, StakeRequest::Market(choice))
             .await
-            .map_err(|refused| GatedError::from_rpc(refused.into()))?;
+            .map_err(StakeFault::Refused)?;
 
-        Ok(StakeOutcome::from(outcome))
+        Ok(outcome)
     }
 
     /// Whether a stake goes straight to the stake engine: the wallet is
@@ -647,6 +648,31 @@ pub struct StakerStatus {
     pub has_stake_engine: bool,
     pub bonded_slot_count: u32,
     pub has_pscan: bool,
+}
+
+/// Why [`EngineSession::stake`] did not stake.
+///
+/// A local check is a sentence and nothing else. An engine refusal stays
+/// [`StakeError`], so the command can send the contract's code and data
+/// instead of folding them into the sentence.
+#[derive(Debug)]
+pub(crate) enum StakeFault {
+    /// The session's own check. No contract code.
+    Local(String),
+    /// The engine refused, still the engine's error.
+    Refused(StakeError),
+}
+
+impl From<String> for StakeFault {
+    fn from(text: String) -> Self {
+        Self::Local(text)
+    }
+}
+
+impl From<&str> for StakeFault {
+    fn from(text: &str) -> Self {
+        Self::Local(text.to_owned())
+    }
 }
 
 /// Why the open wallet's password check did not pass.

@@ -24,6 +24,7 @@ use tauri::State;
 
 use crate::at_tip::GatedError;
 use crate::contract_error;
+use crate::engine_session::StakeFault;
 use crate::state::AppState;
 use crate::validate;
 
@@ -88,7 +89,18 @@ pub async fn stake(
     // A stake whose reopen could not open the wallet again leaves none
     // open; the flags then say so, under the same guard.
     crate::lifecycle::publish_if_closed(&state, &node, &eng).await;
-    staked
+    // The session returns the engine's outcome and its own fault. This
+    // command is the one place those become the wire reply.
+    staked.map(StakeOutcome::from).map_err(GatedError::from)
+}
+
+impl From<StakeFault> for GatedError {
+    fn from(fault: StakeFault) -> Self {
+        match fault {
+            StakeFault::Local(text) => text.into(),
+            StakeFault::Refused(err) => Self::from_rpc(err.into()),
+        }
+    }
 }
 
 /// The contract's `stake_confirm { amount }` (SL-D19): the person agrees, in
@@ -169,29 +181,30 @@ mod tests {
     use shekyl_types::BlockHeight;
 
     /// A refusal keeps the contract's code and data, which the page reads to
-    /// say what to wait for, and how much more is needed. Red edit: answer
-    /// the sentence alone, as this command did.
+    /// say what to wait for, and how much more is needed. A session check
+    /// stays a sentence. Red edit: map `StakeFault::Refused` through the
+    /// sentence only, as this command did.
     #[test]
     fn a_refused_stake_keeps_its_code_and_its_data() {
-        let nothing = GatedError::from_rpc(
-            StakeError::NothingToBond(NothingToBond::NoneFinal {
+        let nothing = GatedError::from(StakeFault::Refused(StakeError::NothingToBond(
+            NothingToBond::NoneFinal {
                 final_at: BlockHeight::from_raw(1_588),
-            })
-            .into(),
-        );
+            },
+        )));
         assert_eq!(nothing.code, Some("STAKE_NOTHING_TO_BOND"));
         assert_eq!(
             nothing.data,
             Some(serde_json::json!({ "cause": "unfinal", "height": 1_588 }))
         );
 
-        let short = GatedError::from_rpc(
-            StakeError::AmountCannotBond {
-                amount: 300,
-                required: 1_000,
-            }
-            .into(),
-        );
+        let short = GatedError::from(StakeFault::Refused(StakeError::AmountCannotBond {
+            amount: 300,
+            required: 1_000,
+        }));
+        let local = GatedError::from(StakeFault::Local("incorrect password".to_owned()));
+        assert_eq!(local.code, None);
+        assert_eq!(local.message, "incorrect password");
+        assert!(local.data.is_none());
         assert_eq!(short.code, Some("STAKE_AMOUNT_CANNOT_BOND"));
         assert_eq!(
             short.data,
@@ -289,7 +302,7 @@ mod tests {
                 &nothing["unpriced"],
             ),
         ] {
-            let refused = GatedError::from_rpc(StakeError::NothingToBond(why).into());
+            let refused = GatedError::from(StakeFault::Refused(StakeError::NothingToBond(why)));
             assert_eq!(refused.data.as_ref(), Some(sample));
         }
     }

@@ -2,17 +2,24 @@ import { useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { Loader2 } from "lucide-react";
 import StakeTerms from "./StakeTerms";
+import {
+  beginQuote,
+  beginStake,
+  choiceMoved,
+  COMPOSE,
+  edited,
+  quoteAnswered,
+  quoteRefused,
+  stakeSettled,
+  type StakePhase,
+  type StakeSettlement,
+} from "./stakePhase";
 import { useShardPicker } from "../../context/useShardPicker";
 import { useChainClock } from "../../hooks/useChainClock";
 import { checkAmount } from "../../lib/format";
 import { blockWithWait, refusalCode, stakeRefusalWords } from "../../lib/stakeRefusal";
 import { checkGigabytes } from "../../lib/storage";
-import {
-  STAKE_AMOUNT_CANNOT_BOND,
-  type StakeChoice,
-  type StakeQuote,
-  type StakeResult,
-} from "../../types/staking";
+import { STAKE_AMOUNT_CANNOT_BOND, type StakeChoice, type StakeQuote, type StakeResult } from "../../types/staking";
 
 type Way = "amount" | "storage" | "shards";
 
@@ -26,34 +33,16 @@ function intoView(answer: HTMLElement | null) {
   answer?.scrollIntoView({ block: "nearest" });
 }
 
-/** What this form is doing for the choice generation it belongs to. */
-type AttemptStep = "quoting" | "staking";
-
-/**
- * One attempt at one choice. `generation` moves on when the choice changes,
- * and a reply is kept only when it is still that generation: returning to
- * the same shards is a new attempt, not the old terms.
- */
-interface ChoiceAttempt {
-  generation: number;
-  /** `JSON.stringify` of the choice this generation is aligned to. */
-  asked: string;
-  quote: StakeQuote | null;
-  step: AttemptStep | null;
-  refusal: string | null;
-}
-
 /**
  * The Stake card's form: say what to commit in one of the contract's three
  * ways, read the terms, then stake on them (shekyl-core
  * `MARKET_STAKE_ENTRY.md` SL-D9, SL-D10).
  *
- * A quote belongs to the choice generation that asked for it. Any change to
- * the choice, a shard picked in the list below included, ends that
- * generation, so the terms and the password cannot come back by undoing the
- * change, and a reply from the generation that ended is ignored. The stake
- * sends the quote's own shards and amount: what is staked is what was on
- * the screen.
+ * A quote belongs to the choice it answered, and a different choice drops
+ * it, a shard picked or dropped in the list below included. Coming back to
+ * the same shards asks again: the terms are a reading of the chain, not a
+ * cache. A stake being asked for keeps its quote until the call settles,
+ * and it names that quote's own shards and amount.
  *
  * Nothing here writes to the console: a request and its replies name the
  * shards of a bond (SL-D12).
@@ -65,8 +54,7 @@ export default function StakeForm({ onStaked }: { onStaked: () => void }) {
   const [way, setWay] = useState<Way>("amount");
   const [amountText, setAmountText] = useState("");
   const [storageText, setStorageText] = useState("");
-  const [password, setPassword] = useState("");
-  const [saved, setSaved] = useState<{ result: StakeResult; bondFrom: number | null } | null>(null);
+  const [phase, setPhase] = useState<StakePhase>(COMPOSE);
 
   const amount = checkAmount(amountText);
   const storage = checkGigabytes(storageText);
@@ -76,86 +64,54 @@ export default function StakeForm({ onStaked }: { onStaked: () => void }) {
   if (way === "shards" && selectedCount > 0) {
     choice = { shard: [...selectedIds].sort((a, b) => a - b) };
   }
-  const asked = JSON.stringify(choice);
+  // The shard list lives outside this form, so a pick there changes
+  // `choice` with no event here. Drop a quote during render, as the page
+  // drops its drainable figure when staking turns on or off. A stake in
+  // flight is not dropped: `choiceMoved` leaves that phase alone.
+  const moved = choiceMoved(phase, choice);
+  if (moved !== phase) setPhase(moved);
+  const shown = moved;
 
-  // The gallery changes the choice with no event in this form. A new `asked`
-  // ends the generation during render (rule 252), which is what keeps an
-  // undone selection from reviving the terms.
-  const [attempt, setAttempt] = useState<ChoiceAttempt>(() => ({
-    generation: 0,
-    asked,
-    quote: null,
-    step: null,
-    refusal: null,
-  }));
-  if (attempt.asked !== asked) {
-    setAttempt({
-      generation: attempt.generation + 1,
-      asked,
-      quote: null,
-      step: null,
-      refusal: null,
-    });
-    setPassword("");
-  }
+  const quote = shown.kind === "terms" || shown.kind === "staking" ? shown.quote : null;
+  const fault = shown.kind === "compose" || shown.kind === "terms" ? shown.fault : null;
+  const saved = shown.kind === "saved" ? shown : null;
+  const quoting = shown.kind === "quoting";
+  const staking = shown.kind === "staking";
 
-  const quote = attempt.asked === asked ? attempt.quote : null;
-  const busy = attempt.asked === asked ? attempt.step : null;
-  const error = attempt.asked === asked ? attempt.refusal : null;
-
-  /** This form's own controls. The gallery is handled where `asked` changes. */
-  const change = (apply: () => void) => {
-    setAttempt((current) => ({
-      generation: current.generation + 1,
-      asked: current.asked,
-      quote: null,
-      step: null,
-      refusal: null,
-    }));
-    setPassword("");
-    setSaved(null);
+  const edit = (apply: () => void) => {
     apply();
+    setPhase((current) => edited(current));
   };
 
   const onQuote = async () => {
-    if (choice === null || busy !== null) return;
-    const mine = attempt.generation;
-    const mineChoice = choice;
-    setSaved(null);
-    setAttempt((current) =>
-      current.generation === mine ? { ...current, step: "quoting", refusal: null } : current,
-    );
+    if (choice === null || shown.kind === "quoting" || shown.kind === "staking") return;
+    const submitted = choice;
+    setPhase(beginQuote(submitted));
     try {
-      const next = await invoke<StakeQuote>("stake_quote", { choice: mineChoice });
-      setAttempt((current) =>
-        current.generation === mine ? { ...current, step: null, quote: next } : current,
-      );
+      const answer = await invoke<StakeQuote>("stake_quote", { choice: submitted });
+      setPhase((current) => quoteAnswered(current, submitted, answer));
     } catch (e) {
       const words = stakeRefusalWords(e, "quote", clock);
-      setAttempt((current) =>
-        current.generation === mine ? { ...current, step: null, refusal: words } : current,
-      );
+      setPhase((current) => quoteRefused(current, submitted, words));
     }
   };
 
-  const onStake = async () => {
-    if (quote === null || busy !== null) return;
-    const mine = attempt.generation;
-    const agreed = quote;
-    setAttempt((current) =>
-      current.generation === mine ? { ...current, step: "staking", refusal: null } : current,
-    );
+  const onStake = async (password: string) => {
+    if (shown.kind !== "terms") return;
+    const submitted = shown.quote;
+    setPhase(beginStake(shown));
     try {
       const result = await invoke<StakeResult>("stake", {
-        shard: agreed.shard,
-        amount: agreed.amount,
+        shard: submitted.shard,
+        amount: submitted.amount,
         password,
       });
-      setAttempt((current) =>
-        current.generation === mine ? { ...current, step: null, quote: null } : current,
-      );
-      setSaved({ result, bondFrom: agreed.admissible_height });
-      setPassword("");
+      const settlement: StakeSettlement = {
+        kind: "saved",
+        result,
+        bondFrom: submitted.admissible_height,
+      };
+      setPhase((current) => stakeSettled(current, settlement));
       setAmountText("");
       setStorageText("");
       // A second stake on the same shards could tie its persona to this one.
@@ -163,11 +119,10 @@ export default function StakeForm({ onStaked }: { onStaked: () => void }) {
       onStaked();
     } catch (e) {
       const words = stakeRefusalWords(e, "stake", clock);
-      const drop = refusalCode(e) === STAKE_AMOUNT_CANNOT_BOND;
-      setAttempt((current) => {
-        if (current.generation !== mine) return current;
-        return { ...current, step: null, refusal: words, quote: drop ? null : current.quote };
-      });
+      // These terms can no longer be had: only new ones can go on.
+      const settlement: StakeSettlement =
+        refusalCode(e) === STAKE_AMOUNT_CANNOT_BOND ? { kind: "drop", fault: words } : { kind: "keep", fault: words };
+      setPhase((current) => stakeSettled(current, settlement));
     }
   };
 
@@ -175,7 +130,7 @@ export default function StakeForm({ onStaked }: { onStaked: () => void }) {
 
   return (
     <div className="space-y-4">
-      <fieldset className="space-y-2" disabled={busy !== null}>
+      <fieldset className="space-y-2" disabled={quoting || staking}>
         <legend className="text-xs font-medium text-purple-200">What do you want to stake?</legend>
         {WAYS.map((w) => (
           <label key={w.way} className="flex cursor-pointer items-start gap-2 text-xs text-purple-200">
@@ -184,7 +139,7 @@ export default function StakeForm({ onStaked }: { onStaked: () => void }) {
               name="stake-way"
               className="mt-0.5"
               checked={way === w.way}
-              onChange={() => change(() => setWay(w.way))}
+              onChange={() => edit(() => setWay(w.way))}
             />
             <span>
               <span className="font-semibold text-purple-100">{w.name}</span>
@@ -205,8 +160,8 @@ export default function StakeForm({ onStaked }: { onStaked: () => void }) {
             inputMode="decimal"
             placeholder="Amount (SKL)"
             value={amountText}
-            onChange={(e) => change(() => setAmountText(e.target.value))}
-            disabled={busy !== null}
+            onChange={(e) => edit(() => setAmountText(e.target.value))}
+            disabled={quoting || staking}
           />
         </div>
       )}
@@ -221,8 +176,8 @@ export default function StakeForm({ onStaked }: { onStaked: () => void }) {
             inputMode="decimal"
             placeholder="Size (GB)"
             value={storageText}
-            onChange={(e) => change(() => setStorageText(e.target.value))}
-            disabled={busy !== null}
+            onChange={(e) => edit(() => setStorageText(e.target.value))}
+            disabled={quoting || staking}
           />
         </div>
       )}
@@ -233,7 +188,7 @@ export default function StakeForm({ onStaked }: { onStaked: () => void }) {
           ) : (
             <>
               {selectedCount.toLocaleString("en-US")} {selectedCount === 1 ? "shard" : "shards"} chosen.{" "}
-              <button type="button" className="underline" disabled={busy !== null} onClick={() => change(clear)}>
+              <button type="button" className="underline" disabled={quoting || staking} onClick={() => edit(clear)}>
                 Clear
               </button>
             </>
@@ -246,20 +201,20 @@ export default function StakeForm({ onStaked }: { onStaked: () => void }) {
         <StakeTerms
           quote={quote}
           clock={clock}
-          agreeing={busy === "staking"}
+          agreeing={staking}
           agree="Stake on these terms"
-          password={{ value: password, onChange: setPassword }}
-          onAgree={() => void onStake()}
-          onBack={() => change(() => {})}
+          asksPassword
+          onAgree={(password) => void onStake(password)}
+          onBack={() => setPhase(COMPOSE)}
         />
       ) : (
         <button
           type="button"
           className="btn btn-primary w-full"
-          disabled={choice === null || busy !== null}
+          disabled={choice === null || quoting || staking}
           onClick={() => void onQuote()}
         >
-          {busy === "quoting" ? (
+          {quoting ? (
             <>
               <Loader2 className="h-4 w-4 animate-spin" />
               Working out the terms…
@@ -272,9 +227,9 @@ export default function StakeForm({ onStaked }: { onStaked: () => void }) {
 
       {/* Under the button that asked, and brought into view: the terms are
           longer than the window. */}
-      {error && (
+      {fault && (
         <p role="alert" ref={intoView} className="text-xs text-red-300">
-          {error}
+          {fault}
         </p>
       )}
       {saved && (

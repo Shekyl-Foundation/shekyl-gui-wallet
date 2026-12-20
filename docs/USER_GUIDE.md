@@ -469,15 +469,19 @@ archival rewards under protocol rules.
 
 Staking runs on the Engine wallet backend, from the Staking page:
 
-- **Stake** — say what to commit: an amount, disk space, or shards you
-  choose. Read the terms, then agree with your password. The wallet saves the
-  stake and fetches the shards it must keep. When it has them all it sends
-  the SKL, and it posts the bond some time after that send confirms. Keep the
+- **Stake** — say what to commit: an amount of SKL, an amount of disk
+  space, or shards you choose from the list. The wallet shows the terms,
+  including at least how much leaves your balance (the funding fee is the
+  least a send pays, and a privacy amount is taken on top), and you agree
+  with your password. The stake is on the shards and the amount those terms
+  named. The wallet saves the stake and fetches the shards it must keep.
+  When it has them all it sends the SKL, and it posts the bond some time
+  after that send confirms, or later when a shard has no price yet. Keep the
   wallet open meanwhile. If you close it before the SKL is sent, it
   shows the terms and asks for your agreement again. If the amount cannot pay
-  for a bond and the fees of posting, releasing and collecting it, the wallet
-  says how much more is needed. If there is no shard to stake on yet, it says
-  what that waits for.
+  for a bond and the fees of sending it, posting it, releasing it and
+  collecting it, the wallet says how much more is needed. If no shard has
+  closed, none is final, or none has a price yet, it says which.
 - **Cancel this stake**, under Your stake, ends a stake before its SKL is
   sent. Nothing leaves the wallet. It works while your node is away.
 - **Your stake** shows your staked balance — bonded collateral (confirmed

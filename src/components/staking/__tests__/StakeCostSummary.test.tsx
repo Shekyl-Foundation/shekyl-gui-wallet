@@ -30,6 +30,7 @@ describe("StakeCostSummary", () => {
       expect(screen.getByText(names[i])).toBeVisible();
       expect(screen.getByText(names[i]).nextSibling).toHaveTextContent(fee);
     }
+    expect(screen.getByText(/Takes at least 8\.61 SKL from your balance/)).toBeInTheDocument();
     expect(screen.getByText(/at today's rate\. The first is more if it takes several of your coins/)).toBeVisible();
   });
 

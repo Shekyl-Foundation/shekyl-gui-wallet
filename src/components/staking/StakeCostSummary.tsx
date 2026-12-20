@@ -4,8 +4,9 @@ import type { StakeQuote } from "../../types/staking";
 
 /**
  * What a stake takes from the balance in one figure, then which part comes
- * back and which is spent (Rick, 2026-12-20). The four fees have names only
- * inside the line that opens.
+ * back and which is spent (Rick, 2026-12-20). The figure is a floor: the
+ * funding fee is the least a send of one coin pays, and a privacy amount is
+ * taken on top. The four fees have names only inside the line that opens.
  */
 export default function StakeCostSummary({ quote }: { quote: StakeQuote }) {
   const cost = stakeCost(quote);
@@ -17,7 +18,9 @@ export default function StakeCostSummary({ quote }: { quote: StakeQuote }) {
   ];
   return (
     <div className="space-y-2 text-purple-200">
-      <p className="text-sm font-semibold text-white">Takes {formatSklExact(cost.taken)} SKL from your balance</p>
+      <p className="text-sm font-semibold text-white">
+        Takes at least {formatSklExact(cost.taken)} SKL from your balance
+      </p>
       <p>It is sent once all of those shards are on this computer. Until then you can cancel, and nothing is spent.</p>
       <p>
         <strong className="text-purple-100">Bond {formatSklExact(cost.bond)} SKL:</strong> comes back when you stop, with

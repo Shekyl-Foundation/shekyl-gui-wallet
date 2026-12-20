@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 import { Loader2, Lock } from "lucide-react";
 import { blocksAsTime, formatSklExact } from "../../lib/format";
 import { blockWithWait, type ChainClock } from "../../lib/stakeRefusal";
@@ -26,15 +26,16 @@ function Term({ name, children }: { name: string; children: ReactNode }) {
  * nothing here is priced by the page. The stake is on these shards at this
  * amount.
  *
- * A new stake asks for the wallet password (`password`); agreeing to one
- * already saved does not, as the wallet contract asks for none.
+ * A new stake asks for the wallet password (`asksPassword`); agreeing to one
+ * already saved does not, as the wallet contract asks for none. What is typed
+ * is held here, so it goes when the terms do.
  */
 export default function StakeTerms({
   quote,
   clock,
   agreeing,
   agree,
-  password,
+  asksPassword = false,
   onAgree,
   onBack,
 }: {
@@ -44,11 +45,13 @@ export default function StakeTerms({
   agreeing: boolean;
   /** The words of the button that agrees. */
   agree: string;
-  password?: { value: string; onChange: (value: string) => void };
-  onAgree: () => void;
+  asksPassword?: boolean;
+  /** `password` is empty unless `asksPassword`. */
+  onAgree: (password: string) => void;
   onBack: () => void;
 }) {
-  const ready = (password === undefined || password.value.length > 0) && !agreeing;
+  const [password, setPassword] = useState("");
+  const ready = (!asksPassword || password.length > 0) && !agreeing;
   const lasting = (named: string, blocks: number) =>
     clock.blockSpacing === null ? named : `${named} (about ${blocksAsTime(blocks, clock.blockSpacing)})`;
   return (
@@ -97,17 +100,17 @@ export default function StakeTerms({
         className="space-y-3"
         onSubmit={(e) => {
           e.preventDefault();
-          if (ready) onAgree();
+          if (ready) onAgree(password);
         }}
       >
-        {password && (
+        {asksPassword && (
           <input
             type="password"
             className="input"
             placeholder="Wallet password"
             aria-label="Wallet password"
-            value={password.value}
-            onChange={(e) => password.onChange(e.target.value)}
+            value={password}
+            onChange={(e) => setPassword(e.target.value)}
             disabled={agreeing}
             autoComplete="current-password"
           />

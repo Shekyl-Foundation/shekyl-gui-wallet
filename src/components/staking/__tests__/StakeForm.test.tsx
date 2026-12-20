@@ -129,7 +129,7 @@ describe("StakeForm", () => {
     for (const words of [
       /0\.006 GB on this computer/,
       /2 shards/,
-      /Takes 8\.61 SKL from your balance/,
+      /Takes at least 8\.61 SKL from your balance/,
       /It is sent once all of those shards are on this computer\. Until then you can cancel/,
       /Bond 1\.5 SKL: comes back when you stop, with any rewards/,
       /Fees about 7\.11 SKL: not returned/,
@@ -185,10 +185,10 @@ describe("StakeForm", () => {
     expect(await terms()).toHaveTextContent(/About 0\.02 SKL in 1 epoch \(about 14 days\)/);
   });
 
-  // Red edit: keep the quote whatever the choice is now.
-  it("puts the terms away when the chosen shards change under them", async () => {
+  // Red edit: keep the quote and show it again when the selection returns.
+  it("drops the terms when the chosen shards change, and does not bring them back", async () => {
     const user = userEvent.setup();
-    wallet();
+    const asked = wallet();
     renderForm();
     await user.click(screen.getByRole("radio", { name: /Shards I choose/ }));
     await user.click(screen.getByText("card 7"));
@@ -196,6 +196,54 @@ describe("StakeForm", () => {
     await terms();
     await user.click(screen.getByText("card 2"));
     expect(screen.queryByRole("region", { name: "The terms of this stake" })).not.toBeInTheDocument();
+    expect(seeTerms()).toBeEnabled();
+    await user.click(screen.getByText("card 2"));
+    expect(screen.queryByRole("region", { name: "The terms of this stake" })).not.toBeInTheDocument();
+    expect(asked.quotes).toHaveLength(1);
+    await user.click(seeTerms());
+    await terms();
+    expect(asked.quotes).toHaveLength(2);
+  });
+
+  // Red edit: derive the terms from the live selection, and a click during
+  // the send unmounts them.
+  it("keeps the terms of a stake that is still being sent", async () => {
+    const user = userEvent.setup();
+    let answer: (value: unknown) => void = () => {};
+    const asked = wallet({ stake: () => new Promise((resolve) => (answer = resolve)) });
+    renderForm();
+    await user.click(screen.getByRole("radio", { name: /Shards I choose/ }));
+    await user.click(screen.getByText("card 7"));
+    await user.click(seeTerms());
+    await terms();
+    await user.type(screen.getByLabelText("Wallet password"), "pw");
+    await user.click(screen.getByRole("button", { name: "Stake on these terms" }));
+    await user.click(screen.getByText("card 2"));
+    expect(screen.getByRole("region", { name: "The terms of this stake" })).toBeInTheDocument();
+    // No second stake can be asked for while this one is in flight.
+    expect(screen.getByRole("button", { name: "Stake on these terms" })).toBeDisabled();
+    expect(screen.queryByRole("button", { name: "See the terms" })).not.toBeInTheDocument();
+    expect(asked.stakes).toHaveLength(1);
+    answer(SAVED);
+    expect(await screen.findByText(/Stake saved/)).toBeInTheDocument();
+  });
+
+  // Red edit: forget the stake in flight when the chosen shards change.
+  it("shows a refusal that arrives after the chosen shards changed", async () => {
+    const user = userEvent.setup();
+    let refuse: (reason: unknown) => void = () => {};
+    wallet({ stake: () => new Promise((_, reject) => (refuse = reject)) });
+    renderForm();
+    await user.click(screen.getByRole("radio", { name: /Shards I choose/ }));
+    await user.click(screen.getByText("card 7"));
+    await user.click(seeTerms());
+    await terms();
+    await user.type(screen.getByLabelText("Wallet password"), "pw");
+    await user.click(screen.getByRole("button", { name: "Stake on these terms" }));
+    await user.click(screen.getByText("card 2"));
+    refuse("incorrect password");
+    expect(await screen.findByRole("alert")).toHaveTextContent("incorrect password");
+    // Those terms were for the old choice, so they go once the answer is in.
     expect(seeTerms()).toBeEnabled();
   });
 
