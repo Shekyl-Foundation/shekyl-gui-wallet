@@ -102,7 +102,7 @@ describe("a stake that waits to be paid for", () => {
     expect(screen.queryByRole("button", { name: "Pay for this stake" })).not.toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "See the terms" }));
     const terms = await screen.findByRole("region", { name: "The terms of this stake" });
-    expect(terms).toHaveTextContent(/1\.5 SKL is locked/);
+    expect(terms).toHaveTextContent(/Takes 8\.61 SKL from your balance/);
     expect(within(terms).queryByLabelText("Wallet password")).not.toBeInTheDocument();
     await user.click(within(terms).getByRole("button", { name: "Pay for this stake" }));
     expect(await screen.findByText(/paid for, bond not posted yet/)).toBeInTheDocument();

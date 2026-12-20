@@ -4,6 +4,7 @@ import { blocksAsTime, formatSklExact } from "../../lib/format";
 import { blockWithWait, type ChainClock } from "../../lib/stakeRefusal";
 import { formatGigabytes } from "../../lib/storage";
 import type { StakeQuote } from "../../types/staking";
+import StakeCostSummary from "./StakeCostSummary";
 
 /** "1 shard", "8 shards". */
 function shardCount(n: number): string {
@@ -56,6 +57,7 @@ export default function StakeTerms({
       className="space-y-4 rounded-lg border border-gold-500/30 bg-purple-950/40 p-4 text-xs leading-relaxed"
     >
       <h3 className="text-sm font-semibold text-gold-400">Before you stake</h3>
+      <StakeCostSummary quote={quote} />
       <dl className="space-y-3">
         <Term name="Disk space">
           {formatGigabytes(quote.archival_size)} on this computer for as long as you stake.
@@ -64,20 +66,10 @@ export default function StakeTerms({
             <span className="font-mono">{quote.shard.join(", ")}</span>
           </details>
         </Term>
-        <Term name="Bond">
-          {formatSklExact(quote.bond_total)} SKL is locked. It comes back only after you unstake and a
-          cooldown of {lasting(`${quote.cooldown_blocks.toLocaleString("en-US")} blocks`, quote.cooldown_blocks)} has
-          passed, counted from the start of the last epoch you served.
-        </Term>
-        <Term name="Fees">
-          At today&apos;s rate: {formatSklExact(quote.post_fee)} SKL to post the bond, then{" "}
-          {formatSklExact(quote.release_fee)} SKL to release it and {formatSklExact(quote.collect_fee)} SKL to
-          collect it when you stop. The stake carries all three, because your staking balance pays them.
-        </Term>
-        <Term name="Sent">
-          {formatSklExact(quote.amount)} SKL once all of those shards are on this computer, plus a privacy amount
-          between {formatSklExact(quote.padding_min)} and {formatSklExact(quote.padding_max)} SKL. Sending it costs {formatSklExact(quote.funding_fee)} SKL at
-          today&apos;s rate, or more if it takes several of your coins. The privacy amount is drawn at random. It stays yours inside the stake, as does anything the bond and the fees do not use.
+        <Term name="When the bond comes back">
+          After you unstake and a cooldown of{" "}
+          {lasting(`${quote.cooldown_blocks.toLocaleString("en-US")} blocks`, quote.cooldown_blocks)} has passed, counted
+          from the start of the last epoch you served.
         </Term>
         <Term name="Your duty">
           Keep this wallet open and online, so it can serve these shards over Tor. A shard that misses{" "}

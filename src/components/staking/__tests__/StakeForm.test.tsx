@@ -129,10 +129,11 @@ describe("StakeForm", () => {
     for (const words of [
       /0\.006 GB on this computer/,
       /2 shards/,
-      /1\.5 SKL is locked/,
-      /At today's rate: 0\.4 SKL to post the bond, then 4\.1 SKL to release it and 2\.6 SKL to collect it when you stop/,
-      /8\.6 SKL once all of those shards are on this computer, plus a privacy amount between 0\.000000001 and 0\.749999999 SKL/,
-      /Sending it costs 0\.01 SKL at today's rate, or more if it takes several of your coins/,
+      /Takes 8\.61 SKL from your balance/,
+      /It is sent once all of those shards are on this computer\. Until then you can cancel/,
+      /Bond 1\.5 SKL: comes back when you stop, with any rewards/,
+      /Fees about 7\.11 SKL: not returned/,
+      /privacy amount of up to 0\.749999999 SKL, drawn at random, is taken on top\. It comes back/,
       /misses 3 of its last 5 checked epochs loses its share/,
       /returns change to this wallet/,
     ]) {
