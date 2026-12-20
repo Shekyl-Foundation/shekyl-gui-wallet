@@ -266,7 +266,9 @@ async fn a_stake_with_a_wrong_password_refuses_with_the_engine_running_or_not() 
         .stake(&wrong, choice.clone())
         .await
         .expect_err("a wrong password refuses before the reopen");
-    assert_eq!(refused.message, "incorrect password");
+    assert!(
+        matches!(refused, engine_session::StakeFault::Local(text) if text == "incorrect password")
+    );
     eng.primary_address()
         .await
         .expect("the wallet is still open after the refusal");
@@ -283,7 +285,9 @@ async fn a_stake_with_a_wrong_password_refuses_with_the_engine_running_or_not() 
         .stake(&wrong, choice.clone())
         .await
         .expect_err("a wrong password refuses with the engine running");
-    assert_eq!(refused.message, "incorrect password");
+    assert!(
+        matches!(refused, engine_session::StakeFault::Local(text) if text == "incorrect password")
+    );
     assert!(
         eng.stake_engine_resident().await,
         "the refusal leaves the engine running"

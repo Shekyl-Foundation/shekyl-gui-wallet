@@ -241,7 +241,10 @@ async fn a_stake_whose_close_another_task_holds_keeps_the_wallet_open() {
         .await
         .expect_err("a held engine cannot be closed to stake");
     assert!(
-        refused.message.contains("could not close to stake"),
+        matches!(
+            refused,
+            engine_session::StakeFault::Local(ref text) if text.contains("could not close to stake")
+        ),
         "{refused:?}"
     );
     assert!(eng.is_open(), "the refused stake keeps the wallet");
