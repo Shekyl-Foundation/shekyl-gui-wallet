@@ -23,6 +23,13 @@
 - **The network badge names the wallet's own network.** With no node
   answering, it said mainnet on every network, and the testnet and stagenet
   banner was gone.
+- **The drop-down boxes can be read on Linux.** "Expires" on the Receive page
+  and the two filters on Transactions showed white text on a near-white box.
+- **A refused send says what to do about it.** Every refusal read "Confirm
+  to try again", which met the same refusal when the wallet or its node was
+  behind. The Send page now says what to wait for, or that the payment is
+  over and its funds are released, or to check Transactions first when
+  another transaction already spends the same money.
 - Build: the wallet's library is an rlib only, so `cargo test` no longer
   writes two builds of it to one file; CI fails on such a collision.
 - **The wallet follows the chain, and answers from it only at the tip.**
