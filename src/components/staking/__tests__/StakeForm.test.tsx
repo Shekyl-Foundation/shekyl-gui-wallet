@@ -199,6 +199,52 @@ describe("StakeForm", () => {
     expect(seeTerms()).toBeEnabled();
   });
 
+  /**
+   * Undoing the gallery returns to the quoted shards. Red edit: show those
+   * terms again, password and all, with no new quote.
+   */
+  it("does not bring the terms or the password back when the quoted shards return", async () => {
+    const user = userEvent.setup();
+    const asked = wallet();
+    renderForm();
+    await user.click(screen.getByRole("radio", { name: /Shards I choose/ }));
+    await user.click(screen.getByText("card 7"));
+    await user.click(seeTerms());
+    await terms();
+    await user.type(screen.getByLabelText("Wallet password"), "pw");
+    await user.click(screen.getByText("card 2"));
+    await user.click(screen.getByText("card 2"));
+    expect(screen.queryByRole("region", { name: "The terms of this stake" })).not.toBeInTheDocument();
+    expect(screen.queryByLabelText("Wallet password")).not.toBeInTheDocument();
+    expect(seeTerms()).toBeEnabled();
+    expect(asked.quotes).toHaveLength(1);
+  });
+
+  /**
+   * A quote that was already asked can still arrive after the person has
+   * left that choice and come back. Red edit: show it.
+   */
+  it("ignores terms that arrive after the chosen shards left and came back", async () => {
+    const user = userEvent.setup();
+    let finish: (quote: StakeQuote) => void = () => {};
+    wallet({
+      quote: () =>
+        new Promise<StakeQuote>((resolve) => {
+          finish = resolve;
+        }),
+    });
+    renderForm();
+    await user.click(screen.getByRole("radio", { name: /Shards I choose/ }));
+    await user.click(screen.getByText("card 7"));
+    await user.click(seeTerms());
+    expect(screen.getByRole("button", { name: /Working out the terms/ })).toBeDisabled();
+    await user.click(screen.getByText("card 2"));
+    await user.click(screen.getByText("card 2"));
+    finish(QUOTE);
+    await waitFor(() => expect(seeTerms()).toBeEnabled());
+    expect(screen.queryByRole("region", { name: "The terms of this stake" })).not.toBeInTheDocument();
+  });
+
   // Red edit: leave the selection, and the next stake names the same set.
   it("forgets the chosen shards once they are staked", async () => {
     const user = userEvent.setup();

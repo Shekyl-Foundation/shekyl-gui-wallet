@@ -26,15 +26,34 @@ function intoView(answer: HTMLElement | null) {
   answer?.scrollIntoView({ block: "nearest" });
 }
 
+/** What this form is doing for the choice generation it belongs to. */
+type AttemptStep = "quoting" | "staking";
+
+/**
+ * One attempt at one choice. `generation` moves on when the choice changes,
+ * and a reply is kept only when it is still that generation: returning to
+ * the same shards is a new attempt, not the old terms.
+ */
+interface ChoiceAttempt {
+  generation: number;
+  /** `JSON.stringify` of the choice this generation is aligned to. */
+  asked: string;
+  quote: StakeQuote | null;
+  step: AttemptStep | null;
+  refusal: string | null;
+}
+
 /**
  * The Stake card's form: say what to commit in one of the contract's three
  * ways, read the terms, then stake on them (shekyl-core
  * `MARKET_STAKE_ENTRY.md` SL-D9, SL-D10).
  *
- * A quote belongs to the choice it answered. Any change to the choice, a
- * shard picked in the list below included, puts the quote away, and the
- * stake sends the quote's own shards and amount: what is staked is what was
- * on the screen.
+ * A quote belongs to the choice generation that asked for it. Any change to
+ * the choice, a shard picked in the list below included, ends that
+ * generation, so the terms and the password cannot come back by undoing the
+ * change, and a reply from the generation that ended is ignored. The stake
+ * sends the quote's own shards and amount: what is staked is what was on
+ * the screen.
  *
  * Nothing here writes to the console: a request and its replies name the
  * shards of a bond (SL-D12).
@@ -47,9 +66,6 @@ export default function StakeForm({ onStaked }: { onStaked: () => void }) {
   const [amountText, setAmountText] = useState("");
   const [storageText, setStorageText] = useState("");
   const [password, setPassword] = useState("");
-  const [quoted, setQuoted] = useState<{ asked: string; quote: StakeQuote } | null>(null);
-  const [busy, setBusy] = useState<"quoting" | "staking" | null>(null);
-  const [error, setError] = useState<string | null>(null);
   const [saved, setSaved] = useState<{ result: StakeResult; bondFrom: number | null } | null>(null);
 
   const amount = checkAmount(amountText);
@@ -61,42 +77,84 @@ export default function StakeForm({ onStaked }: { onStaked: () => void }) {
     choice = { shard: [...selectedIds].sort((a, b) => a - b) };
   }
   const asked = JSON.stringify(choice);
-  const quote = quoted?.asked === asked ? quoted.quote : null;
 
-  const change = (apply: () => void) => {
-    setQuoted(null);
+  // The gallery changes the choice with no event in this form. A new `asked`
+  // ends the generation during render (rule 252), which is what keeps an
+  // undone selection from reviving the terms.
+  const [attempt, setAttempt] = useState<ChoiceAttempt>(() => ({
+    generation: 0,
+    asked,
+    quote: null,
+    step: null,
+    refusal: null,
+  }));
+  if (attempt.asked !== asked) {
+    setAttempt({
+      generation: attempt.generation + 1,
+      asked,
+      quote: null,
+      step: null,
+      refusal: null,
+    });
     setPassword("");
-    setError(null);
+  }
+
+  const quote = attempt.asked === asked ? attempt.quote : null;
+  const busy = attempt.asked === asked ? attempt.step : null;
+  const error = attempt.asked === asked ? attempt.refusal : null;
+
+  /** This form's own controls. The gallery is handled where `asked` changes. */
+  const change = (apply: () => void) => {
+    setAttempt((current) => ({
+      generation: current.generation + 1,
+      asked: current.asked,
+      quote: null,
+      step: null,
+      refusal: null,
+    }));
+    setPassword("");
     setSaved(null);
     apply();
   };
 
   const onQuote = async () => {
     if (choice === null || busy !== null) return;
-    setError(null);
+    const mine = attempt.generation;
+    const mineChoice = choice;
     setSaved(null);
-    setBusy("quoting");
+    setAttempt((current) =>
+      current.generation === mine ? { ...current, step: "quoting", refusal: null } : current,
+    );
     try {
-      setQuoted({ asked, quote: await invoke<StakeQuote>("stake_quote", { choice }) });
+      const next = await invoke<StakeQuote>("stake_quote", { choice: mineChoice });
+      setAttempt((current) =>
+        current.generation === mine ? { ...current, step: null, quote: next } : current,
+      );
     } catch (e) {
-      setError(stakeRefusalWords(e, "quote", clock));
-    } finally {
-      setBusy(null);
+      const words = stakeRefusalWords(e, "quote", clock);
+      setAttempt((current) =>
+        current.generation === mine ? { ...current, step: null, refusal: words } : current,
+      );
     }
   };
 
   const onStake = async () => {
     if (quote === null || busy !== null) return;
-    setError(null);
-    setBusy("staking");
+    const mine = attempt.generation;
+    const agreed = quote;
+    setAttempt((current) =>
+      current.generation === mine ? { ...current, step: "staking", refusal: null } : current,
+    );
     try {
       const result = await invoke<StakeResult>("stake", {
-        shard: quote.shard,
-        amount: quote.amount,
+        shard: agreed.shard,
+        amount: agreed.amount,
         password,
       });
-      setSaved({ result, bondFrom: quote.admissible_height });
-      setQuoted(null);
+      setAttempt((current) =>
+        current.generation === mine ? { ...current, step: null, quote: null } : current,
+      );
+      setSaved({ result, bondFrom: agreed.admissible_height });
       setPassword("");
       setAmountText("");
       setStorageText("");
@@ -104,11 +162,12 @@ export default function StakeForm({ onStaked }: { onStaked: () => void }) {
       clear();
       onStaked();
     } catch (e) {
-      setError(stakeRefusalWords(e, "stake", clock));
-      // These terms can no longer be had: only new ones can go on.
-      if (refusalCode(e) === STAKE_AMOUNT_CANNOT_BOND) setQuoted(null);
-    } finally {
-      setBusy(null);
+      const words = stakeRefusalWords(e, "stake", clock);
+      const drop = refusalCode(e) === STAKE_AMOUNT_CANNOT_BOND;
+      setAttempt((current) => {
+        if (current.generation !== mine) return current;
+        return { ...current, step: null, refusal: words, quote: drop ? null : current.quote };
+      });
     }
   };
 
