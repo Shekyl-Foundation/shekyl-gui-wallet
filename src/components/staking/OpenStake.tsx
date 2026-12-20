@@ -6,6 +6,7 @@ import { useChainClock } from "../../hooks/useChainClock";
 import { refusalCode, stakeRefusalWords } from "../../lib/stakeRefusal";
 import {
   STAKE_AMOUNT_CANNOT_BOND,
+  STAKE_SUPERSEDED,
   WAITING_STAKE,
   type StakeQuote,
 } from "../../types/staking";
@@ -36,7 +37,8 @@ export default function OpenStake({ asks, onChanged }: { asks: boolean; onChange
     } catch (e) {
       setError(stakeRefusalWords(e, doing === "quoting" ? "quote" : "stake", clock));
       // These terms can no longer be had: only new ones can go on.
-      if (refusalCode(e) === STAKE_AMOUNT_CANNOT_BOND) setQuote(null);
+      const code = refusalCode(e);
+      if (code === STAKE_AMOUNT_CANNOT_BOND || code === STAKE_SUPERSEDED) setQuote(null);
     } finally {
       setBusy(null);
     }

@@ -131,6 +131,21 @@ describe("a stake that waits to be paid for", () => {
     expect(screen.getByRole("button", { name: "See the terms" })).toBeEnabled();
   });
 
+  // Red edit: keep the old terms on the page, to be agreed to again.
+  it("puts the terms away when another stake took this one's place", async () => {
+    const user = userEvent.setup();
+    wallet(() => viewOf("ready_to_fund"), {
+      stake_quote: () => WIRE.quote,
+      stake_confirm: () => rejected({ code: WIRE.open_refusals.superseded, message: "look again", data: null }),
+    });
+    render(panel());
+    await user.click(await screen.findByRole("button", { name: "See the terms" }));
+    await user.click(await screen.findByRole("button", { name: "Pay for this stake" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent(/was replaced/);
+    expect(screen.queryByRole("button", { name: "Pay for this stake" })).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "See the terms" })).toBeEnabled();
+  });
+
   // The other posture never earns and holds every shard. Red edit: show it
   // the market's terms.
   it("does not ask for agreement to a stake that keeps every shard", async () => {

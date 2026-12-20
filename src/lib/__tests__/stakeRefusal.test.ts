@@ -55,8 +55,9 @@ describe("stakeRefusalWords", () => {
   // Red edit: show the contract's sentence, which says "release" for this
   // app's Unstake.
   it("names this app's button for a stake at another stage", () => {
-    const { none_open, already_funded, not_funded } = WIRE.open_refusals;
+    const { none_open, superseded, already_funded, not_funded } = WIRE.open_refusals;
     const words = (code: string) => stakeRefusalWords(refused(code), "stake", CLOCK);
+    expect(words(superseded)).toMatch(/^This stake was replaced .* Nothing was agreed to/);
     expect(words(none_open)).toMatch(/^No stake is waiting to be paid for/);
     expect(words(already_funded)).toMatch(/Unstake withdraws it/);
     expect(words(not_funded)).toMatch(/Cancel it under Your stake/);

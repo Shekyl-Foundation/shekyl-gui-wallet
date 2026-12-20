@@ -25,6 +25,7 @@
   "stake": { "slot": 0, "shard": [3, 11], "state": "gathering" },
   "open_refusals": {
     "none_open": "STAKE_NONE_OPEN",
+    "superseded": "STAKE_SUPERSEDED",
     "already_funded": "STAKE_ALREADY_FUNDED",
     "not_funded": "STAKE_NOT_FUNDED"
   },

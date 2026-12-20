@@ -7,6 +7,7 @@ import {
   STAKE_NONE_OPEN,
   STAKE_NOT_FUNDED,
   STAKE_NOTHING_TO_BOND,
+  STAKE_SUPERSEDED,
 } from "../types/staking";
 import { SHARD_NOT_FINAL, SHARD_STILL_OPEN } from "../types/shards";
 
@@ -69,6 +70,8 @@ export function stakeRefusalWords(err: unknown, at: "quote" | "stake", clock: Ch
     }
     case STAKE_NONE_OPEN:
       return "No stake is waiting to be paid for. It was cancelled, or it ended by itself: \"Recently ended\" under Your stake says how.";
+    case STAKE_SUPERSEDED:
+      return "This stake was replaced after these terms were shown. Nothing was agreed to. See the terms of the one that waits now.";
     case STAKE_ALREADY_FUNDED:
       return "This stake has already been paid for, so it cannot be cancelled. Unstake withdraws it.";
     case STAKE_NOT_FUNDED:

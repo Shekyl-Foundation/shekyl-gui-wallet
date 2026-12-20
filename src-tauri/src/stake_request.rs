@@ -248,6 +248,7 @@ mod tests {
         );
         for (refused, name) in [
             (OpenStakeError::NoneOpen.into(), "none_open"),
+            (OpenStakeError::Superseded.into(), "superseded"),
             (OpenStakeError::AlreadyFunded.into(), "already_funded"),
             (UnstakeError::NotFunded.into(), "not_funded"),
         ] {
