@@ -64,6 +64,14 @@ export default function YourStakePanel({ refreshKey, mayWait = false }: YourStak
   const [waits, setWaits] = useState<boolean | null>(null);
   const [changes, setChanges] = useState(0);
   const changed = () => setChanges((n) => n + 1);
+  // Cancelled here, and no read has answered since: with the node away
+  // nothing else on the page would say so.
+  const [cancelledHere, setCancelledHere] = useState(false);
+  const onCancelled = () => {
+    setCancelledHere(true);
+    setWaits(false);
+    changed();
+  };
 
   useEffect(() => {
     let cancelled = false;
@@ -81,6 +89,7 @@ export default function YourStakePanel({ refreshKey, mayWait = false }: YourStak
         }
         setLoad({ kind: "ready", view });
         setWaits(view.in_flight.some(waitsForFunds));
+        setCancelledHere(false);
       })
       .catch((err: unknown) => {
         if (cancelled) return;
@@ -127,13 +136,18 @@ export default function YourStakePanel({ refreshKey, mayWait = false }: YourStak
           {load.refused && <p>{load.refused}</p>}
         </div>
       ) : (
-        <StakeViewBody view={load.view} onChanged={changed} />
+        <StakeViewBody view={load.view} onChanged={changed} onCancelled={onCancelled} />
       )}
       {load.kind !== "ready" && (waits ?? mayWait) && (
         <div className="text-xs text-purple-200">
           <p>A stake that has not been paid for yet can be cancelled now.</p>
-          <OpenStake asks={false} onChanged={changed} />
+          <OpenStake asks={false} onChanged={changed} onCancelled={onCancelled} />
         </div>
+      )}
+      {load.kind !== "ready" && cancelledHere && (
+        <p className="text-xs text-emerald-200" role="status">
+          The stake was cancelled. Nothing was sent.
+        </p>
       )}
     </div>
   );
@@ -167,11 +181,17 @@ function pscanSentence(frontier: number | null): string {
     : `Persona scan scanned through block ${block.toLocaleString()}.`;
 }
 
-function StakeViewBody({ view, onChanged }: { view: StakingView; onChanged: () => void }) {
+/** What a waiting stake's buttons tell the panel. */
+interface StakeChanges {
+  onChanged: () => void;
+  onCancelled: () => void;
+}
+
+function StakeViewBody({ view, ...changes }: { view: StakingView } & StakeChanges) {
   return (
     <>
       {view.staking_enabled && <StakeHoldings view={view} />}
-      <StakeWork view={view} onChanged={onChanged} />
+      <StakeWork view={view} {...changes} />
       {view.staking_enabled && (
         <p className="text-[10px] text-purple-300/80">
           {pscanSentence(view.pscan_synced_height)}
@@ -258,7 +278,7 @@ function setAside(reserved: string | null): string {
  * longer be mined, and the wallet settles the record once its scan reaches
  * it, returning what it set aside (`setAside`).
  */
-function StakeWork({ view, onChanged }: { view: StakingView; onChanged: () => void }) {
+function StakeWork({ view, ...changes }: { view: StakingView } & StakeChanges) {
   return (
     <>
       {view.in_flight.length > 0 && (
@@ -287,7 +307,7 @@ function StakeWork({ view, onChanged }: { view: StakingView; onChanged: () => vo
                       `${row.attempts > 0 ? " " : ""}Decided when the wallet's scan reaches block ${row.funds_return_at.toLocaleString()}.`}
                   </p>
                 )}
-                {waitsForFunds(row) && <OpenStake asks={row.state === READY_TO_FUND} onChanged={onChanged} />}
+                {waitsForFunds(row) && <OpenStake asks={row.state === READY_TO_FUND} {...changes} />}
               </li>
             ))}
           </ul>

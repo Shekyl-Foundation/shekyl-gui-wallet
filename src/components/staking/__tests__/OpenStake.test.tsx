@@ -178,6 +178,23 @@ describe("a stake that waits to be paid for", () => {
     expect(screen.queryByRole("button", { name: "Cancel this stake" })).not.toBeInTheDocument();
   });
 
+  // Red edit: leave the page as it was, and the button asks again.
+  it("says the cancel worked while the node is away", async () => {
+    const user = userEvent.setup();
+    let read: () => unknown = () => viewOf("ready_to_fund");
+    wallet(() => read(), { stake_cancel: () => null });
+    const { rerender } = render(panel());
+    const button = await cancel();
+    read = () => rejected({ code: "DAEMON_UNREACHABLE", message: "no answer" });
+    await user.click(button);
+    expect(await screen.findByText("The stake was cancelled. Nothing was sent.")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Cancel this stake" })).not.toBeInTheDocument();
+    // The next read that answers says it in the list of ended stakes.
+    read = () => viewOf(null);
+    rerender(panel({ refreshKey: 1 }));
+    await waitFor(() => expect(screen.queryByText(/The stake was cancelled/)).not.toBeInTheDocument());
+  });
+
   it("offers no cancelling to a wallet that has never staked", async () => {
     wallet(() => rejected({ code: "DAEMON_SYNCING", message: "syncing" }));
     render(panel());

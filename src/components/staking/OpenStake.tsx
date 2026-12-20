@@ -22,7 +22,15 @@ import {
  * Nothing here writes to the console: the terms name the shards of a bond
  * (SL-D12).
  */
-export default function OpenStake({ asks, onChanged }: { asks: boolean; onChanged: () => void }) {
+export default function OpenStake({
+  asks,
+  onChanged,
+  onCancelled,
+}: {
+  asks: boolean;
+  onChanged: () => void;
+  onCancelled: () => void;
+}) {
   const clock = useChainClock();
   const [quote, setQuote] = useState<StakeQuote | null>(null);
   const [busy, setBusy] = useState<"quoting" | "confirming" | "cancelling" | null>(null);
@@ -56,7 +64,7 @@ export default function OpenStake({ asks, onChanged }: { asks: boolean; onChange
     run("cancelling", async () => {
       await invoke("stake_cancel");
       setQuote(null);
-      onChanged();
+      onCancelled();
     });
 
   // This app makes market stakes only, and its terms are written for one.
