@@ -17,6 +17,8 @@
   had answered.
 - The menus on the Transactions page can be read on a light desktop: they
   showed white text on white.
+- A staking wallet that cannot open says why in a plain sentence, without
+  the wallet's folder or the program's own terms.
 - **Stake on the market, with the terms shown first.** Paired with
   shekyl-core's market stake (wallet RPC 0.45.0). The Stake card asks what to
   commit in one of three ways: an amount of SKL, an amount of disk space, or
