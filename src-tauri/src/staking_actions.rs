@@ -203,13 +203,19 @@ mod tests {
         assert_eq!(json["confirmed_height"], 42);
     }
 
-    /// The page shows this refusal as a wait, and finds it by this name.
-    /// Red edit: change the name here or in `StakeActions.tsx`.
+    /// The page shows this sentence as a wait and finds the refusal by this
+    /// code. Red edit: change the code or the sentence, or stop passing the
+    /// sentence through to the page.
     #[test]
-    fn a_collect_before_the_last_claims_keeps_its_code() {
+    fn a_collect_before_the_last_claims_keeps_the_contract_sentence() {
         let refused =
             ContractError::from_engine(shekyl_engine_core::CollectUnstakedError::ClaimsOwed);
         assert_eq!(refused.code, "COLLECT_CLAIMS_OWED");
+        assert_eq!(
+            refused.message,
+            "the last rewards are still being claimed — the wallet returns them \
+             with the collateral once they confirm"
+        );
     }
 
     #[test]

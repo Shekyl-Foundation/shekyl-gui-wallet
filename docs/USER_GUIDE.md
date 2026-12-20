@@ -485,8 +485,10 @@ Staking runs on the Engine wallet backend, from the Staking page:
   back. It can do that only while it is open. Neither sends a transaction at
   the moment you click.
 - **Collect** asks for the released funds at once, after the release
-  confirms. If the stake's last rewards are still being claimed, the wallet
-  says so and brings everything back by itself once they confirm. **Return** sends staking funds back to it.
+  confirms. If the stake's last rewards are still being claimed, Collect
+  says the wallet returns them with the collateral once they confirm.
+  Keep it open; there is no need to collect again.
+- **Return** sends staking funds back to this wallet.
 - You can read **network-wide** stats (stake ratio, emission share, pool
   balances) when a daemon is connected.
 

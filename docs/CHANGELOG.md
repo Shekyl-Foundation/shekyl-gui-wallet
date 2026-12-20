@@ -4,11 +4,13 @@
 
 - **Collecting too early says what the wallet is doing.** Paired with
   shekyl-core's fixed claim and release shapes. While a stopped stake's last
-  rewards are still being claimed, Collect says so, and that the wallet then
-  brings them back with the bond by itself. It does not read as a failure.
+  rewards are still being claimed, Collect says the wallet returns them with
+  the collateral once they confirm, and asks you to keep it open. There is
+  no need to collect again. It shows as a wait, not a failure.
 - **The Staking page no longer says a stopped stake must be collected.** The
-  wallet brings the funds back by itself after the release, while it is open;
-  Collect asks for them at once.
+  wallet brings the funds back by itself after the release, and it can do
+  that only while it is open. The confirmation says so too. Collect asks for
+  the funds at once.
 - **A proof is a file.** Proving a payment or a reserve asks where to save
   the proof and writes a new file that only your account can read; a file
   that is already there is never replaced. Checking asks for the file. The
