@@ -3,6 +3,8 @@ import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { invoke } from "@tauri-apps/api/core";
 import StakeActions from "../StakeActions";
+import WIRE from "../../../test/stakeWire.json";
+import { rejected } from "../../../test/tauri";
 
 type Handler = (args?: Record<string, unknown>) => unknown;
 
@@ -100,6 +102,38 @@ describe("StakeActions unstake", () => {
     await user.click(screen.getByRole("button", { name: "Unstake" }));
     await user.click(screen.getByRole("button", { name: "Unstake permanently" }));
     expect(await screen.findByText(/had not finished going offline/)).toBeInTheDocument();
+  });
+
+  /**
+   * An unfunded stake is cancelled, not unstaked. Red edit: say the fee rose,
+   * which is the stake copy.
+   */
+  it("names cancel when the stake has not been paid for, and keeps other sentences", async () => {
+    const user = userEvent.setup();
+    const unstake = vi.fn(() =>
+      rejected({
+        code: "STAKE_STAGE_MISMATCH",
+        message: "the stake has not been funded yet, so there is nothing to release; cancel it instead",
+        data: WIRE.stage_mismatch.not_funded,
+      }),
+    );
+    route({ unstake });
+    render(<StakeActions />);
+    await user.click(screen.getByRole("button", { name: "Unstake" }));
+    await user.click(screen.getByRole("button", { name: "Unstake permanently" }));
+    expect(await screen.findByText(/Cancel it under Your stake/)).toBeInTheDocument();
+
+    unstake.mockImplementation(() =>
+      rejected({
+        code: "STAKE_AMOUNT_CANNOT_BOND",
+        message: "the wallet's sentence",
+        data: { required: "7000000000", shortfall: "1000000000" },
+      }),
+    );
+    await user.click(screen.getByRole("button", { name: "Unstake permanently" }));
+    expect(await screen.findByText("the wallet's sentence")).toBeInTheDocument();
+    expect(screen.queryByText(/network fee rose/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/Cancel it under Your stake/)).not.toBeInTheDocument();
   });
 
   /** Unstaking is permanent, so keeping the stake asks the wallet nothing. */

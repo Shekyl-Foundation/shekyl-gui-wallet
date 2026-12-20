@@ -9,6 +9,7 @@ import {
 } from "../../lib/format";
 import { catchingUp, catchingUpWords, type CatchingUp } from "../../lib/catchingUp";
 import { contractSentence } from "../../lib/errors";
+import CancelStake from "./CancelStake";
 import OpenStake from "./OpenStake";
 import type { InFlightView, StakingView } from "../../types/daemon";
 import { GATHERING, READY } from "../../types/staking";
@@ -34,6 +35,11 @@ export interface YourStakePanelProps {
    */
   refreshKey?: unknown;
   /**
+   * Stakes made on this page since it mounted. A new one re-reads in place,
+   * keeping the view on screen until the read answers.
+   */
+  stakesMade?: number;
+  /**
    * Whether the wallet has a stake engine, known without the node. A stake
    * waiting to be funded can then be cancelled while the read is refused.
    */
@@ -58,7 +64,11 @@ export interface YourStakePanelProps {
  * useState default; re-polls keep the previous ready view until the new
  * result lands (or a fault replaces it, fail-closed).
  */
-export default function YourStakePanel({ refreshKey, mayWait = false }: YourStakePanelProps) {
+export default function YourStakePanel({
+  refreshKey,
+  stakesMade = 0,
+  mayWait = false,
+}: YourStakePanelProps) {
   const [load, setLoad] = useState<StakeViewLoad>({ kind: "loading" });
   // Whether a stake waits to be funded, by the last read that answered.
   const [waits, setWaits] = useState<boolean | null>(null);
@@ -111,7 +121,7 @@ export default function YourStakePanel({ refreshKey, mayWait = false }: YourStak
     return () => {
       cancelled = true;
     };
-  }, [refreshKey, changes]);
+  }, [refreshKey, stakesMade, changes]);
 
   if (load.kind === "loading") return null;
   if (load.kind === "ready" && !hasAnythingToShow(load.view)) return null;
@@ -141,7 +151,7 @@ export default function YourStakePanel({ refreshKey, mayWait = false }: YourStak
       {load.kind !== "ready" && (waits ?? mayWait) && (
         <div className="text-xs text-purple-200">
           <p>A stake that has not been paid for yet can be cancelled now.</p>
-          <OpenStake asks={false} onChanged={changed} onCancelled={onCancelled} />
+          <CancelStake onCancelled={onCancelled} />
         </div>
       )}
       {load.kind !== "ready" && cancelledHere && (
@@ -155,7 +165,7 @@ export default function YourStakePanel({ refreshKey, mayWait = false }: YourStak
 
 /** A stake saved and not paid for yet: its shards are being fetched, or it asks. */
 function waitsForFunds(row: InFlightView): boolean {
-  return row.state === GATHERING || row.state === READY;
+  return row.kind === "stake" && (row.state === GATHERING || row.state === READY);
 }
 
 /** A staker always has its holdings to show; anyone else, only its work. */
@@ -310,7 +320,10 @@ function StakeWork({ view, ...changes }: { view: StakingView } & StakeChanges) {
                       `${row.attempts > 0 ? " " : ""}Decided when the wallet's scan reaches block ${row.funds_return_at.toLocaleString()}.`}
                   </p>
                 )}
-                {waitsForFunds(row) && <OpenStake asks={row.state === READY} {...changes} />}
+                {waitsForFunds(row) && row.state === GATHERING && (
+                  <CancelStake onCancelled={changes.onCancelled} />
+                )}
+                {waitsForFunds(row) && row.state === READY && <OpenStake {...changes} />}
               </li>
             ))}
           </ul>

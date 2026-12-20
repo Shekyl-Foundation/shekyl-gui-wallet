@@ -30,13 +30,40 @@ export function refusalCode(err: unknown): string | null {
   return typeof code === "string" ? code : null;
 }
 
+/** The contract's `data` object, or none when the refusal carries no record. */
+function refusalRecord(err: unknown): Record<string, unknown> {
+  if (typeof err !== "object" || err === null) return {};
+  const data = (err as { data?: unknown }).data;
+  if (typeof data !== "object" || data === null || Array.isArray(data)) return {};
+  return data as Record<string, unknown>;
+}
+
+/**
+ * The contract's `verb` on a stage mismatch: the method that applies there.
+ * `null` means nothing applies but waiting.
+ */
+type StageVerb = "stake" | "stake_cancel" | "unstake";
+
+function stageVerb(value: unknown): StageVerb | null | undefined {
+  switch (value) {
+    case "stake":
+    case "stake_cancel":
+    case "unstake":
+      return value;
+    case null:
+      return null;
+    default:
+      return undefined;
+  }
+}
+
 /**
  * Why a quote or a stake was refused, and what to do about it. Read from the
  * contract's code and `data`, never from its sentence. A refusal this does
  * not know keeps the wallet's own words.
  */
 export function stakeRefusalWords(err: unknown, at: "quote" | "stake", clock: ChainClock): string {
-  const data = ((err as { data?: unknown } | null)?.data ?? {}) as Record<string, unknown>;
+  const data = refusalRecord(err);
   switch (refusalCode(err)) {
     case STAKE_NOTHING_TO_BOND: {
       const height = typeof data.height === "number" ? blockWithWait(data.height, clock) : null;
@@ -60,14 +87,16 @@ export function stakeRefusalWords(err: unknown, at: "quote" | "stake", clock: Ch
     }
     // `data` is null where the contract has no figures.
     case INSUFFICIENT_FUNDS: {
-      const known = typeof data.required === "string" && typeof data.shortfall === "string";
+      const required = data.required;
+      const shortfall = data.shortfall;
+      const known = typeof required === "string" && typeof shortfall === "string";
       const short = known
-        ? `Your balance is ${formatSklExact(data.shortfall as string)} SKL short. It must cover ${formatSklExact(data.required as string)} SKL`
+        ? `Your balance is ${formatSklExact(shortfall)} SKL short. It must cover ${formatSklExact(required)} SKL`
         : "Your balance does not cover this stake. It must cover more than the amount shown";
       return `${short}: the amount, the largest privacy amount that can be drawn, and the network fee. Nothing was sent. Stake less, or wait until more of your SKL can be spent.`;
     }
     case STAKE_STAGE_MISMATCH:
-      return stageWords(data) ?? describeError(err);
+      return stageRefusalWords(err) ?? describeError(err);
     case STAKE_SUPERSEDED:
       return "This stake was replaced after these terms were shown. Nothing was agreed to. See the terms of the one that waits now.";
     case SHARD_STILL_OPEN:
@@ -85,10 +114,23 @@ export function stakeRefusalWords(err: unknown, at: "quote" | "stake", clock: Ch
 }
 
 /**
- * What applies to the stake instead, by this app's own buttons. The contract
- * names its method in `verb`, or `null` when there is nothing to do but wait.
+ * Why a staking action was used at another stage, in this app's own buttons,
+ * or `null` when the refusal is not that one. Unstake and cancel read this
+ * directly: their other refusals keep the wallet's sentence.
  */
-function stageWords({ stage, verb }: Record<string, unknown>): string | null {
+export function stageRefusalWords(err: unknown): string | null {
+  if (refusalCode(err) !== STAKE_STAGE_MISMATCH) return null;
+  const data = refusalRecord(err);
+  const verb = stageVerb(data.verb);
+  if (verb === undefined) return null;
+  return stageWords(data.stage, verb);
+}
+
+/**
+ * What applies instead, by this app's own buttons. `verb` is the contract's
+ * method, or `null` when there is nothing to do but wait.
+ */
+function stageWords(stage: unknown, verb: StageVerb | null): string {
   switch (verb) {
     case "stake":
       return "No stake is waiting to be paid for. It was cancelled, or it ended by itself: \"Recently ended\" under Your stake says how.";
@@ -100,7 +142,5 @@ function stageWords({ stage, verb }: Record<string, unknown>): string | null {
       return stage === "idle"
         ? "No stake is waiting to be paid for. What the last one set aside is still on its way back to your balance."
         : "This stake has been paid for and its bond is signed. Wait until the bond confirms or ends.";
-    default:
-      return null;
   }
 }

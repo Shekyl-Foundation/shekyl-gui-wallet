@@ -1,9 +1,11 @@
 import { useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { Loader2 } from "lucide-react";
+import { CancelStakeButton } from "./CancelStake";
 import StakeTerms from "./StakeTerms";
 import { useChainClock } from "../../hooks/useChainClock";
-import { refusalCode, stakeRefusalWords } from "../../lib/stakeRefusal";
+import { describeError } from "../../lib/errors";
+import { refusalCode, stageRefusalWords, stakeRefusalWords, type ChainClock } from "../../lib/stakeRefusal";
 import {
   STAKE_AMOUNT_CANNOT_BOND,
   STAKE_SUPERSEDED,
@@ -11,42 +13,42 @@ import {
   type StakeQuote,
 } from "../../types/staking";
 
+/** What the ready stake is doing. Quote, agreement and cancel share one lock. */
+type StakeStep = "quoting" | "confirming" | "cancelling";
+
 /**
- * What the person can do with the stake that waits to be funded (shekyl-core
- * `MARKET_STAKE_ENTRY.md` SL-D11, SL-D19): cancel it, and, when the wallet
- * asks for their agreement again, read its terms as they are now and agree.
- *
- * Cancelling asks the node nothing, so the panel keeps this on the page when
- * its own read is refused.
+ * The stake whose shards are held and that asks for agreement again
+ * (shekyl-core `MARKET_STAKE_ENTRY.md` SL-D19): read its terms as they are
+ * now, agree, or cancel it.
  *
  * Nothing here writes to the console: the terms name the shards of a bond
  * (SL-D12).
  */
 export default function OpenStake({
-  asks,
   onChanged,
   onCancelled,
 }: {
-  asks: boolean;
   onChanged: () => void;
   onCancelled: () => void;
 }) {
   const clock = useChainClock();
   const [quote, setQuote] = useState<StakeQuote | null>(null);
-  const [busy, setBusy] = useState<"quoting" | "confirming" | "cancelling" | null>(null);
+  const [busy, setBusy] = useState<StakeStep | null>(null);
   const [error, setError] = useState<string | null>(null);
 
-  const run = async (doing: NonNullable<typeof busy>, work: () => Promise<void>) => {
+  const run = async (doing: StakeStep, work: () => Promise<void>) => {
     if (busy !== null) return;
     setError(null);
     setBusy(doing);
     try {
       await work();
-    } catch (e) {
-      setError(stakeRefusalWords(e, doing === "quoting" ? "quote" : "stake", clock));
+    } catch (err) {
+      setError(stepWords(err, doing, clock));
       // These terms can no longer be had: only new ones can go on.
-      const code = refusalCode(e);
-      if (code === STAKE_AMOUNT_CANNOT_BOND || code === STAKE_SUPERSEDED) setQuote(null);
+      if (doing !== "cancelling") {
+        const code = refusalCode(err);
+        if (code === STAKE_AMOUNT_CANNOT_BOND || code === STAKE_SUPERSEDED) setQuote(null);
+      }
     } finally {
       setBusy(null);
     }
@@ -71,7 +73,7 @@ export default function OpenStake({
   const elsewhere = quote !== null && quote.posture !== "market";
   return (
     <div className="mt-2 space-y-2">
-      {asks && quote !== null && !elsewhere && (
+      {quote !== null && !elsewhere && (
         <StakeTerms
           quote={quote}
           clock={clock}
@@ -88,16 +90,17 @@ export default function OpenStake({
         </p>
       )}
       <div className="flex gap-2">
-        {asks && quote === null && (
+        {quote === null && (
           <button type="button" className="btn btn-primary" disabled={busy !== null} onClick={() => void onQuote()}>
             {busy === "quoting" && <Loader2 className="h-4 w-4 animate-spin" />}
             See the terms
           </button>
         )}
-        <button type="button" className="btn btn-ghost" disabled={busy !== null} onClick={() => void onCancel()}>
-          {busy === "cancelling" && <Loader2 className="h-4 w-4 animate-spin" />}
-          Cancel this stake
-        </button>
+        <CancelStakeButton
+          cancelling={busy === "cancelling"}
+          disabled={busy !== null}
+          onCancel={() => void onCancel()}
+        />
       </div>
       {error && (
         <p role="alert" className="text-red-300">
@@ -106,4 +109,10 @@ export default function OpenStake({
       )}
     </div>
   );
+}
+
+/** A quote or an agreement speaks as a stake. Cancelling speaks as a stage. */
+function stepWords(err: unknown, doing: StakeStep, clock: ChainClock): string {
+  if (doing === "cancelling") return stageRefusalWords(err) ?? describeError(err);
+  return stakeRefusalWords(err, doing === "quoting" ? "quote" : "stake", clock);
 }

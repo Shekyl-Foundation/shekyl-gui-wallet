@@ -2,7 +2,7 @@ import { useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { describeError } from "../../lib/errors";
 import { parseSkl } from "../../lib/format";
-import { stakeRefusalWords } from "../../lib/stakeRefusal";
+import { stageRefusalWords } from "../../lib/stakeRefusal";
 
 interface SealedReceipt {
   tx_hash: string;
@@ -110,7 +110,7 @@ export default function StakeActions() {
       setNotice(unstakeNote(result));
       setConfirmUnstake(false);
     } catch (err) {
-      setError(stakeRefusalWords(err, "stake", { height: null, blockSpacing: null }));
+      setError(stageRefusalWords(err) ?? describeError(err));
     } finally {
       setBusy(false);
     }

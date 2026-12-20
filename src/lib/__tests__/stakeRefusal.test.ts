@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { formatSklExact } from "../format";
-import { stakeRefusalWords, type ChainClock } from "../stakeRefusal";
+import { stageRefusalWords, stakeRefusalWords, type ChainClock } from "../stakeRefusal";
 import WIRE from "../../test/stakeWire.json";
 
 const CLOCK: ChainClock = { height: 1_000, blockSpacing: 120 };
@@ -54,7 +54,7 @@ describe("stakeRefusalWords", () => {
 
   // Red edit: show the contract's sentence, which says "release" for this
   // app's Unstake.
-  it("names this app's button for a stake at another stage", () => {
+  it("names this app's button for a stake at another stage, and only for that refusal", () => {
     const { none_open, returning, not_funded, funded, signed } = WIRE.stage_mismatch;
     const words = (data: object) => stakeRefusalWords(refused("STAKE_STAGE_MISMATCH", data), "stake", CLOCK);
     expect(words(none_open)).toMatch(/^No stake is waiting to be paid for.*Recently ended/);
@@ -62,6 +62,9 @@ describe("stakeRefusalWords", () => {
     expect(words(not_funded)).toMatch(/Cancel it under Your stake/);
     expect(words(funded)).toMatch(/Unstake withdraws it/);
     expect(words(signed)).toMatch(/Wait until the bond confirms or ends/);
+    expect(stageRefusalWords(refused("STAKE_STAGE_MISMATCH", not_funded))).toMatch(/Cancel it under Your stake/);
+    // Red edit: route every refusal through the stake copy, which would say the fee rose.
+    expect(stageRefusalWords(refused("STAKE_AMOUNT_CANNOT_BOND", { required: "1", shortfall: "1" }))).toBeNull();
     expect(stakeRefusalWords(refused(WIRE.superseded), "stake", CLOCK)).toMatch(/^This stake was replaced .* Nothing was agreed to/);
   });
 

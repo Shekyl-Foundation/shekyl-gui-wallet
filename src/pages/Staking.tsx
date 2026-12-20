@@ -54,8 +54,8 @@ export default function Staking() {
     setDrain(null);
   }
 
-  // Counts the stakes made here, so "Your stake" reads again at once.
-  const [stakes, setStakes] = useState(0);
+  // Stakes made on this page. "Your stake" re-reads in place from this count.
+  const [stakesMade, setStakesMade] = useState(0);
 
   const refreshStatus = useCallback(() => {
     if (!walletOpen) return;
@@ -173,7 +173,7 @@ export default function Staking() {
         {walletOpen && status && (
           <StakeForm
             onStaked={() => {
-              setStakes((n) => n + 1);
+              setStakesMade((n) => n + 1);
               refreshStatus();
             }}
           />
@@ -185,8 +185,9 @@ export default function Staking() {
         // Keyed on staker-hood so activation (or a reopen that clears a
         // phantom slot) reads again at once instead of at the next refresh.
         <YourStakePanel
-          key={`${status?.staking_enabled ? "staker" : "not-staker"}-${stakes}`}
+          key={status?.staking_enabled ? "staker" : "not-staker"}
           refreshKey={health}
+          stakesMade={stakesMade}
           mayWait={status?.has_stake_engine === true}
         />
       )}
