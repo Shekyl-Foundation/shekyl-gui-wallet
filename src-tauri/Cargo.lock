@@ -4847,6 +4847,7 @@ dependencies = [
  "shekyl-rpc-transport",
  "shekyl-rpc-types",
  "shekyl-runtime",
+ "shekyl-store-image",
  "shekyl-tor-status",
  "shekyl-types",
  "shekyl-units",
@@ -5586,6 +5587,13 @@ dependencies = [
  "redb",
  "shekyl-types",
  "shekyl-units",
+]
+
+[[package]]
+name = "shekyl-store-image"
+version = "3.1.0"
+dependencies = [
+ "redb",
 ]
 
 [[package]]
