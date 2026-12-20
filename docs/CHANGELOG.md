@@ -9,6 +9,13 @@
 - **The Staking page no longer says a stopped stake must be collected.** The
   wallet brings the funds back by itself after the release, while it is open;
   Collect asks for them at once.
+- **A proof is a file.** Proving a payment or a reserve asks where to save
+  the proof and writes a new file that only your account can read; a file
+  that is already there is never replaced. Checking asks for the file. The
+  proof itself is no longer shown or pasted: a reserve proof can run to a
+  million characters. A file that is the other kind of proof, or was damaged
+  on its way, is said for what it is. Paired with shekyl-core's armored
+  proofs, so a proof made by alpha.13 or earlier no longer reads.
 - **The Shards page says why a closed shard has no picture.** One that is
   not final yet names the block it can be drawn from; one nobody holds says
   so; one whose holders did not serve it says how many were tried, in how
@@ -23,6 +30,13 @@
 - **The network badge names the wallet's own network.** With no node
   answering, it said mainnet on every network, and the testnet and stagenet
   banner was gone.
+- **The drop-down boxes can be read on Linux.** "Expires" on the Receive page
+  and the two filters on Transactions showed white text on a near-white box.
+- **A refused send says what to do about it.** Every refusal read "Confirm
+  to try again", which met the same refusal when the wallet or its node was
+  behind. The Send page now says what to wait for, or that the payment is
+  over and its funds are released, or to check Transactions first when
+  another transaction already spends the same money.
 - Build: the wallet's library is an rlib only, so `cargo test` no longer
   writes two builds of it to one file; CI fails on such a collision.
 - **The wallet follows the chain, and answers from it only at the tip.**

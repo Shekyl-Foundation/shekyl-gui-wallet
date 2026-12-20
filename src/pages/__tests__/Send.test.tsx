@@ -420,6 +420,35 @@ describe("Send page", () => {
     expect(calls("build_pending_tx")).toHaveLength(1);
   });
 
+  /**
+   * As met on testnet: the wallet was behind, the node refused the send,
+   * and the page read "submit rejected Nothing was sent. Confirm to try
+   * again". Red edit: pass the page the general advice only.
+   */
+  it("tells a send refused over an old view of the chain to wait, and keeps it", async () => {
+    route({
+      get_default_fee_priority: () => QUOTE,
+      build_pending_tx: () => BUILT,
+      submit_pending_tx: () =>
+        rejected({
+          code: "SUBMIT_REJECTED",
+          message: "submit rejected",
+          reservation: "held",
+          data: { verdict: "rejected", cause: "stale_root" },
+        }),
+      discard_pending_tx: () => ({}),
+    });
+    const u = user();
+    render(<Send />);
+    await reachReview(u);
+    await confirm(u);
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "Submit rejected. Nothing was sent. Wait until the top of the wallet says Synced, then confirm again",
+    );
+    expect(screen.getByTestId("review")).toBeInTheDocument();
+    expect(calls("discard_pending_tx")).toHaveLength(0);
+  });
+
   it("cancels a held reservation by releasing it", async () => {
     route({
       get_default_fee_priority: () => QUOTE,
