@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { formatSkl, parseSkl, SKL_DECIMALS } from "../../lib/format";
-import { ProofNoticeLine, type ProofNotice } from "./notice";
+import { ProofFileHint, ProofNoticeLine, type ProofNotice } from "./notice";
 import { useProofRun } from "./useProofRun";
 import { useDaemon } from "../../context/useDaemon";
 import { addressPlaceholder } from "../../lib/addressDisplay";
@@ -40,8 +40,7 @@ export default function ReserveProof() {
   const [amount, setAmount] = useState("");
   const [address, setAddress] = useState("");
   const [message, setMessage] = useState("");
-  const [proof, setProof] = useState("");
-  const { notice, busy, edit, run } = useProofRun(setProof);
+  const { notice, busy, edit, run } = useProofRun();
 
   return (
     <div className="card space-y-2">
@@ -95,16 +94,17 @@ export default function ReserveProof() {
           onClick={() =>
             void run(async () => {
               const atomic = amount.trim().length === 0 ? undefined : parseSkl(amount).toString();
-              const result = await invoke<{ proof: string; total: string; output_count: number }>(
+              const result = await invoke<{ path: string | null; total: string; output_count: number }>(
                 "get_reserve_proof",
                 { amount: atomic, message },
               );
+              if (result.path === null) return { notice: null };
               const outputs = result.output_count === 1 ? "1 output" : `${result.output_count} outputs`;
               return {
-                proof: result.proof,
+                saved: true,
                 notice: {
                   kind: "ready",
-                  text: `Reserve proof created for ${formatSkl(result.total, SKL_DECIMALS)} SKL across ${outputs}.`,
+                  text: `Reserve proof for ${formatSkl(result.total, SKL_DECIMALS)} SKL across ${outputs} saved to ${result.path}.`,
                 },
               };
             })
@@ -115,32 +115,18 @@ export default function ReserveProof() {
         <button
           type="button"
           className="btn btn-ghost"
-          disabled={busy || address.length === 0 || proof.length === 0}
+          disabled={busy || address.length === 0}
           onClick={() =>
             void run(async () => {
-              const result = await invoke<ReserveCheck>("check_reserve_proof", {
-                address,
-                proof,
-                message,
-              });
-              return { notice: checkedReserve(result) };
+              const result = await invoke<ReserveCheck | null>("check_reserve_proof", { address, message });
+              return { notice: result && checkedReserve(result) };
             })
           }
         >
           Check reserve
         </button>
       </div>
-      <div className="space-y-1.5">
-        <label className="text-xs font-medium text-purple-200" htmlFor="reserve-proof">
-          Reserve proof
-        </label>
-        <textarea
-          id="reserve-proof"
-          className="input min-h-28 font-mono text-xs"
-          value={proof}
-          onChange={edit(setProof)}
-        />
-      </div>
+      <ProofFileHint />
       <ProofNoticeLine notice={notice} />
     </div>
   );
