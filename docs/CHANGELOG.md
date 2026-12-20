@@ -15,8 +15,6 @@
 - **A shard picture still loading no longer stops the wallet closing.** The
   wallet refused to close because something still used it, until the node
   had answered.
-- The menus on the Transactions page can be read on a light desktop: they
-  showed white text on white.
 - A staking wallet that cannot open says why in a plain sentence, without
   the wallet's folder or the program's own terms.
 - **The notice for a node that stopped is one sentence.** It showed all the
@@ -36,6 +34,13 @@
   closed, none is final, or none has a price, each with the block and about
   how long that is. An amount too small says how much is needed in SKL. A
   network fee that rose after the terms were shown asks for new terms.
+- **A proof is a file.** Proving a payment or a reserve asks where to save
+  the proof and writes a new file that only your account can read; a file
+  that is already there is never replaced. Checking asks for the file. The
+  proof itself is no longer shown or pasted: a reserve proof can run to a
+  million characters. A file that is the other kind of proof, or was damaged
+  on its way, is said for what it is. Paired with shekyl-core's armored
+  proofs, so a proof made by alpha.13 or earlier no longer reads.
 - **The Shards page says why a closed shard has no picture.** One that is
   not final yet names the block it can be drawn from; one nobody holds says
   so; one whose holders did not serve it says how many were tried, in how
@@ -50,6 +55,13 @@
 - **The network badge names the wallet's own network.** With no node
   answering, it said mainnet on every network, and the testnet and stagenet
   banner was gone.
+- **The drop-down boxes can be read on Linux.** "Expires" on the Receive page
+  and the two filters on Transactions showed white text on a near-white box.
+- **A refused send says what to do about it.** Every refusal read "Confirm
+  to try again", which met the same refusal when the wallet or its node was
+  behind. The Send page now says what to wait for, or that the payment is
+  over and its funds are released, or to check Transactions first when
+  another transaction already spends the same money.
 - Build: the wallet's library is an rlib only, so `cargo test` no longer
   writes two builds of it to one file; CI fails on such a collision.
 - **The wallet follows the chain, and answers from it only at the tip.**

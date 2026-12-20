@@ -58,6 +58,12 @@ export interface SendError {
    * - `gone`: released, or none was touched.
    */
   reservation: "held" | "in-flight" | "gone";
+  /**
+   * The contract's `data`, when the code carries any. `cause` is why the node
+   * refused a `SUBMIT_REJECTED` send. It picks the advice, never what the
+   * page does with the reservation.
+   */
+  data?: { cause?: unknown };
 }
 
 export function isSendError(e: unknown): e is SendError {
@@ -101,10 +107,61 @@ export function verdictNotSaved(r: SubmitResult): string | null {
 }
 
 /** A submit that may be on the network. Never discarded: that could spend twice. */
-export const IN_FLIGHT_ADVICE = "Refresh your balance and check Transactions before trying again.";
+const IN_FLIGHT_ADVICE = "Refresh your balance and check Transactions before trying again.";
 
 /** A submit that sent nothing; the reservation is still the page's. */
-export const HELD_ADVICE = "Nothing was sent. Confirm to try again, or cancel to release the funds.";
+const HELD_ADVICE = "Nothing was sent. Confirm to try again, or cancel to release the funds.";
+
+/**
+ * A held send the node refused over the block it was built against. Each is
+ * mended by waiting, and confirming at once meets the same refusal.
+ */
+const HELD_ADVICE_BY_CAUSE = new Map<unknown, string>([
+  [
+    "stale_root",
+    "Nothing was sent. Wait until the top of the wallet says Synced, then confirm again, or cancel to release the funds.",
+  ],
+  [
+    "reference_too_recent",
+    "Nothing was sent. Wait a few minutes, then confirm again, or cancel to release the funds.",
+  ],
+  [
+    "reference_not_found",
+    "Nothing was sent. Your node may be behind: wait until it has caught up, then confirm again, or cancel to release the funds.",
+  ],
+]);
+
+/** A send the node refused for good. The wallet has let its funds go. */
+const REFUSED_ADVICE = "Nothing was sent, and the funds are released. Review the payment again to rebuild it.";
+
+/** Refused because something else spends the same money: that may be this payment, sent before. */
+const SPENT_ELSEWHERE_ADVICE =
+  "Nothing was sent. Refresh your balance and check Transactions before you pay again: this payment may already have gone.";
+
+/** `message` as a sentence. The contract's start in lower case and end with no full stop. */
+function sentence(message: string): string {
+  const text = message.trim();
+  return `${text.charAt(0).toUpperCase()}${text.slice(1)}${/[.!?]$/.test(text) ? "" : "."}`;
+}
+
+/**
+ * A failed submit for a person: why, in core's words, then what to do. Where
+ * the reservation stands decides which advice can be true; the node's cause
+ * only makes it fit. A cause this wallet does not know gets the general one.
+ */
+export function submitFailureWords(e: unknown): string {
+  if (!isSendError(e)) return sendErrorMessage(e);
+  const cause = e.data?.cause;
+  switch (e.reservation) {
+    case "held":
+      return `${sentence(e.message)} ${HELD_ADVICE_BY_CAUSE.get(cause) ?? HELD_ADVICE}`;
+    case "in-flight":
+      return `${sentence(e.message)} ${IN_FLIGHT_ADVICE}`;
+    case "gone":
+      if (e.code !== "SUBMIT_REJECTED") return sendErrorMessage(e);
+      return `${sentence(e.message)} ${cause === "double_spend_conflict" ? SPENT_ELSEWHERE_ADVICE : REFUSED_ADVICE}`;
+  }
+}
 
 /** Cancel could not release the reservation. It is still this page's. */
 export const RELEASE_FAILED_ADVICE =
