@@ -6,12 +6,11 @@
   shekyl-core's market stake (wallet RPC 0.45.0). The Stake card asks what to
   commit in one of three ways: an amount of SKL, an amount of disk space, or
   shards you choose from the list. It then shows what the stake would commit
-  you to: the disk space and the shards, the bond and when it comes back, the
-  fees of posting, releasing and collecting it (the stake carries all three),
-  what is sent now, the range of the privacy amount on top and the fee of
-  sending it, what
-  losing part of the bond takes, the expected pay or "not known yet", and
-  that the send returns change to this wallet. The password is asked for
+  you to: what it takes from the balance in one figure, with the bond, which
+  comes back, apart from the fees, which do not; the disk space and the
+  shards; when the bond comes back and what losing part of it takes; the
+  expected pay or "not known yet"; and that the send returns change to this
+  wallet. The fees line opens to show each of the four fees. The password is asked for
   beside those terms, and the stake is on exactly the shards and the amount
   shown. Changing the choice puts the terms away.
 - **A stake that cannot be made yet says what it waits for.** No shard has
