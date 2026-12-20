@@ -310,6 +310,15 @@ describe("Staking view panel (GUI-PR3b)", () => {
     }));
   }
 
+  it("counts stakes at the top, and calls none of them bonded", async () => {
+    mockStakerWithView(null);
+    renderStaking({ phase: "ready", walletName: "alice" });
+    const banner = (await screen.findByText("Staker active")).parentElement;
+    expect(banner).toHaveTextContent(/Stakes in this wallet: 1/);
+    expect(banner).toHaveTextContent(/"Your stake" below says how far/);
+    expect(banner).not.toHaveTextContent(/bond/i);
+  });
+
   it("renders the three balance legs distinctly and the output rows", async () => {
     mockStakerWithView({
       staking_enabled: true,

@@ -205,7 +205,7 @@ export default function Help() {
               commit: an amount, disk space, or shards you choose. Read the
               terms, then agree with your password. The wallet fetches the
               shards first and sends the SKL once it has them all; until then
-              you can cancel and nothing is sent. Lock or close the wallet
+              you can cancel and nothing is sent. Close the wallet
               before that and it asks for your agreement again. You can
               return funds to this wallet, unstake (the wallet releases the
               bond when its cooldown ends), and collect the released

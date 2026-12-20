@@ -6,9 +6,17 @@
   shekyl-core's gather-then-fund stake (wallet RPC 0.46.0). Staking saves the
   stake and answers at once; nothing is sent until every shard it must keep
   is on this computer. "Your stake" shows how far that is and cancels the
-  stake until then, also while the node is away. A wallet locked or closed
+  stake until then, also while the node is away. A wallet closed
   before the SKL is sent, or a fee that rose, shows the terms as they are now
   and asks for agreement again.
+- **The Staking page counts stakes, not bonds, at the top.** It called a
+  stake still fetching its shards a bonded slot. "Your stake" says how far
+  each one is.
+- **A shard picture still loading no longer stops the wallet closing.** The
+  wallet refused to close because something still used it, until the node
+  had answered.
+- The menus on the Transactions page can be read on a light desktop: they
+  showed white text on white.
 - **Stake on the market, with the terms shown first.** Paired with
   shekyl-core's market stake (wallet RPC 0.45.0). The Stake card asks what to
   commit in one of three ways: an amount of SKL, an amount of disk space, or

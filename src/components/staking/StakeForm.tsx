@@ -228,8 +228,7 @@ export default function StakeForm({ onStaked }: { onStaked: () => void }) {
               : `some time after ${blockWithWait(saved.bondFrom, clock)}.`}
           </p>
           <p>
-            Keep this wallet open until then. If you lock or close it before the SKL is sent, it asks for your agreement
-            again. &quot;Your stake&quot; below shows how far it is, and cancels it.
+            Keep this wallet open until then. If you close it before the SKL is sent, it asks for your agreement again. &quot;Your stake&quot; below shows how far it is, and cancels it.
           </p>
           <p>
             Shards: <span className="font-mono">{saved.result.shard.join(", ")}</span>

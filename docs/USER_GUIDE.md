@@ -455,7 +455,7 @@ Staking runs on the Engine wallet backend, from the Staking page:
   choose. Read the terms, then agree with your password. The wallet saves the
   stake and fetches the shards it must keep. When it has them all it sends
   the SKL, and it posts the bond some time after that send confirms. Keep the
-  wallet open meanwhile. If you lock or close it before the SKL is sent, it
+  wallet open meanwhile. If you close it before the SKL is sent, it
   shows the terms and asks for your agreement again. If the amount cannot pay
   for a bond and its fees, the wallet says how much more is needed. If there
   is no shard to stake on yet, it says what that waits for.

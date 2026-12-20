@@ -33,7 +33,10 @@
 
 /* ── Base ──────────────────────────────────────────── */
 
+/* The app is dark on every desktop. Without this the web view draws menus and
+   other native controls light, under the app's white text. */
 html {
+  color-scheme: dark;
   scroll-behavior: smooth;
 }
 

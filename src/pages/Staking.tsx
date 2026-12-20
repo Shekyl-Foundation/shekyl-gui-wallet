@@ -142,7 +142,7 @@ export default function Staking() {
           <div className="rounded-lg border border-emerald-500/30 bg-emerald-500/10 px-3 py-2 text-xs text-emerald-100">
             <p className="font-semibold text-emerald-200">Staker active</p>
             <p className="mt-1 text-emerald-100/80">
-              Bonded slots: {status.bonded_slot_count}
+              Stakes in this wallet: {status.bonded_slot_count}
               {status.has_stake_engine ? " · stake engine running" : ""}
               {status.has_pscan ? " · persona scan running" : ""}
             </p>
@@ -163,7 +163,7 @@ export default function Staking() {
               )}
             </p>
             <p className="mt-1 text-emerald-100/70">
-              Bond posts may still be pending scheduled broadcast.
+              &quot;Your stake&quot; below says how far each one is.
             </p>
           </div>
         )}
