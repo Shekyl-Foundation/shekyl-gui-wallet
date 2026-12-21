@@ -44,10 +44,14 @@ commands:
   fetch on the network — that traffic is the point — so the card asks only
   when it is visible or selected, never on page mount.
 
-The contract's three refusals are each a card state (rule 82), read off the
+The contract's refusals are each a card state (rule 82), read off the
 `ContractError.code` the command rejects with: `SHARD_STILL_OPEN` (the shard
-is still being written; a clock), `SHARD_UNAVAILABLE` (no holder served it
-this time; a retry button that does not toggle selection),
+is still being written; a clock), `SHARD_NOT_FINAL` (closed, and final from a
+later block), `SHARD_NO_HOLDER` (nobody has bonded it), `SHARD_UNAVAILABLE`
+(no holder served it this time), `SHARD_VIEW_BUSY` (the node is fetching
+another shard), `SHARD_NODE_TOR_DOWN` (the node's own Tor is down, so no
+holder was asked), each of those five with a retry button that does not
+toggle selection, and
 `SHARD_VIEW_NOT_OFFERED` (`data.cause` is `restricted` — the wallet's daemon
 serves the view only on its unrestricted listener — or `skeleton_absent`).
 Anything else is a fault with the wallet's sentence as the title. No state

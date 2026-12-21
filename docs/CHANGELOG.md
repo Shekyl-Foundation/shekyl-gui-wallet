@@ -11,6 +11,10 @@
   wallet brings the funds back by itself after the release, and it can do
   that only while it is open. The confirmation says so too. Collect asks for
   the funds at once.
+- **A shard card says when your node's own Tor is down.** The node then
+  cannot fetch any shard, and the card said that the shard's holders had not
+  served it. It now names the node's Tor, and its picture asks again when
+  clicked. Paired with shekyl-core's `SHARD_NODE_TOR_DOWN`.
 - **A proof is a file.** Proving a payment or a reserve asks where to save
   the proof and writes a new file that only your account can read; a file
   that is already there is never replaced. Checking asks for the file. The

@@ -1,11 +1,12 @@
 import { useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
-import { AlertTriangle, Clock, Hourglass, ImageIcon, Loader2, UserX, WifiOff } from "lucide-react";
+import { AlertTriangle, Clock, Hourglass, ImageIcon, Loader2, Unplug, UserX, WifiOff } from "lucide-react";
 import { describeError } from "../../lib/errors";
 import { formatSklCompact } from "../../lib/format";
 import { fetchSummary, finalHeight } from "../../lib/shardFetch";
 import {
   SHARD_NO_HOLDER,
+  SHARD_NODE_TOR_DOWN,
   SHARD_NOT_FINAL,
   SHARD_STILL_OPEN,
   SHARD_UNAVAILABLE,
@@ -22,9 +23,10 @@ const RENDER_SIZE = 160;
  * real fetch from a holder, so every outcome short of a picture is a state
  * the user can read (rule 82): the fetch is in flight, the shard is still
  * open, it is closed and not final yet, nobody holds it yet, the holders
- * asked did not serve it, the node is busy with another fetch, this daemon
- * does not offer views, or the wallet faulted with its own sentence. None is
- * an empty frame, and each names its own next step.
+ * asked did not serve it, the node is busy with another fetch, the node's
+ * own Tor is down, this daemon does not offer views, or the wallet faulted
+ * with its own sentence. None is an empty frame, and each names its own next
+ * step.
  */
 export type ShardFrame =
   | { kind: "idle" }
@@ -35,6 +37,7 @@ export type ShardFrame =
   | { kind: "no_holder" }
   | { kind: "unavailable"; message: string }
   | { kind: "busy" }
+  | { kind: "node_tor_down" }
   | { kind: "not_offered"; message: string }
   | { kind: "fault"; message: string };
 
@@ -55,6 +58,8 @@ function frameFromRefusal(err: unknown): ShardFrame {
       return { kind: "unavailable", message: fetchSummary(err) ?? message };
     case SHARD_VIEW_BUSY:
       return { kind: "busy" };
+    case SHARD_NODE_TOR_DOWN:
+      return { kind: "node_tor_down" };
     case SHARD_VIEW_NOT_OFFERED:
       return { kind: "not_offered", message };
     default:
@@ -245,6 +250,13 @@ function ShardFrameWords({ frame }: { frame: ShardFrame }) {
           Your node is fetching another shard. Try this one again shortly.
         </p>
       );
+    case "node_tor_down":
+      return (
+        <p className="text-xs text-amber-200">
+          Your node&apos;s Tor is not running, so it cannot fetch shards. Settings shows Tor&apos;s state and any fix.
+          Try again once it is running.
+        </p>
+      );
     case "unavailable":
       return (
         <p className="text-xs text-amber-200">This shard could not be fetched: {frame.message}. Try again later.</p>
@@ -340,6 +352,12 @@ function ShardFrameView({
       return (
         <AskAgain label="The node is busy; retry" onRetry={onRetry}>
           <Clock className="h-5 w-5 text-purple-300" />
+        </AskAgain>
+      );
+    case "node_tor_down":
+      return (
+        <AskAgain label="Your node's Tor is not running; retry" onRetry={onRetry}>
+          <Unplug className="h-5 w-5 text-amber-300" />
         </AskAgain>
       );
     case "not_offered":
