@@ -481,10 +481,14 @@ Staking runs on the Engine wallet backend, from the Staking page:
   the persona scan has synced.
 - **Unstake** is permanent. A stake whose bond was not sent yet is withdrawn
   and its funds come back; a serving stake stops being served, and the
-  wallet releases it by itself when its cooldown ends. Neither sends a
-  transaction at the moment you click.
-- **Collect** brings released collateral back to this wallet after the
-  release confirms, and **Return** sends staking funds back to it.
+  wallet releases it by itself when its cooldown ends, then brings the funds
+  back. It can do that only while it is open. Neither sends a transaction at
+  the moment you click.
+- **Collect** asks for the released funds at once, after the release
+  confirms. If the stake's last rewards are still being claimed, Collect
+  says the wallet returns them with the collateral once they confirm.
+  Keep it open; there is no need to collect again.
+- **Return** sends staking funds back to this wallet.
 - You can read **network-wide** stats (stake ratio, emission share, pool
   balances) when a daemon is connected.
 
