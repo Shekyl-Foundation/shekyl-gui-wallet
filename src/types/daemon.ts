@@ -14,6 +14,12 @@ export interface ChainHealth {
   /** `null` when the node withholds the pool part from this wallet. */
   txpool_count: number | null;
   synchronized: boolean;
+  /**
+   * About how many seconds behind other nodes' clocks the node's clock
+   * appears to be; `null` when nothing says it is. `synchronized` does not
+   * follow it. Words only: no act is allowed or refused because of it.
+   */
+  clock_behind: number | null;
   /** Coins emitted so far. */
   emission: string;
   emission_multiplier: number;

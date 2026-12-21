@@ -230,6 +230,7 @@ function chainHealth(stakeShare: number): ChainHealth {
     tx_count: 0,
     txpool_count: 0,
     synchronized: true,
+    clock_behind: null,
     emission: "0",
     emission_multiplier: 1,
     burn: 0,

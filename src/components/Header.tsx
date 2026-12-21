@@ -13,6 +13,10 @@ export default function Header() {
   // The node can be caught up while this wallet is still scanning. Both
   // have to be done before the header says so.
   const synced = (health?.synchronized ?? false) && status?.catching_up !== true;
+  // With its clock behind, the node takes no new block and still calls
+  // itself synchronized. The label says so; nothing else follows it.
+  const clockBehind = health !== null && health.clock_behind !== null;
+  const label = clockBehind ? "Clock behind" : synced ? "Synced" : "Syncing...";
 
   return (
     <header className="flex items-center justify-between border-b border-purple-700/50 bg-purple-900/60 px-6 py-3">
@@ -32,10 +36,10 @@ export default function Header() {
             <span className="flex items-center gap-1.5">
               <span
                 className={`h-2 w-2 rounded-full ${
-                  synced ? "bg-emerald-400" : "bg-amber-400"
+                  synced && !clockBehind ? "bg-emerald-400" : "bg-amber-400"
                 }`}
               />
-              {synced ? "Synced" : "Syncing..."}
+              {label}
             </span>
             <span title={BLOCK_NUMBER_TIP}>Block {health.height.toLocaleString()}</span>
           </>

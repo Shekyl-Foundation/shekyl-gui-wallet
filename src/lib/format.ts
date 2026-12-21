@@ -194,7 +194,12 @@ export function formatDuration(hours: number): string {
  * minute: a wait of any blocks is not "now".
  */
 export function blocksAsTime(blocks: number, blockSpacing: number): string {
-  const minutes = Math.max(1, Math.round((blocks * blockSpacing) / 60));
+  return secondsAsTime(blocks * blockSpacing);
+}
+
+/** Seconds in the same words as {@link blocksAsTime}. */
+export function secondsAsTime(seconds: number): string {
+  const minutes = Math.max(1, Math.round(seconds / 60));
   return minutes < 120 ? counted(minutes, "minute") : formatDuration(minutes / 60);
 }
 

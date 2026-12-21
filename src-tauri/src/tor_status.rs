@@ -20,7 +20,7 @@ use serde::Serialize;
 use shekyl_rpc_client::wire::daemon::DaemonStatus as Status;
 use shekyl_rpc_client::wire::DaemonStatus;
 use shekyl_rpc_types::kinds::NoParams;
-use shekyl_tor_status::{OwnTxFate, TorStatus};
+use shekyl_tor_status::{OnionCause, OwnTxFate, Skew, TorCause, TorStatus};
 use tauri::State;
 
 use crate::daemon_rpc;
@@ -83,6 +83,9 @@ pub struct TorRead {
     pub shown: bool,
     /// Core's rendering, verbatim; or the withheld words.
     pub text: String,
+    /// Whether `text` says something is wrong with the clock, so the page
+    /// does not say it a second time.
+    pub names_clock: bool,
     /// What happens to a send now.
     pub sends: Sends,
     /// The fixes the read offers, in its order. Empty unless the node's
@@ -124,6 +127,7 @@ fn tor_read(status: &Status) -> TorRead {
         Some(tor) => TorRead {
             shown: true,
             text: shekyl_tor_status::render(&tor, None),
+            names_clock: names_clock(&tor),
             sends: sends(&tor),
             fixes: tor
                 .tor
@@ -142,10 +146,31 @@ fn tor_read(status: &Status) -> TorRead {
         None => TorRead {
             shown: false,
             text: TOR_WITHHELD.to_owned(),
+            names_clock: false,
             sends: Sends::Withheld,
             fixes: Vec::new(),
         },
     }
+}
+
+/// Whether core's rendering of `tor` has a clock sentence: Tor's own
+/// reading, or the check of the onion's descriptor. A reading this build
+/// does not know has none.
+fn names_clock(tor: &TorStatus) -> bool {
+    let Some(managed) = &tor.tor else {
+        return false;
+    };
+    let tor_says = matches!(
+        &managed.cause,
+        Some(TorCause::ClockSkew(
+            None | Some(Skew::Measured(_) | Skew::Minimum(_))
+        ))
+    );
+    let onion_says = managed
+        .onion
+        .as_ref()
+        .is_some_and(|onion| matches!(onion.cause, Some(OnionCause::ClockBehind(_))));
+    tor_says || onion_says
 }
 
 #[cfg(test)]
@@ -281,6 +306,43 @@ mod tests {
         assert!(!read.text.is_empty());
     }
 
+    /// `names_clock` is true exactly when core's rendering speaks of the
+    /// clock, whichever check says it. Red edit: drop either arm of
+    /// [`names_clock`].
+    #[test]
+    fn names_clock_agrees_with_core_s_rendering() {
+        let read = |cause: serde_json::Value, onion: serde_json::Value| {
+            let mut value: serde_json::Value = reply("daemon_status");
+            value["tor"]["state"] = "impaired".into();
+            value["tor"]["cause"] = cause;
+            value["tor"]["onion"] = onion;
+            let status: Status = serde_json::from_value(value).expect("a daemon_status reply");
+            tor_read(&status)
+        };
+        let null = || serde_json::Value::Null;
+        let onion_behind = || {
+            serde_json::json!({
+                "state": "unreachable", "age": 9,
+                "cause": {"clock-behind": 3600}, "directory": null,
+            })
+        };
+        for (cause, onion, names) in [
+            (null(), null(), false),
+            (
+                serde_json::json!({"clock-skew": {"measured": -3600}}),
+                null(),
+                true,
+            ),
+            (serde_json::json!({"clock-skew": null}), null(), true),
+            (null(), onion_behind(), true),
+        ] {
+            let read = read(cause, onion);
+            assert_eq!(read.names_clock, names, "{}", read.text);
+            let spoken = read.text.contains("clock") || read.text.contains("date or time");
+            assert_eq!(read.names_clock, spoken, "{}", read.text);
+        }
+    }
+
     /// The quiet line reaches the page: a node that knows peers and has
     /// reached none through Tor says so, in core's sentence.
     #[test]
@@ -314,6 +376,7 @@ mod tests {
             TorRead {
                 shown: false,
                 text: TOR_WITHHELD.to_owned(),
+                names_clock: false,
                 sends: Sends::Withheld,
                 fixes: Vec::new(),
             }
@@ -335,6 +398,7 @@ mod tests {
         "disk_free",
         "data_size",
         "randomx_cache_places",
+        "clock_behind",
         "revision",
         "peer_outbound_count",
         "peer_inbound_count",

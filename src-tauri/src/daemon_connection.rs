@@ -311,6 +311,12 @@ pub struct ChainHealth {
     /// `null` when the node withholds the pool part from this wallet.
     pub txpool_count: Option<u64>,
     pub synchronized: bool,
+    /// About how many seconds behind other nodes' clocks the node's clock
+    /// appears to be; `null` when nothing says it is. A node whose clock is
+    /// behind refuses every new block, while `synchronized` stays as it was.
+    /// For the person to read: no send, stake or mining waits on it, because
+    /// other nodes' blocks say it.
+    pub clock_behind: Option<u64>,
     /// Coins emitted so far.
     pub emission: AtomicUnitsString,
     /// The emission multiplier, in millionths.
@@ -412,6 +418,12 @@ fn chain_health(
         tx_count: status.tx_count.shown().ok_or_else(withheld)?.0,
         txpool_count: status.txpool_count.shown().map(|c| c.0),
         synchronized: status.synchronized,
+        clock_behind: status
+            .clock_behind
+            .shown()
+            .ok_or_else(withheld)?
+            .0
+            .map(|behind| behind.0),
         emission: status.emission.shown().ok_or_else(withheld)?,
         emission_multiplier: status.emission_multiplier.shown().ok_or_else(withheld)?.0,
         burn: status.burn.shown().ok_or_else(withheld)?.0,
@@ -481,6 +493,24 @@ mod chain_health_tests {
         .unwrap();
         assert!(v["last_block"].is_null());
         assert!(v["curve_tree"].is_null());
+    }
+
+    /// The node's clock reads through in seconds, and moves nothing else. A
+    /// clock nobody calls slow is `null`, never zero. Red edit: `unwrap_or(0)`, or read
+    /// `synchronized` through it.
+    #[test]
+    fn a_slow_clock_is_its_seconds_and_changes_no_state() {
+        let health = |clock: serde_json::Value| {
+            let mut value: serde_json::Value = reply("daemon_status");
+            value["clock_behind"] = clock;
+            let status: Status = serde_json::from_value(value).expect("a daemon_status reply");
+            serde_json::to_value(chain_health(status, None, None, "mainnet").unwrap()).unwrap()
+        };
+        let well = health(serde_json::Value::Null);
+        assert!(well["clock_behind"].is_null());
+        let slow = health(serde_json::json!(84_480));
+        assert_eq!(slow["clock_behind"], 84_480);
+        assert_eq!(slow["synchronized"], well["synchronized"]);
     }
 
     /// A node that withholds the chain part (a connection without the

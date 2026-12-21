@@ -488,7 +488,7 @@ describe("Settings — the wallet's node", () => {
         return rejected(NOT_YET);
       }
       if (cmd === "get_tor_status") {
-        return { shown: true, text: TOR_TEXT, sends: "held", fixes: [] };
+        return { shown: true, text: TOR_TEXT, names_clock: false, sends: "held", fixes: [] };
       }
       return null;
     }));
