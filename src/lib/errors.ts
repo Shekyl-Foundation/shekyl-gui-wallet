@@ -24,13 +24,29 @@ export function describeError(err: unknown): string {
   return String(err);
 }
 
+/** A `{ code, message }` record, or `null` when `err` is not an object. */
+function refusalRecord(err: unknown): { code?: unknown; message?: unknown } | null {
+  if (typeof err !== "object" || err === null) return null;
+  return err;
+}
+
+/**
+ * The code of a wallet contract refusal, or `null` when `err` is not one.
+ * An empty string is not a code.
+ */
+export function contractCode(err: unknown): string | null {
+  const code = refusalRecord(err)?.code;
+  return typeof code === "string" && code !== "" ? code : null;
+}
+
 /**
  * The sentence of a wallet contract refusal (`{ code, message }`), or `null`
  * for anything else. Core writes it for a person, with the remedy, so a page
  * that keeps other failures' text off the screen still shows this one.
  */
 export function contractSentence(err: unknown): string | null {
-  if (typeof err !== "object" || err === null) return null;
-  const { code, message } = err as { code?: unknown; message?: unknown };
+  const record = refusalRecord(err);
+  if (record === null) return null;
+  const { code, message } = record;
   return typeof code === "string" && typeof message === "string" && message.trim() !== "" ? message : null;
 }

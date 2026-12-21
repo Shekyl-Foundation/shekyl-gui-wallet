@@ -4646,7 +4646,9 @@ dependencies = [
  "shekyl-chain-rules",
  "shekyl-crypto-hash",
  "shekyl-difficulty",
+ "shekyl-os-account",
  "shekyl-store-codec",
+ "shekyl-store-image",
  "shekyl-types",
  "shekyl-units",
  "shekyl-wire",
@@ -5298,6 +5300,7 @@ dependencies = [
  "shekyl-curve-tree",
  "shekyl-p-store",
  "shekyl-types",
+ "socket2",
  "subtle",
  "tokio",
 ]

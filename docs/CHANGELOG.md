@@ -3,12 +3,15 @@
 ## [Unreleased]
 
 - **A stake fetches its shards first, and pays after.** Paired with
-  shekyl-core's gather-then-fund stake (wallet RPC 0.46.0). Staking saves the
-  stake and answers at once; nothing is sent until every shard it must keep
-  is on this computer. "Your stake" shows how far that is and cancels the
-  stake until then, also while the node is away. A wallet closed
-  before the SKL is sent, or a fee that rose, shows the terms as they are now
-  and asks for agreement again.
+  shekyl-core #1918. Staking saves the stake and answers at once; nothing is
+  sent until every shard it must keep is on this computer. "Your stake" shows
+  how far that is and cancels the stake until then, also while the node is
+  away. A wallet closed before the SKL is sent, or a fee that rose, shows the
+  terms as they are now and asks for agreement again.
+- **Staking work in progress is "offered to the node", not "sent".** "Your
+  stake" called a stake, claim, return or release sent when the node may only
+  have queued it. It now says "offered to the node, not confirmed" and how
+  many times it was offered.
 - **The Staking page counts stakes, not bonds, at the top.** It called a
   stake still fetching its shards a bonded slot. "Your stake" says how far
   each one is.
@@ -19,6 +22,27 @@
   the wallet's folder or the program's own terms.
 - **The notice for a node that stopped is one sentence.** It showed all the
   node had printed since its start, with the data folder.
+- **A send your node takes but has not checked yet reads as delivered.**
+  A node that is behind the chain, or busy, now keeps a send and checks it
+  in its turn. The Send page says the transaction reached your node and that
+  it need not be sent again, with what Tor meant for it as for an accepted
+  send. The wallet collects the node's answer itself. A Return or Collect on
+  the Staking page that the node has not checked yet says so too, and is not
+  called sent: the wallet offers it again while it is open, and the funds
+  come free if the network never takes it. Paired with shekyl-core #1944.
+- **Collecting too early says what the wallet is doing.** Paired with
+  shekyl-core's fixed claim and release shapes. While a stopped stake's last
+  rewards are still being claimed, Collect says the wallet returns them with
+  the collateral once they confirm, and asks you to keep it open. There is
+  no need to collect again. It shows as a wait, not a failure.
+- **The Staking page no longer says a stopped stake must be collected.** The
+  wallet brings the funds back by itself after the release, and it can do
+  that only while it is open. The confirmation says so too. Collect asks for
+  the funds at once.
+- **A shard card says when your node's own Tor is down.** The node then
+  cannot fetch any shard, and the card said that the shard's holders had not
+  served it. It now names the node's Tor, and its picture asks again when
+  clicked. Paired with shekyl-core's `SHARD_NODE_TOR_DOWN`.
 - **A proof is a file.** Proving a payment or a reserve asks where to save
   the proof and writes a new file that only your account can read; a file
   that is already there is never replaced. Checking asks for the file. The
@@ -27,7 +51,7 @@
   on its way, is said for what it is. Paired with shekyl-core's armored
   proofs, so a proof made by alpha.13 or earlier no longer reads.
 - **Stake on the market, with the terms shown first.** Paired with
-  shekyl-core's market stake (wallet RPC 0.45.0). The Stake card asks what to
+  shekyl-core's market stake (#1916). The Stake card asks what to
   commit in one of three ways: an amount of SKL, an amount of disk space, or
   shards you choose from the list. It then shows what the stake would commit
   you to: at least what it takes from the balance, in one figure, with the bond, which

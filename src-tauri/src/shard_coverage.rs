@@ -15,7 +15,7 @@
 //! from it because a page cannot. The daemon's refusals arrive as the
 //! contract's codes — `SHARD_STILL_OPEN`, `SHARD_NOT_FINAL`,
 //! `SHARD_NO_HOLDER`, `SHARD_UNAVAILABLE`, `SHARD_VIEW_BUSY`,
-//! `SHARD_VIEW_NOT_OFFERED` — so a card shows a state, never an empty frame.
+//! `SHARD_NODE_TOR_DOWN`, `SHARD_VIEW_NOT_OFFERED` — so a card shows a state, never an empty frame.
 
 use base64::{engine::general_purpose::STANDARD, Engine as _};
 use serde::Serialize;
@@ -338,5 +338,10 @@ mod tests {
 
         let no_holder = refused(WalletRpcError::ShardNoHolder { shard_id: 7 });
         assert_eq!(no_holder["code"], "SHARD_NO_HOLDER");
+
+        let tor_down = refused(WalletRpcError::ShardNodeTorDown {
+            detail: "d".to_string(),
+        });
+        assert_eq!(tor_down["code"], "SHARD_NODE_TOR_DOWN");
     }
 }
