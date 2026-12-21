@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { AlertTriangle, Clock, Hourglass, ImageIcon, Loader2, Unplug, UserX, WifiOff } from "lucide-react";
+import { catchingUp } from "../../lib/catchingUp";
 import { describeError } from "../../lib/errors";
 import { formatSklCompact } from "../../lib/format";
 import { fetchSummary, finalHeight } from "../../lib/shardFetch";
@@ -24,9 +25,9 @@ const RENDER_SIZE = 160;
  * the user can read (rule 82): the fetch is in flight, the shard is still
  * open, it is closed and not final yet, nobody holds it yet, the holders
  * asked did not serve it, the node is busy with another fetch, the node's
- * own Tor is down, this daemon does not offer views, or the wallet faulted
- * with its own sentence. None is an empty frame, and each names its own next
- * step.
+ * own Tor is down, the node is still syncing, this daemon does not offer
+ * views, or the wallet faulted with its own sentence. None is an empty frame,
+ * and each names its own next step.
  */
 export type ShardFrame =
   | { kind: "idle" }
@@ -38,6 +39,7 @@ export type ShardFrame =
   | { kind: "unavailable"; message: string }
   | { kind: "busy" }
   | { kind: "node_tor_down" }
+  | { kind: "node_syncing" }
   | { kind: "not_offered"; message: string }
   | { kind: "fault"; message: string };
 
@@ -46,6 +48,8 @@ function frameFromRefusal(err: unknown): ShardFrame {
     typeof err === "object" && err !== null
       ? (err as { code?: unknown }).code
       : undefined;
+  // The node is behind the chain, so it asked no holder. The shard is fine.
+  if (catchingUp(err)?.kind === "node-syncing") return { kind: "node_syncing" };
   const message = describeError(err);
   switch (code) {
     case SHARD_STILL_OPEN:
@@ -257,6 +261,12 @@ function ShardFrameWords({ frame }: { frame: ShardFrame }) {
           Try again once it is running.
         </p>
       );
+    case "node_syncing":
+      return (
+        <p className="text-xs text-purple-300">
+          Your node is still syncing with the network, so it cannot fetch shards yet. Try again once it has caught up.
+        </p>
+      );
     case "unavailable":
       return (
         <p className="text-xs text-amber-200">This shard could not be fetched: {frame.message}. Try again later.</p>
@@ -358,6 +368,12 @@ function ShardFrameView({
       return (
         <AskAgain label="Your node's Tor is not running; retry" onRetry={onRetry}>
           <Unplug className="h-5 w-5 text-amber-300" />
+        </AskAgain>
+      );
+    case "node_syncing":
+      return (
+        <AskAgain label="Your node is still syncing; retry" onRetry={onRetry}>
+          <Hourglass className="h-5 w-5 text-purple-300" />
         </AskAgain>
       );
     case "not_offered":

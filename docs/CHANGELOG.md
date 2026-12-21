@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+- **A shard card says when your node is still syncing.** A node behind the
+  chain cannot fetch a shard, and the card would have shown only that it
+  could not draw it. It now says to try again once the node has caught up,
+  and its picture asks again when clicked. Paired with shekyl-core #1963.
 - **A send your node takes but has not checked yet reads as delivered.**
   A node that is behind the chain, or busy, now keeps a send and checks it
   in its turn. The Send page says the transaction reached your node and that

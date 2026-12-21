@@ -15,7 +15,8 @@
 //! from it because a page cannot. The daemon's refusals arrive as the
 //! contract's codes — `SHARD_STILL_OPEN`, `SHARD_NOT_FINAL`,
 //! `SHARD_NO_HOLDER`, `SHARD_UNAVAILABLE`, `SHARD_VIEW_BUSY`,
-//! `SHARD_NODE_TOR_DOWN`, `SHARD_VIEW_NOT_OFFERED` — so a card shows a state, never an empty frame.
+//! `SHARD_NODE_TOR_DOWN`, `SHARD_VIEW_NOT_OFFERED`, and `DAEMON_SYNCING` for
+//! a node behind the chain — so a card shows a state, never an empty frame.
 
 use base64::{engine::general_purpose::STANDARD, Engine as _};
 use serde::Serialize;

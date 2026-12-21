@@ -200,6 +200,7 @@ describe("Shards", () => {
     ["SHARD_UNAVAILABLE", "Could not be retrieved; retry"],
     ["SHARD_VIEW_BUSY", "The node is busy; retry"],
     ["SHARD_NODE_TOR_DOWN", "Your node's Tor is not running; retry"],
+    ["DAEMON_SYNCING", "Your node is still syncing; retry"],
     ["SHARD_VIEW_NOT_OFFERED", "Not offered by this daemon"],
   ])("shows %s as its own state, never an empty frame", async (code, label) => {
     const user = userEvent.setup();
@@ -229,6 +230,7 @@ describe("Shards", () => {
     ["SHARD_NO_HOLDER", { shard_id: 2, detail: "d" }, /once\s+someone bonds it/],
     ["SHARD_VIEW_BUSY", { detail: "d" }, /fetching another shard/],
     ["SHARD_NODE_TOR_DOWN", { detail: "d" }, /Your node's Tor is not running, so it cannot fetch shards/],
+    ["DAEMON_SYNCING", undefined, /still syncing with the network, so it cannot fetch shards yet/],
   ])("says on the card what ends %s", async (code, data, words) => {
     const user = userEvent.setup();
     vi.mocked(invoke).mockImplementation(answering((cmd: string) => {
@@ -465,6 +467,7 @@ describe("Shards", () => {
     ["SHARD_UNAVAILABLE", "Could not be retrieved; retry", "{Enter}"],
     ["SHARD_VIEW_BUSY", "The node is busy; retry", " "],
     ["SHARD_NODE_TOR_DOWN", "Your node's Tor is not running; retry", "{Enter}"],
+    ["DAEMON_SYNCING", "Your node is still syncing; retry", "{Enter}"],
     ["SHARD_NOT_FINAL", "Not final yet; check again", "{Enter}"],
     ["SHARD_NO_HOLDER", "Nobody keeps this shard yet; check again", " "],
   ])("retries %s from the keyboard without toggling the card", async (code, label, key) => {
