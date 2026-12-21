@@ -6,16 +6,17 @@
 //! Staking money movement.
 //!
 //! `drain` seals before it broadcasts and returns [`SealedReceipt`]:
-//! `BROADCAST`, or `ALREADY_IN_CHAIN` with the height the daemon claimed.
+//! `BROADCAST`, `QUEUED` when the node has the bytes and has not judged them,
+//! or `ALREADY_IN_CHAIN` with the height the daemon claimed.
 //! `unstake` returns [`UnstakeReceipt`]: `STOPPED` when the stake was serving
 //! (its exit is sent later, on its own), or `WITHDRAWN` when the stake was
 //! still a plan and nothing was sent (`SINGLE_STAKE_ENTRY.md` SV-Q5).
-//! `collect_unstaked` is a different fact — a swept pass carries its
-//! amounts, and an empty pool carries none. Staking itself is the one
+//! `collect_unstaked` is a different fact — a pass, swept or queued, carries
+//! its amounts, and an empty pool carries none. Staking itself is the one
 //! `stake` command (SV-Q1, `commands.rs`).
 
 use serde::Serialize;
-use shekyl_engine_core::{CollectOutcome, DrainOutcome, StakeFacade, UnstakeOutcome};
+use shekyl_engine_core::{CollectOutcome, DrainOutcome, StakeFacade, SweepPass, UnstakeOutcome};
 use shekyl_types::TxHash;
 use shekyl_units::AtomicUnitsString;
 use tauri::State;
@@ -28,6 +29,9 @@ use crate::state::AppState;
 #[serde(rename_all = "SCREAMING_SNAKE_CASE")]
 pub enum DispatchVerdict {
     Broadcast,
+    /// The node has the bytes and has not judged them yet. The engine offers
+    /// them again until it has. Never shown as sent.
+    Queued,
     AlreadyInChain,
 }
 
@@ -59,17 +63,34 @@ pub enum UnstakeReceipt {
     Withdrawn,
 }
 
-/// `collect_unstaked`. A swept pass cannot omit either half of the
-/// completion fact, and an empty pool cannot invent amounts.
+/// One pass of `collect_unstaked`. It cannot omit either half of the
+/// completion fact.
+#[derive(Debug, PartialEq, Eq, Serialize)]
+pub struct CollectPass {
+    pub tx_hash: String,
+    pub swept: AtomicUnitsString,
+    pub remainder: AtomicUnitsString,
+    pub another_pool_remains: bool,
+}
+
+impl From<SweepPass> for CollectPass {
+    fn from(pass: SweepPass) -> Self {
+        Self {
+            tx_hash: pass.tx_hash.to_string(),
+            swept: pass.swept.into(),
+            remainder: pass.remainder.into(),
+            another_pool_remains: pass.another_pool_remains,
+        }
+    }
+}
+
+/// `collect_unstaked`. An empty pool cannot invent amounts.
 #[derive(Debug, PartialEq, Eq, Serialize)]
 #[serde(tag = "status", rename_all = "SCREAMING_SNAKE_CASE")]
 pub enum CollectReceipt {
-    Swept {
-        tx_hash: String,
-        swept: AtomicUnitsString,
-        remainder: AtomicUnitsString,
-        another_pool_remains: bool,
-    },
+    Swept(CollectPass),
+    /// The node has the pass and has not judged it yet. Never shown as sent.
+    Queued(CollectPass),
     NothingLeft,
 }
 
@@ -125,37 +146,29 @@ pub async fn collect_unstaked(state: State<'_, AppState>) -> Result<CollectRecei
     let outcome = StakeFacade::collect_unstaked(shared)
         .await
         .map_err(ContractError::from_engine)?;
-    Ok(match outcome {
-        CollectOutcome::Swept {
-            tx_hash,
-            swept,
-            remainder,
-            another_pool_remains,
-        } => CollectReceipt::Swept {
-            tx_hash: tx_hash.to_string(),
-            swept: swept.into(),
-            remainder: remainder.into(),
-            another_pool_remains,
-        },
-        CollectOutcome::NothingLeft => CollectReceipt::NothingLeft,
-    })
+    Ok(collect_receipt(outcome))
 }
 
-fn seal(tx_hash: TxHash, confirmed_height: Option<u64>) -> SealedReceipt {
-    SealedReceipt {
-        tx_hash: tx_hash.to_string(),
-        verdict: match confirmed_height {
-            Some(_) => DispatchVerdict::AlreadyInChain,
-            None => DispatchVerdict::Broadcast,
-        },
-        confirmed_height,
+fn collect_receipt(outcome: CollectOutcome) -> CollectReceipt {
+    match outcome {
+        CollectOutcome::Swept(pass) => CollectReceipt::Swept(pass.into()),
+        CollectOutcome::Queued(pass) => CollectReceipt::Queued(pass.into()),
+        CollectOutcome::NothingLeft => CollectReceipt::NothingLeft,
     }
 }
 
 fn seal_drain(outcome: DrainOutcome) -> SealedReceipt {
+    let seal = |tx_hash: TxHash, verdict, confirmed_height| SealedReceipt {
+        tx_hash: tx_hash.to_string(),
+        verdict,
+        confirmed_height,
+    };
     match outcome {
-        DrainOutcome::Broadcast { tx_hash } => seal(tx_hash, None),
-        DrainOutcome::AlreadyInChain { tx_hash, height } => seal(tx_hash, Some(height)),
+        DrainOutcome::Broadcast { tx_hash } => seal(tx_hash, DispatchVerdict::Broadcast, None),
+        DrainOutcome::Queued { tx_hash } => seal(tx_hash, DispatchVerdict::Queued, None),
+        DrainOutcome::AlreadyInChain { tx_hash, height } => {
+            seal(tx_hash, DispatchVerdict::AlreadyInChain, Some(height))
+        }
     }
 }
 
@@ -171,10 +184,23 @@ mod tests {
     use super::*;
     use shekyl_units::AtomicUnits;
 
+    const HASH: TxHash = TxHash::from_bytes([0x11; 32]);
+
     #[test]
     fn a_broadcast_receipt_omits_the_height() {
-        let json = serde_json::to_value(seal(TxHash::from_bytes([0x11; 32]), None)).unwrap();
+        let json =
+            serde_json::to_value(seal_drain(DrainOutcome::Broadcast { tx_hash: HASH })).unwrap();
         assert_eq!(json["verdict"], "BROADCAST");
+        assert!(json.get("confirmed_height").is_none());
+    }
+
+    /// Red edit: map the engine's `Queued` to `Broadcast`; the page then says
+    /// a return the node has not checked was sent.
+    #[test]
+    fn a_queued_drain_is_not_a_broadcast() {
+        let json =
+            serde_json::to_value(seal_drain(DrainOutcome::Queued { tx_hash: HASH })).unwrap();
+        assert_eq!(json["verdict"], "QUEUED");
         assert!(json.get("confirmed_height").is_none());
     }
 
@@ -198,7 +224,11 @@ mod tests {
 
     #[test]
     fn an_already_in_chain_receipt_carries_the_height() {
-        let json = serde_json::to_value(seal(TxHash::from_bytes([0x11; 32]), Some(42))).unwrap();
+        let json = serde_json::to_value(seal_drain(DrainOutcome::AlreadyInChain {
+            tx_hash: HASH,
+            height: 42,
+        }))
+        .unwrap();
         assert_eq!(json["verdict"], "ALREADY_IN_CHAIN");
         assert_eq!(json["confirmed_height"], 42);
     }
@@ -220,22 +250,36 @@ mod tests {
 
     #[test]
     fn collect_nothing_left_has_no_amounts() {
-        let json = serde_json::to_value(CollectReceipt::NothingLeft).unwrap();
+        let json = serde_json::to_value(collect_receipt(CollectOutcome::NothingLeft)).unwrap();
         assert_eq!(json, serde_json::json!({ "status": "NOTHING_LEFT" }));
     }
 
+    /// A pass carries both completion facts whether the node took it or only
+    /// queued it, and the status tells the two apart. Red edit: map the
+    /// engine's `Queued` pass to `Swept`.
     #[test]
-    fn collect_swept_requires_both_completion_facts() {
-        let json = serde_json::to_value(CollectReceipt::Swept {
-            tx_hash: "ab".repeat(32),
-            swept: AtomicUnits::from_raw(9).into(),
-            remainder: AtomicUnits::ZERO.into(),
+    fn a_collect_pass_carries_both_completion_facts_swept_or_queued() {
+        let pass = SweepPass {
+            tx_hash: HASH,
+            swept: AtomicUnits::from_raw(9),
+            remainder: AtomicUnits::ZERO,
             another_pool_remains: true,
-        })
-        .unwrap();
-        assert_eq!(json["status"], "SWEPT");
-        assert_eq!(json["remainder"], "0");
-        assert_eq!(json["another_pool_remains"], true);
-        assert!(json.get("kind").is_none());
+        };
+        for (outcome, status) in [
+            (CollectOutcome::Swept(pass), "SWEPT"),
+            (CollectOutcome::Queued(pass), "QUEUED"),
+        ] {
+            let json = serde_json::to_value(collect_receipt(outcome)).unwrap();
+            assert_eq!(
+                json,
+                serde_json::json!({
+                    "status": status,
+                    "tx_hash": HASH.to_string(),
+                    "swept": "9",
+                    "remainder": "0",
+                    "another_pool_remains": true,
+                })
+            );
+        }
     }
 }
