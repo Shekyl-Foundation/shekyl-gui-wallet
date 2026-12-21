@@ -5,8 +5,9 @@ import { parseSkl } from "../../lib/format";
 
 /**
  * What one Return, Unstake, or Collect says. The three kinds cannot show
- * together: a wait is a contract refusal the wallet finishes, a fault is
- * any other refusal, and done is a move that completed.
+ * together: a wait is a move the wallet finishes by itself (a refusal that
+ * says so, or a transaction the node has not checked yet), a fault is any
+ * other refusal, and done is a move that completed.
  */
 type MoveNotice = { kind: "done" | "wait" | "fault"; text: string };
 
@@ -16,6 +17,15 @@ function done(text: string): MoveNotice {
 
 function fault(err: unknown): MoveNotice {
   return { kind: "fault", text: describeError(err) };
+}
+
+/**
+ * A Return or Collect the node has and has not checked yet (`QUEUED`). It
+ * is never called sent. The wallet offers it again only while it is open,
+ * so the text promises no more than that.
+ */
+function queued(move: "Return" | "Collection", txHash: string): string {
+  return `${move} delivered to your node (${txHash}). It will check it once it has caught up or is free; you don't need to send it again. While this wallet is open, it offers the same transaction until your node has checked it. If the network never takes it, the funds become free to move again.`;
 }
 
 /** The tone for a move's notice. A wait uses the status tone. */
@@ -44,7 +54,7 @@ function walletReleases(lead: "The wallet" | "the wallet"): string {
 
 interface SealedReceipt {
   tx_hash: string;
-  verdict: "BROADCAST" | "ALREADY_IN_CHAIN";
+  verdict: "BROADCAST" | "QUEUED" | "ALREADY_IN_CHAIN";
   confirmed_height?: number;
 }
 
@@ -72,7 +82,7 @@ function unstakeNote(result: UnstakeReceipt): string {
 
 type CollectReceipt =
   | {
-      status: "SWEPT";
+      status: "SWEPT" | "QUEUED";
       tx_hash: string;
       swept: string;
       remainder: string;
@@ -101,20 +111,47 @@ function collectClaimsWait(err: unknown): MoveNotice | null {
   return { kind: "wait", text: `${sentence} ${COLLECT_WAIT_NEXT}` };
 }
 
-function collectNote(result: CollectReceipt): string {
-  if (result.status === "NOTHING_LEFT") return "Nothing left to collect.";
-  const immature = result.remainder !== "0";
-  const another = result.another_pool_remains;
-  if (immature && another) {
-    return "This pass was sent. Some funds are not spendable yet, and released funds from another stake still remain. Collect again after this confirms.";
+/** What a pass leaves to collect, or null when nothing further remains. */
+function whatRemains(remainder: string, anotherPool: boolean): string | null {
+  const immature = remainder !== "0";
+  if (immature && anotherPool) {
+    return "Some funds are not spendable yet, and released funds from another stake still remain. Collect again after this confirms.";
   }
-  if (another) {
-    return "This pass was sent. Released funds from another stake still remain. Collect again after this confirms.";
+  if (anotherPool) {
+    return "Released funds from another stake still remain. Collect again after this confirms.";
   }
   if (immature) {
-    return "This pass was sent. Some funds are not spendable yet. Collect again after this confirms.";
+    return "Some funds are not spendable yet. Collect again after this confirms.";
   }
-  return "Collection sent. Once it confirms, nothing further remains.";
+  return null;
+}
+
+function returnNotice(result: SealedReceipt): MoveNotice {
+  switch (result.verdict) {
+    case "BROADCAST":
+      return done(`Return sent (${result.tx_hash}). It arrives in your balance after confirmation.`);
+    case "QUEUED":
+      return { kind: "wait", text: queued("Return", result.tx_hash) };
+    case "ALREADY_IN_CHAIN":
+      return done(`An earlier return is already confirmed (${result.tx_hash}).`);
+  }
+}
+
+function collectNotice(result: CollectReceipt): MoveNotice {
+  if (result.status === "NOTHING_LEFT") return done("Nothing left to collect.");
+  const remains = whatRemains(result.remainder, result.another_pool_remains);
+  switch (result.status) {
+    case "SWEPT":
+      return done(
+        remains === null
+          ? "Collection sent. Once it confirms, nothing further remains."
+          : `This pass was sent. ${remains}`,
+      );
+    case "QUEUED": {
+      const text = queued("Collection", result.tx_hash);
+      return { kind: "wait", text: remains === null ? text : `${text} ${remains}` };
+    }
+  }
 }
 
 /**
@@ -145,13 +182,7 @@ export default function StakeActions() {
     setBusy(true);
     try {
       const result = await invoke<SealedReceipt>("drain", { amount: atomic.toString() });
-      setNotice(
-        done(
-          result.verdict === "ALREADY_IN_CHAIN"
-            ? `An earlier return is already confirmed (${result.tx_hash}).`
-            : `Return sent (${result.tx_hash}). It arrives in your balance after confirmation.`,
-        ),
-      );
+      setNotice(returnNotice(result));
       setReturnAmount("");
     } catch (err) {
       setNotice(fault(err));
@@ -179,7 +210,7 @@ export default function StakeActions() {
     setBusy(true);
     try {
       const result = await invoke<CollectReceipt>("collect_unstaked");
-      setNotice(done(collectNote(result)));
+      setNotice(collectNotice(result));
     } catch (err) {
       setNotice(collectClaimsWait(err) ?? fault(err));
     } finally {

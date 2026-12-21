@@ -2,6 +2,14 @@
 
 ## [Unreleased]
 
+- **A send your node takes but has not checked yet reads as delivered.**
+  A node that is behind the chain, or busy, now keeps a send and checks it
+  in its turn. The Send page says the transaction reached your node and that
+  it need not be sent again, with what Tor meant for it as for an accepted
+  send. The wallet collects the node's answer itself. A Return or Collect on
+  the Staking page that the node has not checked yet says so too, and is not
+  called sent: the wallet offers it again while it is open, and the funds
+  come free if the network never takes it. Paired with shekyl-core #1944.
 - **Collecting too early says what the wallet is doing.** Paired with
   shekyl-core's fixed claim and release shapes. While a stopped stake's last
   rewards are still being claimed, Collect says the wallet returns them with

@@ -523,6 +523,30 @@ describe("Send — what the node's Tor state meant for an accepted send", () => 
     rerender(page("hidden"));
     expect(screen.getByText(held)).toBeInTheDocument();
   });
+
+  /**
+   * A send the node has taken but not checked yet (core #1944) reads as
+   * delivered, not as a failure, and says what the node's Tor state meant
+   * for it as an accepted send does. Red edit: drop `QUEUED` from
+   * `tookIt` in `verdictLine` (the Tor sentence goes).
+   */
+  it("a send the node holds to check later reads as delivered, with the Tor reading", async () => {
+    const queued: SubmitResult = { ...ACCEPTED, verdict: "QUEUED" };
+    route({ get_default_fee_priority: () => QUOTE, build_pending_tx: () => BUILT, submit_pending_tx: () => queued });
+    const u = user();
+    render(
+      <TorContext.Provider value={{ read: torRead("held"), error: null, refresh: () => {} }}>
+        <Send />
+      </TorContext.Provider>,
+    );
+    await reachReview(u);
+    await confirm(u);
+    const line = await screen.findByText(/^Transaction delivered to your node\./);
+    expect(line).toHaveTextContent("you don't need to send it again.");
+    expect(line).toHaveTextContent("Your node was holding its own transactions when it took this one");
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(calls("discard_pending_tx")).toHaveLength(0);
+  });
 });
 
 /**
