@@ -203,11 +203,12 @@ export default function Help() {
               The old tier-and-claim flow was retired with the protocol
               rewrite. On the Engine backend the Staking page asks what to
               commit: an amount, disk space, or shards you choose. Read the
-              terms, then confirm with your password. You can
-              return funds to this wallet, unstake (the wallet releases the
-              bond when its cooldown ends), and collect the released
-              collateral. The Staking page lists the chain's frozen
-              shards, the same ones as the Shards page, and shows{" "}
+              terms, then confirm with your password. You can return funds to
+              this wallet, unstake (the wallet releases the bond when its
+              cooldown ends, then brings the funds back by itself, and it can
+              do that only while it is open), or collect to ask for the
+              released funds at once. The Staking page lists the chain's
+              frozen shards, the same ones as the Shards page, and shows{" "}
               <strong>network-wide</strong> stats when a daemon is connected.
             </p>
           </div>

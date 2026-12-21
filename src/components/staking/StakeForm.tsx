@@ -238,13 +238,15 @@ export default function StakeForm({ onStaked }: { onStaked: () => void }) {
           {fault}
         </p>
       )}
+      {/* Not "sent": the wallet answers the same when the node has only queued
+          the funding. */}
       {sent && (
         <div ref={intoView} className="space-y-1 text-xs text-emerald-200">
           <p>
-            Stake sent (slot {sent.result.slot}, funding <span className="font-mono">{sent.result.funding_tx}</span>).
+            Stake made (slot {sent.result.slot}, funding <span className="font-mono">{sent.result.funding_tx}</span>).
             Its bond is posted by itself{" "}
             {sent.bondFrom === null
-              ? "after the send confirms; until then, keep this wallet open."
+              ? "after its funding confirms; until then, keep this wallet open."
               : `some time after ${blockWithWait(sent.bondFrom, clock)}. Have this wallet open then.`}
           </p>
           <p>

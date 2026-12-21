@@ -65,13 +65,15 @@ function paymentLinkNotice(link: ParsedPaymentUri): string {
 }
 
 /**
- * The verdict, and for a send the node accepted, what the node's Tor state
- * meant for it when the person confirmed. A later reading is about the
+ * The verdict, and for a send the node took (accepted, or holds to check
+ * once it is free), what the node's Tor state meant for it when the person
+ * confirmed. A later reading is about the
  * node, not this send, and is never put to it.
  */
 function verdictLine(r: SubmitResult, atConfirm: SendsNow): string {
   const line = verdictWords(r);
-  const after = r.verdict === "ACCEPTED" ? acceptedStatement(atConfirm) : null;
+  const tookIt = r.verdict === "ACCEPTED" || r.verdict === "QUEUED";
+  const after = tookIt ? acceptedStatement(atConfirm) : null;
   return after ? `${line} ${after}` : line;
 }
 
@@ -87,6 +89,8 @@ function verdictWords(r: SubmitResult): string {
       return r.confirmed_height !== null
         ? `Transaction already confirmed on chain (reported height ${r.confirmed_height}).${unsaved}`
         : `Transaction already confirmed on chain.${unsaved}`;
+    case "QUEUED":
+      return `Transaction delivered to your node. It will check it once it has caught up or is free; you don't need to send it again.${unsaved}`;
   }
 }
 

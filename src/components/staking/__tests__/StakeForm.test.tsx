@@ -112,7 +112,7 @@ describe("StakeForm", () => {
     await terms();
     await user.type(screen.getByLabelText("Wallet password"), "pw");
     await user.click(screen.getByRole("button", { name: "Stake on these terms" }));
-    expect(await screen.findByText(/Stake sent \(slot 0/)).toBeInTheDocument();
+    expect(await screen.findByText(/Stake made \(slot 0/)).toBeInTheDocument();
     expect(screen.getByText("3, 11")).toBeInTheDocument();
     expect(asked.stakes).toEqual([{ shard: [3, 11], amount: "8600000000", password: "pw" }]);
     expect(onStaked).toHaveBeenCalledOnce();
@@ -159,7 +159,7 @@ describe("StakeForm", () => {
 
     stake = () => SENT;
     await user.click(screen.getByRole("button", { name: "Stake on these terms" }));
-    expect(await screen.findByText(/Stake sent/)).toHaveTextContent(
+    expect(await screen.findByText(/Stake made/)).toHaveTextContent(
       /posted by itself some time after block 20,000, in about 26 days\. Have this wallet open then\./,
     );
     expect(scrolled).toHaveBeenCalledTimes(2);
@@ -222,7 +222,7 @@ describe("StakeForm", () => {
     expect(screen.getByRole("region", { name: "The terms of this stake" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Staking…" })).toBeInTheDocument();
     answer(SENT);
-    expect(await screen.findByText(/Stake sent/)).toBeInTheDocument();
+    expect(await screen.findByText(/Stake made/)).toBeInTheDocument();
   });
 
   // Red edit: leave the selection, and the next stake names the same set.
@@ -236,7 +236,7 @@ describe("StakeForm", () => {
     await terms();
     await user.type(screen.getByLabelText("Wallet password"), "pw");
     await user.click(screen.getByRole("button", { name: "Stake on these terms" }));
-    expect(await screen.findByText(/Stake sent/)).toBeInTheDocument();
+    expect(await screen.findByText(/Stake made/)).toBeInTheDocument();
     expect(screen.getByText(/Click a shard in the list below/)).toBeInTheDocument();
   });
 
@@ -278,7 +278,7 @@ describe("StakeForm", () => {
     await user.dblClick(screen.getByRole("button", { name: "Stake on these terms" }));
     expect(asked.stakes).toHaveLength(1);
     answer(SENT);
-    expect(await screen.findByText(/Stake sent/)).toBeInTheDocument();
+    expect(await screen.findByText(/Stake made/)).toBeInTheDocument();
     expect(asked.stakes).toHaveLength(1);
   });
 
