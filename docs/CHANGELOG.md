@@ -2,6 +2,12 @@
 
 ## [Unreleased]
 
+- **A node that stops responding during a call is said as that.** The wallet
+  waited up to an hour and then said the node had closed the connection. It
+  now ends the connection itself once the node has sent nothing for a while,
+  says so, and asks you to check the node before sending again. This version
+  and the node it connects to must be updated together. Paired with
+  shekyl-core #1973.
 - **A send your node takes but has not checked yet reads as delivered.**
   A node that is behind the chain, or busy, now keeps a send and checks it
   in its turn. The Send page says the transaction reached your node and that
