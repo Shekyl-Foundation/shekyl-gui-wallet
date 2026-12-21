@@ -2,6 +2,7 @@ import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { invoke } from "@tauri-apps/api/core";
+import { rejected } from "../../../test/tauri";
 import StakeActions from "../StakeActions";
 
 type Handler = (args?: Record<string, unknown>) => unknown;
@@ -66,6 +67,48 @@ describe("StakeActions collect", () => {
       view.unmount();
     }
   });
+
+  /**
+   * The wallet claims, then collects, by itself. The page shows the
+   * contract sentence and the one next step, as a wait.
+   * Red edit: replace the sentence, or paint the wait as a fault or a finished collect.
+   */
+  it("shows the contract's collect sentence as a wait", async () => {
+    const user = userEvent.setup();
+    const sentence =
+      "the last rewards are still being claimed — the wallet returns them with the collateral once they confirm";
+    let refusal: { code: string; message?: string } = { code: "COLLECT_CLAIMS_OWED", message: sentence };
+    route({ collect_unstaked: () => rejected(refusal) });
+    render(<StakeActions />);
+    await user.click(screen.getByRole("button", { name: "Collect" }));
+    const note = await screen.findByText(/last rewards are still being claimed/);
+    expect(note).toHaveTextContent(sentence);
+    expect(note).toHaveTextContent("Keep it open; there is no need to collect again.");
+    expect(note).toHaveClass("text-purple-200");
+    expect(note).not.toHaveClass("text-red-300");
+    expect(note).not.toHaveClass("text-emerald-200");
+
+    // Any other refusal is still a fault.
+    refusal = { code: "COLLECT_DUST_REMAINDER", message: "too small to move" };
+    await user.click(screen.getByRole("button", { name: "Collect" }));
+    expect(await screen.findByText("too small to move")).toHaveClass("text-red-300");
+    expect(screen.queryByText(/last rewards are still being claimed/)).not.toBeInTheDocument();
+  });
+
+  /**
+   * The code alone is not the sentence. With no contract sentence the
+   * page has nothing of the contract's to show, so the refusal stays a fault.
+   * Red edit: invent a wait sentence for a code with no message.
+   */
+  it("keeps a collect wait with no sentence as a fault", async () => {
+    const user = userEvent.setup();
+    route({ collect_unstaked: () => rejected({ code: "COLLECT_CLAIMS_OWED" }) });
+    render(<StakeActions />);
+    await user.click(screen.getByRole("button", { name: "Collect" }));
+    const note = await screen.findByText(/COLLECT_CLAIMS_OWED/);
+    expect(note).toHaveClass("text-red-300");
+    expect(screen.queryByText(/Keep it open/)).not.toBeInTheDocument();
+  });
 });
 
 describe("StakeActions unstake", () => {
@@ -89,8 +132,23 @@ describe("StakeActions unstake", () => {
     await user.click(screen.getByRole("button", { name: "Unstake" }));
     await user.click(screen.getByRole("button", { name: "Unstake permanently" }));
     const note = await screen.findByText(/stopped and will not be served again/);
-    expect(note).toHaveTextContent("releases it when its cooldown ends");
+    expect(note).toHaveTextContent("releases it when its cooldown ends, then brings the funds back by itself");
+    expect(note).toHaveTextContent("It can do that only while it is open.");
+    expect(note).toHaveClass("text-emerald-200");
     expect(note).not.toHaveTextContent("going offline");
+  });
+
+  /** The confirmation is where the person decides, so it carries the same condition. */
+  it("says on the confirmation that the return runs only while the wallet is open", async () => {
+    const user = userEvent.setup();
+    route({});
+    render(<StakeActions />);
+    expect(screen.getByText(/Unstake stops your stake for good/)).toHaveTextContent(
+      "It can do that only while it is open.",
+    );
+    await user.click(screen.getByRole("button", { name: "Unstake" }));
+    const confirm = await screen.findByText(/stops this stake for good/);
+    expect(confirm).toHaveTextContent("It can do that only while it is open.");
   });
 
   it("says when a stopped stake had not finished going offline", async () => {

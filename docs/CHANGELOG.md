@@ -2,6 +2,15 @@
 
 ## [Unreleased]
 
+- **Collecting too early says what the wallet is doing.** Paired with
+  shekyl-core's fixed claim and release shapes. While a stopped stake's last
+  rewards are still being claimed, Collect says the wallet returns them with
+  the collateral once they confirm, and asks you to keep it open. There is
+  no need to collect again. It shows as a wait, not a failure.
+- **The Staking page no longer says a stopped stake must be collected.** The
+  wallet brings the funds back by itself after the release, and it can do
+  that only while it is open. The confirmation says so too. Collect asks for
+  the funds at once.
 - **A shard card says when your node's own Tor is down.** The node then
   cannot fetch any shard, and the card said that the shard's holders had not
   served it. It now names the node's Tor, and its picture asks again when
