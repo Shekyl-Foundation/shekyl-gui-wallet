@@ -85,6 +85,7 @@ pub mod contract {
     pub const VERDICT_ACCEPTED: &str = "ACCEPTED";
     pub const VERDICT_ALREADY_IN_POOL: &str = "ALREADY_IN_POOL";
     pub const VERDICT_ALREADY_IN_CHAIN: &str = "ALREADY_IN_CHAIN";
+    pub const VERDICT_QUEUED: &str = "QUEUED";
 
     // Error names are not listed here: every one comes from
     // `shekyl_wallet_contract`, which owns the code table and the mapping of
@@ -343,6 +344,9 @@ pub async fn submit_pending_tx(
                 SubmitOutcome::AlreadyInChain { height, .. } => {
                     (contract::VERDICT_ALREADY_IN_CHAIN, Some(*height))
                 }
+                // Delivered and not judged yet: the engine holds the send as
+                // an accepted one and collects the verdict itself.
+                SubmitOutcome::Queued { .. } => (contract::VERDICT_QUEUED, None),
             };
             Ok(SubmitResult {
                 tx_hash: outcome.hash().to_string(),

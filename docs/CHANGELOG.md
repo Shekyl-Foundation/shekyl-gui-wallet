@@ -7,6 +7,14 @@
   the released funds and the rewards together. Taking some out while the
   stake served sent extra transactions that could be tied to each other.
   Paired with shekyl-core's removal of `drain` and `get_drain_balance`.
+- **A send your node takes but has not checked yet reads as delivered.**
+  A node that is behind the chain, or busy, now keeps a send and checks it
+  in its turn. The Send page says the transaction reached your node and that
+  it need not be sent again, with what Tor meant for it as for an accepted
+  send. The wallet collects the node's answer itself. A Collect on the
+  Staking page that the node has not checked yet says so too, and is not
+  called sent: the wallet offers it again while it is open, and the funds
+  come free if the network never takes it. Paired with shekyl-core #1944.
 - **Collecting too early says what the wallet is doing.** Paired with
   shekyl-core's fixed claim and release shapes. While a stopped stake's last
   rewards are still being claimed, Collect says the wallet returns them with
