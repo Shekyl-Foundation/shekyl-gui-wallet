@@ -1,5 +1,4 @@
 import { render, screen, waitFor } from "@testing-library/react";
-import userEvent from "@testing-library/user-event";
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { invoke } from "@tauri-apps/api/core";
 import { DaemonProvider } from "../../context/DaemonContext";
@@ -107,117 +106,12 @@ describe("Staking (the stake card)", () => {
     ).toBeInTheDocument();
   });
 
-  it("asks for the amount and the password when a wallet is open", async () => {
-    vi.mocked(invoke).mockImplementation(answering((cmd: string) => {
-      if (cmd === "list_shards") {
-        return NO_SHARDS;
-      }
-      if (cmd === "get_staker_status") {
-        return {
-          staking_enabled: false,
-          has_stake_engine: false,
-          bonded_slot_count: 0,
-          has_pscan: false,
-        };
-      }
-      if (cmd === "get_staking_view") {
-        return notStakingView();
-      }
-      return null;
-    }));
+  /** The form is mounted for any open wallet; its own tests are StakeForm's. */
+  it("asks what to stake when a wallet is open, and no password yet", async () => {
     renderStaking({ phase: "ready", walletName: "alice" });
-    expect(
-      await screen.findByPlaceholderText("Wallet password"),
-    ).toBeInTheDocument();
-    expect(screen.getByLabelText("Amount to stake (SKL)")).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Stake" })).toBeDisabled();
-    expect(screen.queryByText(/No shards selected/)).not.toBeInTheDocument();
-    expect(screen.queryByText(/Pick shards on the Shards page/)).not.toBeInTheDocument();
-    expect(screen.queryByText(/you choose them/)).not.toBeInTheDocument();
-  });
-
-  /**
-   * One verb funds and plans the stake (`SINGLE_STAKE_ENTRY.md` SV-Q1): the
-   * amount goes as atomic units beside the password. Red edit: send the
-   * password alone.
-   */
-  it("sends stake with the amount in atomic units and the password", async () => {
-    const user = userEvent.setup();
-    let captured: unknown;
-    vi.mocked(invoke).mockImplementation(answering((cmd: string, args?: unknown) => {
-      if (cmd === "list_shards") {
-        return NO_SHARDS;
-      }
-      if (cmd === "get_staker_status") {
-        return {
-          staking_enabled: false,
-          has_stake_engine: false,
-          bonded_slot_count: 0,
-          has_pscan: false,
-        };
-      }
-      if (cmd === "get_staking_view") {
-        return notStakingView();
-      }
-      if (cmd === "stake") {
-        captured = args;
-        return {
-          slot: 0,
-          funding_tx: "ab".repeat(32),
-          state: "pending",
-        };
-      }
-      return null;
-    }));
-    renderStaking({ phase: "ready", walletName: "alice" });
-    await user.type(await screen.findByLabelText("Amount to stake (SKL)"), "2.5");
-    await user.type(screen.getByPlaceholderText("Wallet password"), "pw");
-    await user.click(screen.getByRole("button", { name: "Stake" }));
-    await waitFor(() => {
-      expect(captured).toEqual({ amount: "2500000000", password: "pw" });
-    });
-    expect(await screen.findByText(/Stake sent \(slot 0/)).toBeInTheDocument();
-  });
-
-  // A second stake is a new funding send, not a refusal, so a double click
-  // must send once: the first click disables the button before the second
-  // arrives. Red edit: drop `!staking` from `canStake`.
-  it("sends one stake for a double click", async () => {
-    const user = userEvent.setup();
-    let stakes = 0;
-    let answer: (value: unknown) => void = () => {};
-    vi.mocked(invoke).mockImplementation((cmd: string) => {
-      if (cmd === "list_shards") {
-        return Promise.resolve(NO_SHARDS);
-      }
-      if (cmd === "get_staker_status") {
-        return Promise.resolve({
-          staking_enabled: false,
-          has_stake_engine: false,
-          bonded_slot_count: 0,
-          has_pscan: false,
-        });
-      }
-      if (cmd === "get_staking_view") {
-        return Promise.resolve(notStakingView());
-      }
-      if (cmd === "stake") {
-        stakes += 1;
-        // Held open, as a funding send is while it is built and sent.
-        return new Promise((resolve) => {
-          answer = resolve;
-        });
-      }
-      return Promise.resolve(null);
-    });
-    renderStaking({ phase: "ready", walletName: "alice" });
-    await user.type(await screen.findByLabelText("Amount to stake (SKL)"), "2.5");
-    await user.type(screen.getByPlaceholderText("Wallet password"), "pw");
-    await user.dblClick(screen.getByRole("button", { name: "Stake" }));
-    expect(stakes).toBe(1);
-    answer({ slot: 0, funding_tx: "ab".repeat(32), state: "pending" });
-    expect(await screen.findByText(/Stake sent \(slot 0/)).toBeInTheDocument();
-    expect(stakes).toBe(1);
+    expect(await screen.findByLabelText("Amount to stake (SKL)")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "See the terms" })).toBeDisabled();
+    expect(screen.queryByPlaceholderText("Wallet password")).not.toBeInTheDocument();
   });
 });
 
@@ -671,7 +565,7 @@ describe("Staking view panel for a wallet that is not staking", () => {
     renderStaking({ phase: "ready", walletName: "alice" });
 
     expect(
-      await screen.findByPlaceholderText("Wallet password"),
+      await screen.findByRole("button", { name: "See the terms" }),
     ).toBeInTheDocument();
     await waitFor(() =>
       expect(vi.mocked(invoke)).toHaveBeenCalledWith("get_staking_view"),

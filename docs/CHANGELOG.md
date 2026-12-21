@@ -37,6 +37,22 @@
   million characters. A file that is the other kind of proof, or was damaged
   on its way, is said for what it is. Paired with shekyl-core's armored
   proofs, so a proof made by alpha.13 or earlier no longer reads.
+- **Stake on the market, with the terms shown first.** Paired with
+  shekyl-core's market stake (#1916). The Stake card asks what to
+  commit in one of three ways: an amount of SKL, an amount of disk space, or
+  shards you choose from the list. It then shows what the stake would commit
+  you to: at least what it takes from the balance, in one figure, with the bond, which
+  comes back, apart from the fees, which do not; the disk space and the
+  shards; when the bond comes back and what losing part of it takes; the
+  expected pay or "not known yet"; and that the send returns change to this
+  wallet. The fees line opens to show each of the four fees. The password is asked for
+  beside those terms, and the stake is on exactly the shards and the amount
+  shown. Changing the choice puts the terms away, and choosing it again
+  asks for new terms.
+- **A stake that cannot be made yet says what it waits for.** No shard has
+  closed, none is final, or none has a price, each with the block and about
+  how long that is. An amount too small says how much is needed in SKL. A
+  network fee that rose after the terms were shown asks for new terms.
 - **The Shards page says why a closed shard has no picture.** One that is
   not final yet names the block it can be drawn from; one nobody holds says
   so; one whose holders did not serve it says how many were tried, in how
