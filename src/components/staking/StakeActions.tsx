@@ -1,10 +1,9 @@
 import { useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { contractCode, contractSentence, describeError } from "../../lib/errors";
-import { parseSkl } from "../../lib/format";
 
 /**
- * What one Return, Unstake, or Collect says. The three kinds cannot show
+ * What one Unstake or Collect says. The three kinds cannot show
  * together: a wait is a contract refusal the wallet finishes, a fault is
  * any other refusal, and done is a move that completed.
  */
@@ -40,12 +39,6 @@ const RELEASE_THEN_RETURN =
 
 function walletReleases(lead: "The wallet" | "the wallet"): string {
   return `${lead} ${RELEASE_THEN_RETURN}`;
-}
-
-interface SealedReceipt {
-  tx_hash: string;
-  verdict: "BROADCAST" | "ALREADY_IN_CHAIN";
-  confirmed_height?: number;
 }
 
 /**
@@ -118,47 +111,15 @@ function collectNote(result: CollectReceipt): string {
 }
 
 /**
- * Return, unstake, and collect. A new stake is the Stake card's; each
+ * Unstake and collect. A new stake is the Stake card's; each
  * stake is funded once, when it is made (`SINGLE_STAKE_ENTRY.md` SV-Q1).
  */
 export default function StakeActions() {
-  const [returnAmount, setReturnAmount] = useState("");
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<MoveNotice | null>(null);
   const [confirmUnstake, setConfirmUnstake] = useState(false);
 
   const clear = () => setNotice(null);
-
-  const doReturn = async () => {
-    clear();
-    let atomic: bigint;
-    try {
-      atomic = parseSkl(returnAmount);
-    } catch (err) {
-      setNotice(fault(err));
-      return;
-    }
-    if (atomic === 0n) {
-      setNotice(fault("The amount must be greater than zero."));
-      return;
-    }
-    setBusy(true);
-    try {
-      const result = await invoke<SealedReceipt>("drain", { amount: atomic.toString() });
-      setNotice(
-        done(
-          result.verdict === "ALREADY_IN_CHAIN"
-            ? `An earlier return is already confirmed (${result.tx_hash}).`
-            : `Return sent (${result.tx_hash}). It arrives in your balance after confirmation.`,
-        ),
-      );
-      setReturnAmount("");
-    } catch (err) {
-      setNotice(fault(err));
-    } finally {
-      setBusy(false);
-    }
-  };
 
   const doUnstake = async () => {
     clear();
@@ -191,33 +152,10 @@ export default function StakeActions() {
     <div className="card space-y-4">
       <h2 className="text-sm font-semibold text-purple-200">Move funds</h2>
       <p className="text-xs text-purple-300">
-        Return brings staking funds back to this wallet. Unstake stops your
-        stake for good; {walletReleases("the wallet")} Collect asks for them at
-        once, after the release confirms.
+        Rewards stay with the stake and come back with its funds when it ends.
+        Unstake stops your stake for good; {walletReleases("the wallet")}{" "}
+        Collect asks for them at once, after the release confirms.
       </p>
-
-      <div className="space-y-2">
-        <p className="text-xs font-semibold text-purple-200">Return</p>
-        <div className="flex items-end gap-2">
-          <div className="min-w-0 flex-1 space-y-1.5">
-            <label className="text-xs font-medium text-purple-200" htmlFor="stake-return-amount">
-              Amount to return (SKL)
-            </label>
-            <input
-              id="stake-return-amount"
-              className="input"
-              inputMode="decimal"
-              placeholder="Amount (SKL)"
-              value={returnAmount}
-              onChange={(e) => setReturnAmount(e.target.value)}
-              disabled={busy}
-            />
-          </div>
-          <button type="button" className="btn btn-ghost" disabled={busy || returnAmount.length === 0} onClick={() => void doReturn()}>
-            Return
-          </button>
-        </div>
-      </div>
 
       <div className="space-y-2">
         <p className="text-xs font-semibold text-purple-200">Unstake</p>

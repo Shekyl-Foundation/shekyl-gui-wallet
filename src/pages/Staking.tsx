@@ -11,8 +11,7 @@ import {
 import { useDaemon } from "../context/useDaemon";
 import { useWallet } from "../context/useWallet";
 import { describeError } from "../lib/errors";
-import { formatSklCompact, formatPercent, parseSkl } from "../lib/format";
-import type { DrainBalance } from "../types/daemon";
+import { formatPercent, parseSkl } from "../lib/format";
 import EmissionGauge from "../components/EmissionGauge";
 import ShardCoverageGallery from "../components/shards/ShardCoverageGallery";
 import YourStakePanel from "../components/staking/YourStakePanel";
@@ -37,7 +36,7 @@ interface StakeResult {
  * stake of `SINGLE_STAKE_ENTRY.md` SV-Q1, GUI-PR3b staked-balance/outputs
  * read panel).
  *
- * Page owns the stake, return, unstake, and collect. Personal
+ * Page owns the stake, unstake, and collect. Personal
  * stake read lives in [`YourStakePanel`], mounted for any open wallet: a
  * wallet that is not staking can still have a first stake outstanding, or
  * the ending of one that never landed.
@@ -48,7 +47,6 @@ export default function Staking() {
   const walletOpen = phase === "ready";
 
   const [status, setStatus] = useState<StakerStatusInfo | null>(null);
-  const [drain, setDrain] = useState<DrainBalance | null>(null);
   const [stakeAmount, setStakeAmount] = useState("");
   const [password, setPassword] = useState("");
   const [staking, setStaking] = useState(false);
@@ -56,18 +54,6 @@ export default function Staking() {
   const [lastOutcome, setLastOutcome] = useState<StakeResult | null>(
     null,
   );
-
-  // The stored drainable figure belongs to this staking state. Turning
-  // staking on or off drops it during render, so the next period cannot
-  // show the previous figure and the effect does not set state as it
-  // starts. WalletGate unmounts this page when the wallet closes, so the
-  // state here is one open wallet.
-  const stakingOn = status?.staking_enabled === true;
-  const [drainFor, setDrainFor] = useState(stakingOn);
-  if (drainFor !== stakingOn) {
-    setDrainFor(stakingOn);
-    setDrain(null);
-  }
 
   const refreshStatus = useCallback(() => {
     if (!walletOpen) return;
@@ -79,30 +65,6 @@ export default function Staking() {
   useEffect(() => {
     refreshStatus();
   }, [refreshStatus, health]);
-
-  // Drainable (P) is a staker-only figure; poll it alongside status, but only
-  // once the wallet is an active staker (a non-staker's core read is a plain
-  // Ok(0) — no point showing it outside the active panel). A fault, or staking
-  // turning off, leaves it null (the reset above) → the panel renders "—",
-  // never a fabricated zero; the transient "syncing" arm is the only non-value
-  // render (DS-PR-3, rule 82).
-  // The `cancelled` guard drops a late-resolving read if staking turns off or
-  // the component unmounts first, so a stale in-flight value can never
-  // re-populate `drain` after the reset.
-  useEffect(() => {
-    if (!stakingOn) return;
-    let cancelled = false;
-    invoke<DrainBalance>("get_drain_balance")
-      .then((d) => {
-        if (!cancelled) setDrain(d);
-      })
-      .catch(() => {
-        if (!cancelled) setDrain(null);
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [stakingOn, health]);
 
   const emSharePct = health ? (health.stake_share / 1_000_000) * 100 : 0;
 
@@ -164,8 +126,8 @@ export default function Staking() {
             <p className="mt-1 text-xs leading-relaxed text-emerald-200/80">
               Staking means becoming an archival participant: one step sends
               the amount you stake and plans its bond, which is posted once
-              that send confirms. You can return funds, unstake, or collect
-              released collateral.
+              that send confirms. You can unstake, or collect released
+              collateral.
             </p>
           </div>
         </div>
@@ -197,22 +159,6 @@ export default function Staking() {
               Bonded slots: {status.bonded_slot_count}
               {status.has_stake_engine ? " · stake engine running" : ""}
               {status.has_pscan ? " · persona scan running" : ""}
-            </p>
-            <p className="mt-1 text-emerald-100/80">
-              Drainable (P):{" "}
-              {drain === null ? (
-                // loading or a non-transient fault (the fetch .catch resets to
-                // null) → a dash placeholder, never a fabricated zero.
-                <span className="text-emerald-100/60">—</span>
-              ) : drain.status === "syncing" ? (
-                // transient anchor lag → "syncing", the only non-value render;
-                // `detail` is the operator-facing reason (tooltip).
-                <span className="text-emerald-100/60" title={drain.detail}>
-                  Syncing…
-                </span>
-              ) : (
-                <span>{formatSklCompact(drain.spendable)} SKL</span>
-              )}
             </p>
             <p className="mt-1 text-emerald-100/70">
               Bond posts may still be pending scheduled broadcast.

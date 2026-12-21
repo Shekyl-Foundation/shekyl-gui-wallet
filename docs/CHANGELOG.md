@@ -2,6 +2,11 @@
 
 ## [Unreleased]
 
+- **The Staking page no longer has a Return button or a drainable figure.**
+  A stake's money comes back once, when the stake ends: the wallet returns
+  the released funds and the rewards together. Taking some out while the
+  stake served sent extra transactions that could be tied to each other.
+  Paired with shekyl-core's removal of `drain` and `get_drain_balance`.
 - **Collecting too early says what the wallet is doing.** Paired with
   shekyl-core's fixed claim and release shapes. While a stopped stake's last
   rewards are still being claimed, Collect says the wallet returns them with
@@ -48,7 +53,7 @@
 - **The wallet follows the chain, and answers from it only at the tip.**
   Paired with shekyl-core's sync leg: once a wallet opens, core scans the
   chain in the background, and the wallet no longer runs its own scan. A
-  balance, the history, a transfer, a send, a stake, a drain, an unstake, a
+  balance, the history, a transfer, a send, a stake, an unstake, a
   collect or a proof answers once the wallet has reached its node's tip;
   a wallet a few blocks behind waits for them, and one further behind says
   it is catching up, with how many blocks it has to go, in place of a

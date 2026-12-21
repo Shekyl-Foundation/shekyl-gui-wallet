@@ -22,9 +22,8 @@ use crate::engine_daemon::{make_daemon, EngineNode};
 use crate::engine_errors::{map_open_err, map_stake_err, open_refusal, OpenRefusal};
 use shekyl_crypto_pq::wallet_envelope::KdfParams;
 use shekyl_engine_core::{
-    creation_floor, BalanceView, Capability, CapabilityInput, Credentials, DaemonClient,
-    DrainBalanceReadError, Engine, EngineCreateParams, Network, OpenedEngine, SoloSigner,
-    StakeFacade, StakePosture, TorFile,
+    creation_floor, BalanceView, Capability, CapabilityInput, Credentials, DaemonClient, Engine,
+    EngineCreateParams, Network, OpenedEngine, SoloSigner, StakeFacade, StakePosture, TorFile,
 };
 use shekyl_engine_file::paths::keys_path_from;
 use shekyl_engine_file::SafetyOverrides;
@@ -34,7 +33,6 @@ use tokio::sync::RwLock;
 use tracing::warn;
 use zeroize::Zeroizing;
 
-use crate::drain_balance::DrainBalance;
 use crate::seed_phrase::{self, SeedBackup, WalletSeed};
 use crate::staking_view::StakingView;
 use crate::state::NetworkType;
@@ -567,32 +565,6 @@ impl EngineSession {
     /// ([`crate::at_tip::OpenAtTip::read`]).
     pub(crate) fn balance_view(engine: &Engine<SoloSigner>) -> Result<BalanceView, String> {
         tokio::task::block_in_place(|| engine.stake().balance_view()).map_err(|e| e.to_string())
-    }
-
-    /// F-D2 aggregate drainable-`P` read (DS-PR-3 PR-B; `ARCHIVAL_DRAIN_SEND_FD2.md`
-    /// §1 layer 1). Mirrors [`Self::refresh`]'s arc-clone shape: clone the engine
-    /// arc and drive the self-arc accessor [`StakeFacade::drain_balance_aggregate`],
-    /// which anchors the same send-path reference a real drain proves against.
-    ///
-    /// Preserves the core two-armed [`DrainBalanceReadError`] split on the
-    /// shared wire type [`DrainBalance`] (rule 82): transient `Unanchorable`
-    /// → `Syncing` (UI "syncing", never a zero); non-transient `State` →
-    /// `Err(String)` (UI "—", never a fabricated zero). A non-staker /
-    /// unscanned wallet is an honest `Ready { spendable: 0 }`.
-    pub async fn drain_balance(&self) -> Result<DrainBalance, String> {
-        let shared = self
-            .engine
-            .clone()
-            .ok_or_else(|| "No wallet is open".to_string())?;
-        match StakeFacade::drain_balance_aggregate(shared).await {
-            Ok(spendable) => Ok(DrainBalance::Ready {
-                spendable: spendable.into(),
-            }),
-            Err(DrainBalanceReadError::Unanchorable { detail }) => Ok(DrainBalance::Syncing {
-                detail: detail.to_string(),
-            }),
-            Err(DrainBalanceReadError::State { detail }) => Err(format!("drain balance: {detail}")),
-        }
     }
 
     /// WI-RPC-1 staking read: staked-balance breakdown + unspent staked

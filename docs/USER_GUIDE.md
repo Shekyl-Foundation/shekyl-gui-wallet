@@ -488,7 +488,9 @@ Staking runs on the Engine wallet backend, from the Staking page:
   confirms. If the stake's last rewards are still being claimed, Collect
   says the wallet returns them with the collateral once they confirm.
   Keep it open; there is no need to collect again.
-- **Return** sends staking funds back to this wallet.
+- **Rewards** stay with the stake while it serves. The wallet brings them
+  back with the released funds when the stake ends; there is no way to take
+  them out earlier.
 - You can read **network-wide** stats (stake ratio, emission share, pool
   balances) when a daemon is connected.
 
@@ -574,9 +576,8 @@ Each additional signer adds approximately 5.3 KB to the transaction. A
 ### Multisig for staking
 
 When archival staking ships in the wallet, multisig will be the recommended
-way to protect long-lived staker capital (activation, funding, unbond, and
-drain each become multi-party decisions). That path is not wired in this
-build yet.
+way to protect long-lived staker capital (staking and unstaking each become
+multi-party decisions). That path is not wired in this build yet.
 
 For the file-based multisig workflow reference, see the
 [CLI User Guide](https://github.com/Shekyl-Foundation/shekyl-core/blob/main/docs/USER_GUIDE.md#pqc-multisig).
@@ -874,8 +875,7 @@ see the
 ---
 
 *This guide is for Shekyl Wallet 3.1.x-alpha. Wallet creation, opening,
-import, sending, and receiving run on the in-process Engine backend -- no
-separate wallet-rpc process is required. Staker activation is available on
-the Engine backend; persona funding, unbond, and drain are still pending.
+import, sending, receiving, and staking run on the in-process Engine
+backend -- no separate wallet-rpc process is required.
 Mining and chain health features work when connected to a running `shekyld`
 daemon.*
