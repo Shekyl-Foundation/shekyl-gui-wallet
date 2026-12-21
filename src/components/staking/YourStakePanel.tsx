@@ -286,7 +286,7 @@ function StakeHoldings({ view }: { view: StakingView }) {
  * record whose amount cannot be read is never shown as holding nothing.
  *
  * A stake that sets nothing aside says nothing here: its state already says
- * whether it was paid for, and "nothing" beside "paid for" reads as a loss.
+ * whether its SKL is committed, and "nothing" beside that reads as a loss.
  */
 function setAside({ kind, reserved }: InFlightView): string | null {
   if (reserved == null) {
@@ -328,8 +328,8 @@ function StakeWork({ view, ...changes }: { view: StakingView } & StakeChanges) {
                 {setAside(row) && <p className="mt-1 text-purple-200">{setAside(row)}</p>}
                 {(row.attempts > 0 || row.funds_return_at != null) && (
                   <p className="mt-1 text-purple-300">
-                    {row.attempts === 1 && "Sent once."}
-                    {row.attempts > 1 && `Sent ${row.attempts} times.`}
+                    {row.attempts === 1 && "Offered once."}
+                    {row.attempts > 1 && `Offered ${row.attempts} times.`}
                     {row.funds_return_at != null &&
                       `${row.attempts > 0 ? " " : ""}Decided when the wallet's scan reaches block ${row.funds_return_at.toLocaleString()}.`}
                   </p>
@@ -400,9 +400,12 @@ function stateLabel({ kind, state }: InFlightView): string {
     case READY:
       return "needs your agreement";
     case "pending":
-      return kind === "stake" ? "paid for, bond not posted yet" : "not sent yet";
+      // Not "paid for": the node may only have queued the funding.
+      return kind === "stake" ? "SKL committed, bond not posted yet" : "not sent yet";
     case "dispatched":
-      return "sent, not confirmed";
+      // Never "sent": the node may have admitted it, queued it, or not
+      // answered, and the entry does not say which.
+      return "offered to the node, not confirmed";
     case "refused":
       return "a node refused it";
     case "expired":

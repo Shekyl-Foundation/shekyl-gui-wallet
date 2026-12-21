@@ -64,9 +64,10 @@ pub struct StakingView {
 pub struct InFlightView {
     pub kind: String,
     pub state: String,
-    /// Tip height of the first send. `None` when it was never sent.
+    /// Tip height it was first offered to the node at. `None` when it never
+    /// was.
     pub dispatched_at_height: Option<u64>,
-    /// Sends so far, the first included. `0` when never sent.
+    /// Times it was offered to the node, the first included. `0` when never.
     pub attempts: u32,
     /// For `refused` and `expired`, the block after which the transaction
     /// can no longer be mined. `None` in the other states.

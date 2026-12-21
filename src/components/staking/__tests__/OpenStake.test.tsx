@@ -105,14 +105,14 @@ describe("a stake that waits to be paid for", () => {
     expect(terms).toHaveTextContent(/Takes at least 8\.61 SKL from your balance/);
     expect(within(terms).queryByLabelText("Wallet password")).not.toBeInTheDocument();
     await user.click(within(terms).getByRole("button", { name: "Pay for this stake" }));
-    expect(await screen.findByText(/paid for, bond not posted yet/)).toBeInTheDocument();
+    expect(await screen.findByText(/SKL committed, bond not posted yet/)).toBeInTheDocument();
     expect(asked).toEqual([
       ["stake_quote", { choice: WIRE.waiting_choice }],
       ["stake_confirm", { amount: WIRE.quote.amount }],
     ]);
   });
 
-  // Red edit: say "Nothing is set aside for it" of a stake just paid for.
+  // Red edit: say "Nothing is set aside for it" of a stake just agreed to.
   it.each(["gathering", "ready", "pending"])("does not say a stake that is %s sets nothing aside", async (state) => {
     wallet(() => viewOf(state));
     render(panel());

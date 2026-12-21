@@ -137,10 +137,10 @@ function stageWords(stage: unknown, verb: StageVerb | null): string {
     case "stake_cancel":
       return "This stake has not been paid for yet, so there is nothing to unstake. Cancel it under Your stake.";
     case "unstake":
-      return "This stake has already been paid for, so it cannot be cancelled. Unstake withdraws it.";
+      return "This stake's SKL is already committed, so it cannot be cancelled. Unstake withdraws it.";
     case null:
       return stage === "idle"
         ? "No stake is waiting to be paid for. What the last one set aside is still on its way back to your balance."
-        : "This stake has been paid for and its bond is signed. Wait until the bond confirms or ends.";
+        : "This stake's SKL is committed and its bond is signed. Wait until the bond confirms or ends.";
   }
 }
