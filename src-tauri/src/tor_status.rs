@@ -174,7 +174,7 @@ fn names_clock(tor: &TorStatus) -> bool {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use crate::wire_vectors::reply;
 
@@ -385,7 +385,7 @@ mod tests {
 
     /// The Status part's keys in the vector: the Tor fields, and the rest
     /// of the part they travel with.
-    fn status_part_keys() -> Vec<&'static str> {
+    pub(crate) fn status_part_keys() -> Vec<&'static str> {
         let mut keys = TOR_FIELDS.to_vec();
         keys.extend(STATUS_PART_REST);
         keys

@@ -16,8 +16,9 @@ export interface ChainHealth {
   synchronized: boolean;
   /**
    * About how many seconds behind other nodes' clocks the node's clock
-   * appears to be; `null` when nothing says it is. `synchronized` does not
-   * follow it. Words only: no act is allowed or refused because of it.
+   * appears to be; `null` when nothing says it is, and when the node withholds
+   * it from this wallet. `synchronized` does not follow it. Words only: no
+   * act is allowed or refused because of it.
    */
   clock_behind: number | null;
   /** Coins emitted so far. */

@@ -312,7 +312,8 @@ pub struct ChainHealth {
     pub txpool_count: Option<u64>,
     pub synchronized: bool,
     /// About how many seconds behind other nodes' clocks the node's clock
-    /// appears to be; `null` when nothing says it is. A node whose clock is
+    /// appears to be; `null` when nothing says it is, and when the node
+    /// withholds its Status part from this wallet. A node whose clock is
     /// behind refuses every new block, while `synchronized` stays as it was.
     /// For the person to read: no send, stake or mining waits on it, because
     /// other nodes' blocks say it.
@@ -398,7 +399,8 @@ pub(crate) const CHAIN_WITHHELD: &str = "This node does not let this wallet see 
 /// page. `daemon_status`'s chain part is shown whole to a connection
 /// holding the `chain` grant and is absent otherwise (4.2); the wallet's
 /// own node holds it, and a node that withholds it is said to, never read
-/// as a chain of zeros. A withheld pool part is a `null` pool count.
+/// as a chain of zeros. A withheld pool part is a `null` pool count, and a
+/// withheld status part a `null` clock: neither costs the chain read.
 fn chain_health(
     status: Status,
     header: Option<BlockHeader>,
@@ -421,8 +423,7 @@ fn chain_health(
         clock_behind: status
             .clock_behind
             .shown()
-            .ok_or_else(withheld)?
-            .0
+            .and_then(|behind| behind.0)
             .map(|behind| behind.0),
         emission: status.emission.shown().ok_or_else(withheld)?,
         emission_multiplier: status.emission_multiplier.shown().ok_or_else(withheld)?.0,
@@ -496,8 +497,8 @@ mod chain_health_tests {
     }
 
     /// The node's clock reads through in seconds, and moves nothing else. A
-    /// clock nobody calls slow is `null`, never zero. Red edit: `unwrap_or(0)`, or read
-    /// `synchronized` through it.
+    /// clock nobody calls slow is `null`, never zero. Red edit:
+    /// `unwrap_or(0)`, or read `synchronized` through it.
     #[test]
     fn a_slow_clock_is_its_seconds_and_changes_no_state() {
         let health = |clock: serde_json::Value| {
@@ -548,5 +549,24 @@ mod chain_health_tests {
         let status: Status = serde_json::from_value(value).expect("the pool part withheld");
         let v = serde_json::to_value(chain_health(status, None, None, "mainnet").unwrap()).unwrap();
         assert!(v["txpool_count"].is_null());
+    }
+
+    /// A node may show this wallet its chain and withhold its Status part,
+    /// which holds the clock. The chain still reads, with no word on the
+    /// clock. Red edit: refuse a withheld clock as a withheld chain.
+    #[test]
+    fn a_withheld_status_part_costs_the_clock_and_not_the_chain() {
+        let mut value: serde_json::Value = reply("daemon_status");
+        let members = value.as_object_mut().unwrap();
+        for key in crate::tor_status::tests::status_part_keys() {
+            members.remove(key);
+        }
+        let status: Status = serde_json::from_value(value).expect("the Status part withheld");
+        let v = serde_json::to_value(
+            chain_health(status, None, None, "mainnet").expect("the chain part is shown"),
+        )
+        .unwrap();
+        assert!(v["clock_behind"].is_null());
+        assert_eq!(v["emission"], "50212500000000");
     }
 }
