@@ -111,6 +111,61 @@ describe("StakeActions collect", () => {
   });
 });
 
+/**
+ * A Return or Collect the node has only queued is never called sent
+ * (core #1944). It shows as a wait, and says what the wallet does and only
+ * while it is open. Red edit: give `QUEUED` the sent text, or the finished tone.
+ */
+describe("StakeActions queued by the node", () => {
+  const expectQueued = (note: HTMLElement) => {
+    expect(note).toHaveTextContent("It will check it once it has caught up or is free");
+    expect(note).toHaveTextContent("While this wallet is open, it offers the same transaction");
+    expect(note).toHaveTextContent("If the network never takes it, the funds become free to move again.");
+    expect(note).not.toHaveTextContent(/\bsent\b|broadcast/i);
+    expect(note).toHaveClass("text-purple-200");
+  };
+
+  it("a queued return reads as delivered, and a sent one as sent", async () => {
+    const user = userEvent.setup();
+    let verdict = "QUEUED";
+    route({ drain: () => ({ tx_hash: "ab", verdict }) });
+    render(<StakeActions />);
+    await user.type(screen.getByLabelText("Amount to return (SKL)"), "1");
+    await user.click(screen.getByRole("button", { name: "Return" }));
+    expectQueued(await screen.findByText(/^Return delivered to your node \(ab\)\./));
+
+    verdict = "BROADCAST";
+    await user.type(screen.getByLabelText("Amount to return (SKL)"), "1");
+    await user.click(screen.getByRole("button", { name: "Return" }));
+    expect(await screen.findByText(/^Return sent \(ab\)\./)).toHaveClass("text-emerald-200");
+  });
+
+  it("a queued collect reads as delivered, and still says what remains", async () => {
+    const user = userEvent.setup();
+    let another = false;
+    route({
+      collect_unstaked: () => ({
+        status: "QUEUED",
+        tx_hash: "ab",
+        swept: "1",
+        remainder: "0",
+        another_pool_remains: another,
+      }),
+    });
+    render(<StakeActions />);
+    await user.click(screen.getByRole("button", { name: "Collect" }));
+    const note = await screen.findByText(/^Collection delivered to your node \(ab\)\./);
+    expectQueued(note);
+    expect(note).not.toHaveTextContent("Collect again");
+
+    another = true;
+    await user.click(screen.getByRole("button", { name: "Collect" }));
+    const more = await screen.findByText(/Released funds from another stake still remain/);
+    expectQueued(more);
+    expect(more).toHaveTextContent("Collect again after this confirms.");
+  });
+});
+
 describe("StakeActions unstake", () => {
   it("says a stake not yet sent was withdrawn, with no transaction", async () => {
     const user = userEvent.setup();
