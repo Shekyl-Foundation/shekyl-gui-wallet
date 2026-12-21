@@ -84,6 +84,8 @@ export const SHARD_NO_HOLDER = "SHARD_NO_HOLDER";
 export const SHARD_UNAVAILABLE = "SHARD_UNAVAILABLE";
 /** The node is already fetching a shard, and fetches one at a time. */
 export const SHARD_VIEW_BUSY = "SHARD_VIEW_BUSY";
+/** The node's own Tor is down, so no holder was asked. It says nothing about the shard. */
+export const SHARD_NODE_TOR_DOWN = "SHARD_NODE_TOR_DOWN";
 export const SHARD_VIEW_NOT_OFFERED = "SHARD_VIEW_NOT_OFFERED";
 
 /** Bond holdings cap (`ArchivalBondValue::kMaxHoldings`). */
