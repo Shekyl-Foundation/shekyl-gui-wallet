@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { Lock } from "lucide-react";
 import {
@@ -78,7 +78,12 @@ export default function YourStakePanel({
   // still lists that stake until the read lands, so the view on screen
   // leaves it out: the row would offer cancel again while saying it waits.
   const [cancelledHere, setCancelledHere] = useState(false);
+  // Cancels made here. A read that began before the last one answers for a
+  // wallet that still had the stake, and is dropped: its effect is cleaned
+  // up only at the next render, and it can land before then.
+  const cancels = useRef(0);
   const onCancelled = () => {
+    cancels.current += 1;
     setCancelledHere(true);
     setWaits(false);
     changed();
@@ -86,9 +91,11 @@ export default function YourStakePanel({
 
   useEffect(() => {
     let cancelled = false;
+    const since = cancels.current;
+    const stale = () => cancelled || cancels.current !== since;
     invoke<StakingView>("get_staking_view")
       .then((view) => {
-        if (cancelled) return;
+        if (stale()) return;
         // A nullish fulfill is not a valid WI-RPC-1 view (wire is always an
         // object). Treat as fault so we never render legs off a non-value.
         if (view == null) {
@@ -103,7 +110,7 @@ export default function YourStakePanel({
         setCancelledHere(false);
       })
       .catch((err: unknown) => {
-        if (cancelled) return;
+        if (stale()) return;
         // The wallet catching up is a state, not a fault: say so, and the
         // next refresh reads again.
         const waiting = catchingUp(err);

@@ -8,6 +8,7 @@ import { describeError } from "../../lib/errors";
 import { refusalCode, stageRefusalWords, stakeRefusalWords, type ChainClock } from "../../lib/stakeRefusal";
 import {
   STAKE_AMOUNT_CANNOT_BOND,
+  STAKE_STAGE_MISMATCH,
   STAKE_SUPERSEDED,
   WAITING_STAKE,
   type StakeQuote,
@@ -44,10 +45,15 @@ export default function OpenStake({
       await work();
     } catch (err) {
       setError(stepWords(err, doing, clock));
-      // These terms can no longer be had: only new ones can go on.
-      if (doing !== "cancelling") {
-        const code = refusalCode(err);
-        if (code === STAKE_AMOUNT_CANNOT_BOND || code === STAKE_SUPERSEDED) setQuote(null);
+      const code = refusalCode(err);
+      if (code === STAKE_STAGE_MISMATCH) {
+        // The stake has moved on from asking: its terms go, and the panel
+        // reads where it is now.
+        setQuote(null);
+        onChanged();
+      } else if (doing !== "cancelling" && (code === STAKE_AMOUNT_CANNOT_BOND || code === STAKE_SUPERSEDED)) {
+        // These terms can no longer be had: only new ones can go on.
+        setQuote(null);
       }
     } finally {
       setBusy(null);

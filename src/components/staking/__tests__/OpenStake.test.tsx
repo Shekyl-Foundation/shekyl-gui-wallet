@@ -5,7 +5,7 @@ import { invoke } from "@tauri-apps/api/core";
 import YourStakePanel from "../YourStakePanel";
 import { DaemonContext, type DaemonState } from "../../../context/daemonState";
 import WIRE from "../../../test/stakeWire.json";
-import { answering, rejected } from "../../../test/tauri";
+import { answering, rejected, settle } from "../../../test/tauri";
 import type { StakingView } from "../../../types/daemon";
 
 const daemon = {
@@ -152,6 +152,60 @@ describe("a stake that waits to be paid for", () => {
     expect(await screen.findByRole("alert")).toHaveTextContent(/was replaced/);
     expect(screen.queryByRole("button", { name: "Pay for this stake" })).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: "See the terms" })).toBeEnabled();
+  });
+
+  // Red edit: keep the terms when the stake has moved on, or do not read
+  // again, and "Pay for this stake" stays for a stake that no longer asks.
+  it("puts the terms away and reads again when the stake has moved on", async () => {
+    const user = userEvent.setup();
+    let state = "ready";
+    wallet(() => viewOf(state), {
+      stake_quote: () => WIRE.quote,
+      stake_confirm: () => {
+        state = "pending";
+        return rejected({ code: "STAKE_STAGE_MISMATCH", message: "stage", data: WIRE.stage_mismatch.funded });
+      },
+    });
+    render(panel());
+    await user.click(await screen.findByRole("button", { name: "See the terms" }));
+    await user.click(await screen.findByRole("button", { name: "Pay for this stake" }));
+    expect(await screen.findByText(/SKL committed, bond not posted yet/)).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Pay for this stake" })).not.toBeInTheDocument();
+    expect(screen.queryByText(/needs your agreement/)).not.toBeInTheDocument();
+  });
+
+  /**
+   * A read that began before a cancel can land after it, before its effect
+   * is cleaned up. Red edit: let it through, and the cancelled stake comes
+   * back with its cancel button while the success sentence goes.
+   */
+  it("drops a read that began before the cancel", async () => {
+    const user = userEvent.setup();
+    let read: () => unknown = () => viewOf("ready");
+    let land: (view: unknown) => void = () => {};
+    wallet(() => read(), {
+      stake_cancel: () => {
+        read = () => new Promise(() => {});
+        // The older read answers once the cancel has been taken in.
+        void Promise.resolve()
+          .then(() => undefined)
+          .then(() => land(viewOf("ready")));
+        return null;
+      },
+    });
+    const { rerender } = render(panel());
+    const button = await cancel();
+    read = () =>
+      new Promise((resolve) => {
+        land = resolve;
+      });
+    rerender(panel({ refreshKey: 1 }));
+    await user.click(button);
+    expect(await screen.findByText("The stake was cancelled. Nothing was sent.")).toBeInTheDocument();
+    await settle();
+    expect(screen.getByText("The stake was cancelled. Nothing was sent.")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Cancel this stake" })).not.toBeInTheDocument();
+    expect(screen.queryByText(/needs your agreement/)).not.toBeInTheDocument();
   });
 
   // The other posture never earns and holds every shard. Red edit: show it
