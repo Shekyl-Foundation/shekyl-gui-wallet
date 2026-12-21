@@ -12,8 +12,8 @@
 //! (its exit is sent later, on its own), or `WITHDRAWN` when the stake was
 //! still a plan and nothing was sent (`SINGLE_STAKE_ENTRY.md` SV-Q5).
 //! `collect_unstaked` is a different fact — a pass, swept or queued, carries
-//! its amounts, and an empty pool carries none. Staking itself is the one
-//! `stake` command (SV-Q1, `commands.rs`).
+//! its amounts, and an empty pool carries none. Staking itself is
+//! [`crate::stake_request::stake`] (SV-Q1).
 
 use serde::Serialize;
 use shekyl_engine_core::{CollectOutcome, DrainOutcome, StakeFacade, SweepPass, UnstakeOutcome};

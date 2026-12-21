@@ -65,6 +65,8 @@ export function ShardPickerProvider({ children }: { children: ReactNode }) {
     });
   }, []);
 
+  const clear = useCallback(() => setSelected(new Map()), []);
+
   const isSelected = useCallback(
     (shardId: number) => selected.has(shardId),
     [selected],
@@ -88,8 +90,9 @@ export function ShardPickerProvider({ children }: { children: ReactNode }) {
       isSelected,
       toggle,
       registerCoverage,
+      clear,
     }),
-    [selected, expectedProfitSumAtomic, isSelected, toggle, registerCoverage],
+    [selected, expectedProfitSumAtomic, isSelected, toggle, registerCoverage, clear],
   );
 
   return (
