@@ -34,7 +34,6 @@ describe("StakeActions collect", () => {
           status: "SWEPT",
           tx_hash: "ab",
           swept: "1",
-          remainder: "0",
           another_pool_remains: true,
         },
         text: "Released funds from another stake still remain.",
@@ -44,17 +43,6 @@ describe("StakeActions collect", () => {
           status: "SWEPT",
           tx_hash: "ab",
           swept: "1",
-          remainder: "5",
-          another_pool_remains: false,
-        },
-        text: "Some funds are not spendable yet.",
-      },
-      {
-        result: {
-          status: "SWEPT",
-          tx_hash: "ab",
-          swept: "1",
-          remainder: "0",
           another_pool_remains: false,
         },
         text: "nothing further remains.",
@@ -113,7 +101,7 @@ describe("StakeActions collect", () => {
 });
 
 /**
- * A Return or Collect the node has only queued is never called sent
+ * A Collect the node has only queued is never called sent
  * (core #1944). It shows as a wait, and says what the wallet does and only
  * while it is open. Red edit: give `QUEUED` the sent text, or the finished tone.
  */
@@ -126,21 +114,6 @@ describe("StakeActions queued by the node", () => {
     expect(note).toHaveClass("text-purple-200");
   };
 
-  it("a queued return reads as delivered, and a sent one as sent", async () => {
-    const user = userEvent.setup();
-    let verdict = "QUEUED";
-    route({ drain: () => ({ tx_hash: "ab", verdict }) });
-    render(<StakeActions />);
-    await user.type(screen.getByLabelText("Amount to return (SKL)"), "1");
-    await user.click(screen.getByRole("button", { name: "Return" }));
-    expectQueued(await screen.findByText(/^Return delivered to your node \(ab\)\./));
-
-    verdict = "BROADCAST";
-    await user.type(screen.getByLabelText("Amount to return (SKL)"), "1");
-    await user.click(screen.getByRole("button", { name: "Return" }));
-    expect(await screen.findByText(/^Return sent \(ab\)\./)).toHaveClass("text-emerald-200");
-  });
-
   it("a queued collect reads as delivered, and still says what remains", async () => {
     const user = userEvent.setup();
     let another = false;
@@ -149,7 +122,6 @@ describe("StakeActions queued by the node", () => {
         status: "QUEUED",
         tx_hash: "ab",
         swept: "1",
-        remainder: "0",
         another_pool_remains: another,
       }),
     });
