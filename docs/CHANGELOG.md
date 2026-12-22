@@ -6,6 +6,10 @@
   chain cannot fetch a shard, and the card would have shown only that it
   could not draw it. It now says to try again once the node has caught up,
   and its picture asks again when clicked. Paired with shekyl-core #1963.
+- **ML-DSA comes from fips204 0.5.2, as shekyl-core's does.** The 0.5.1
+  release could compile to a conditional branch on a secret coefficient on
+  some targets (RUSTSEC-2026-0707); 0.5.2 fixes it. Paired with
+  shekyl-core's move to 0.5.2.
 - **The Staking page no longer has a Return button or a drainable figure.**
   A stake's money comes back once, when the stake ends: the wallet returns
   the released funds and the rewards together. Taking some out while the
