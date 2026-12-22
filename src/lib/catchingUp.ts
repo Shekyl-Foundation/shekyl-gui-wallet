@@ -13,12 +13,18 @@ export type CatchingUp =
   | { kind: "behind"; blocksBehind: number }
   | { kind: "node-syncing" };
 
+/** The contract code for a node that is still synchronizing. */
+export const DAEMON_SYNCING = "DAEMON_SYNCING";
+
+/** The contract code for a wallet that is still catching the node's tip. */
+export const WALLET_BEHIND = "WALLET_BEHIND";
+
 /** The gate's refusal in `err`, or `null` for any other failure. */
 export function catchingUp(err: unknown): CatchingUp | null {
   if (typeof err !== "object" || err === null) return null;
   const { code, data } = err as { code?: unknown; data?: unknown };
-  if (code === "DAEMON_SYNCING") return { kind: "node-syncing" };
-  if (code !== "WALLET_BEHIND") return null;
+  if (code === DAEMON_SYNCING) return { kind: "node-syncing" };
+  if (code !== WALLET_BEHIND) return null;
   const blocksBehind = (data as { blocks_behind?: unknown } | undefined)?.blocks_behind;
   return typeof blocksBehind === "number" && Number.isSafeInteger(blocksBehind) && blocksBehind > 0
     ? { kind: "behind", blocksBehind }
