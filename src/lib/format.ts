@@ -144,6 +144,11 @@ export function formatSkl(atomic: AtomicAmount, precision: 6 | 9 = 6): string {
   return `${sign}${whole}.${frac}`;
 }
 
+/** Every digit of an amount and no padding: "0.75", "4.000000001", "2". */
+export function formatSklExact(atomic: AtomicAmount): string {
+  return formatSkl(atomic, SKL_DECIMALS).replace(/\.?0+$/, "");
+}
+
 export function formatSklCompact(atomic: AtomicAmount): string {
   const n = atomicAmount(atomic);
   const abs = n < 0n ? -n : n;
@@ -194,7 +199,12 @@ export function formatDuration(hours: number): string {
  * minute: a wait of any blocks is not "now".
  */
 export function blocksAsTime(blocks: number, blockSpacing: number): string {
-  const minutes = Math.max(1, Math.round((blocks * blockSpacing) / 60));
+  return secondsAsTime(blocks * blockSpacing);
+}
+
+/** Seconds in the same words as {@link blocksAsTime}. */
+export function secondsAsTime(seconds: number): string {
+  const minutes = Math.max(1, Math.round(seconds / 60));
   return minutes < 120 ? counted(minutes, "minute") : formatDuration(minutes / 60);
 }
 

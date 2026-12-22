@@ -493,6 +493,7 @@ describe("Send — what the node's Tor state meant for an accepted send", () => 
     shown: true,
     text: "core's words",
     sends,
+    names_clock: false,
     fixes: [],
   });
 

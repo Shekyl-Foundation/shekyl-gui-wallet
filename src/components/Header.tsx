@@ -1,7 +1,9 @@
 import { useDaemon } from "../context/useDaemon";
 import NetworkBadge from "./NetworkBadge";
 import SecurityBadge from "./SecurityBadge";
+import { syncLabel } from "../lib/clock";
 import { BLOCK_NUMBER_TIP } from "../lib/format";
+import type { ChainHealth } from "../types/daemon";
 
 export default function Header() {
   const { health, loading, status } = useDaemon();
@@ -9,7 +11,6 @@ export default function Header() {
   // The wallet's own network, known with or without a node. Until the
   // first status read there is none to name.
   const network = status?.network;
-  const connected = !!health;
   // The node can be caught up while this wallet is still scanning. Both
   // have to be done before the header says so.
   const synced = (health?.synchronized ?? false) && status?.catching_up !== true;
@@ -27,18 +28,8 @@ export default function Header() {
             <span className="h-2 w-2 animate-pulse rounded-full bg-purple-400" />
             Connecting...
           </span>
-        ) : connected ? (
-          <>
-            <span className="flex items-center gap-1.5">
-              <span
-                className={`h-2 w-2 rounded-full ${
-                  synced ? "bg-emerald-400" : "bg-amber-400"
-                }`}
-              />
-              {synced ? "Synced" : "Syncing..."}
-            </span>
-            <span title={BLOCK_NUMBER_TIP}>Block {health.height.toLocaleString()}</span>
-          </>
+        ) : health ? (
+          <ChainMark health={health} synced={synced} />
         ) : (
           <span className="flex items-center gap-1.5">
             <span className="h-2 w-2 rounded-full bg-red-400" />
@@ -47,5 +38,21 @@ export default function Header() {
         )}
       </div>
     </header>
+  );
+}
+
+/** The chain word and the block number. Only a behind clock replaces "Synced". */
+function ChainMark({ health, synced }: { health: ChainHealth; synced: boolean }) {
+  const label = syncLabel(synced, health.clock);
+  return (
+    <>
+      <span className="flex items-center gap-1.5">
+        <span
+          className={`h-2 w-2 rounded-full ${label === "Synced" ? "bg-emerald-400" : "bg-amber-400"}`}
+        />
+        {label}
+      </span>
+      <span title={BLOCK_NUMBER_TIP}>Block {health.height.toLocaleString()}</span>
+    </>
   );
 }

@@ -11,6 +11,7 @@ export interface ShardPickerState {
   isSelected: (shardId: number) => boolean;
   toggle: (shardId: number, expectedProfitAtomic: string | null) => boolean;
   registerCoverage: (rows: readonly ShardCoverageRow[]) => void;
+  clear: () => void;
 }
 
 export const ShardPickerContext = createContext<ShardPickerState>({
@@ -21,6 +22,7 @@ export const ShardPickerContext = createContext<ShardPickerState>({
   isSelected: () => false,
   toggle: () => false,
   registerCoverage: () => {},
+  clear: () => {},
 });
 
 export { MAX_HOLDINGS_SHARDS };

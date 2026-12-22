@@ -19,16 +19,15 @@ use std::sync::{Arc, OnceLock, Weak};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use crate::engine_daemon::{make_daemon, EngineNode};
-use crate::engine_errors::{map_open_err, map_stake_err, open_refusal, OpenRefusal};
+use crate::engine_errors::{map_open_err, open_refusal, OpenRefusal};
 use shekyl_crypto_pq::wallet_envelope::KdfParams;
 use shekyl_engine_core::{
     creation_floor, BalanceView, Capability, CapabilityInput, Credentials, DaemonClient, Engine,
-    EngineCreateParams, Network, OpenedEngine, SoloSigner, StakeFacade, StakePosture, TorFile,
+    EngineCreateParams, Network, OpenedEngine, ShardChoice, SoloSigner, StakeError, StakeFacade,
+    StakeOutcome, StakeRequest, TorFile,
 };
 use shekyl_engine_file::paths::keys_path_from;
 use shekyl_engine_file::SafetyOverrides;
-use shekyl_units::AtomicUnits;
-use shekyl_wallet_contract::StakingRecordState;
 use tokio::sync::RwLock;
 use tracing::warn;
 use zeroize::Zeroizing;
@@ -436,18 +435,20 @@ impl EngineSession {
         })
     }
 
-    /// The contract's `stake { amount, password }` (`SINGLE_STAKE_ENTRY.md`
+    /// The contract's `stake` on `choice`'s shards (`SINGLE_STAKE_ENTRY.md`
     /// SV-Q1): optional credentialed intent reopen →
     /// [`StakeFacade::stake`], which funds the cursor persona, plans
     /// its bond and sends the funding. The bond post is sent at its due
-    /// block (`state: pending`, the keyword `staking_info` uses). Posture
-    /// is always `Market`; the desktop wallet offers no path to name
-    /// `SupportCompleteTree`.
+    /// block. Posture is always `Market`; the desktop wallet offers no path
+    /// to name `SupportCompleteTree`.
+    ///
+    /// The engine's [`StakeOutcome`] is returned as core handed it back.
+    /// The command maps it, and a [`StakeFault`], onto the wire.
     pub async fn stake(
         &mut self,
         password: &str,
-        amount: AtomicUnits,
-    ) -> Result<StakeOutcome, String> {
+        choice: ShardChoice,
+    ) -> Result<StakeOutcome, StakeFault> {
         let shared = self
             .engine
             .clone()
@@ -509,11 +510,11 @@ impl EngineSession {
         // opened with. Its first call is the fee snapshot, before any bond
         // record is written: a peer check latched since refuses it without
         // a dial.
-        let outcome = StakeFacade::stake(shared, slot, amount, StakePosture::Market)
+        let outcome = StakeFacade::stake(shared, slot, StakeRequest::Market(choice))
             .await
-            .map_err(map_stake_err)?;
+            .map_err(StakeFault::Refused)?;
 
-        Ok(StakeOutcome::from(outcome))
+        Ok(outcome)
     }
 
     /// Whether a stake goes straight to the stake engine: the wallet is
@@ -622,6 +623,31 @@ pub struct StakerStatus {
     pub has_pscan: bool,
 }
 
+/// Why [`EngineSession::stake`] did not stake.
+///
+/// A local check is a sentence and nothing else. An engine refusal stays
+/// [`StakeError`], so the command can send the contract's code and data
+/// instead of folding them into the sentence.
+#[derive(Debug)]
+pub(crate) enum StakeFault {
+    /// The session's own check. No contract code.
+    Local(String),
+    /// The engine refused, still the engine's error.
+    Refused(StakeError),
+}
+
+impl From<String> for StakeFault {
+    fn from(text: String) -> Self {
+        Self::Local(text)
+    }
+}
+
+impl From<&str> for StakeFault {
+    fn from(text: &str) -> Self {
+        Self::Local(text.to_owned())
+    }
+}
+
 /// Why the open wallet's password check did not pass.
 #[derive(Debug, PartialEq, Eq)]
 enum PasswordRefused {
@@ -650,26 +676,6 @@ impl PasswordRefused {
         match self {
             Self::Wrong => OpenRefusal::wrong_password(),
             other => OpenRefusal::other(other.to_stake_error()),
-        }
-    }
-}
-
-/// The contract's `StakeResult`: the funding was sent and the bond is
-/// planned; its post is sent at its due block.
-#[derive(Debug, Clone, serde::Serialize)]
-pub struct StakeOutcome {
-    pub slot: u32,
-    /// The funding send's transaction id, hex.
-    pub funding_tx: String,
-    pub state: &'static str,
-}
-
-impl From<shekyl_engine_core::StakeOutcome> for StakeOutcome {
-    fn from(o: shekyl_engine_core::StakeOutcome) -> Self {
-        Self {
-            slot: o.p_slot,
-            funding_tx: o.funding_tx.to_string(),
-            state: StakingRecordState::Pending.as_str(),
         }
     }
 }

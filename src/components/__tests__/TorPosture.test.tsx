@@ -27,7 +27,7 @@ const HELD_TEXT =
   "This node is waiting for Tor and holding its own transactions. It is syncing over clearnet.";
 
 function read(sends: Sends, over: Partial<TorRead> = {}): TorRead {
-  return { shown: sends !== "withheld", text: HELD_TEXT, sends, fixes: [], ...over };
+  return { shown: sends !== "withheld", text: HELD_TEXT, names_clock: false, sends, fixes: [], ...over };
 }
 
 function withTor(tor: TorRead | null, children: ReactNode, refresh = () => {}) {
