@@ -472,22 +472,27 @@ Staking runs on the Engine wallet backend, from the Staking page:
 - **Stake** — say what to commit: an amount of SKL, an amount of disk
   space, or shards you choose from the list. The wallet shows the terms,
   including at least how much leaves your balance (the funding fee is the
-  least a send pays, and a privacy amount is taken on top), and you confirm
+  least a send pays, and a privacy amount is taken on top), and you agree
   with your password. The stake is on the shards and the amount those terms
-  named. The bond is posted once the funding confirms, or later when a shard
-  has no price yet. If the amount cannot pay for a bond and the fees of
-  sending it, posting it, releasing it and collecting it, the wallet says
-  how much more is needed and sends nothing. If no shard has closed, none is
-  final, or none has a price yet, it says which, and sends nothing.
+  named. The wallet saves the stake and fetches the shards it must keep.
+  When it has them all it sends the SKL, and it posts the bond some time
+  after that send confirms, or later when a shard has no price yet. Keep the
+  wallet open meanwhile. If you close it before the SKL is sent, it
+  shows the terms and asks for your agreement again. If the amount cannot pay
+  for a bond and the fees of sending it, posting it, releasing it and
+  collecting it, the wallet says how much more is needed. If no shard has
+  closed, none is final, or none has a price yet, it says which.
+- **Cancel this stake**, under Your stake, ends a stake before its SKL is
+  sent. Nothing leaves the wallet. It works while your node is away.
 - **Your stake** shows your staked balance — bonded collateral (confirmed
   and pending shown separately), rewards received and still unspent — plus
   each staked output with its slot, amount, and unlock height, and how far
   the persona scan has synced.
-- **Unstake** is permanent. A stake whose bond was not sent yet is withdrawn
-  and its funds come back; a serving stake stops being served, and the
-  wallet releases it by itself when its cooldown ends, then brings the funds
-  back. It can do that only while it is open. Neither sends a transaction at
-  the moment you click.
+- **Unstake** is permanent. A stake whose SKL was sent and whose bond was not
+  posted yet is withdrawn and its funds come back; a serving stake stops
+  being served, and the wallet releases it by itself when its cooldown ends,
+  then brings the funds back. It can do that only while it is open. Neither
+  sends a transaction at the moment you click.
 - **Collect** asks for the released funds at once, after the release
   confirms. If the stake's last rewards are still being claimed, Collect
   says the wallet returns them with the collateral once they confirm.

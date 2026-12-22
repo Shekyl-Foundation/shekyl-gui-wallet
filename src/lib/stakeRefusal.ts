@@ -1,6 +1,12 @@
 import { describeError } from "./errors";
 import { blocksAsTime, formatSklExact } from "./format";
-import { STAKE_AMOUNT_CANNOT_BOND, STAKE_NOTHING_TO_BOND, STAKE_SCAN_BEHIND } from "../types/staking";
+import {
+  INSUFFICIENT_FUNDS,
+  STAKE_AMOUNT_CANNOT_BOND,
+  STAKE_NOTHING_TO_BOND,
+  STAKE_STAGE_MISMATCH,
+  STAKE_SUPERSEDED,
+} from "../types/staking";
 import { SHARD_NOT_FINAL, SHARD_STILL_OPEN } from "../types/shards";
 
 /** What turns a block into a wait: the chain's height now, and its pace. */
@@ -24,13 +30,67 @@ export function refusalCode(err: unknown): string | null {
   return typeof code === "string" ? code : null;
 }
 
+/** The contract's `data` object, or none when the refusal carries no record. */
+function refusalRecord(err: unknown): Record<string, unknown> {
+  if (typeof err !== "object" || err === null) return {};
+  const data = (err as { data?: unknown }).data;
+  if (typeof data !== "object" || data === null || Array.isArray(data)) return {};
+  return data as Record<string, unknown>;
+}
+
+/** Where the contract says the stake stands. A word added later is `unlisted`. */
+const STAKE_STAGE_NAMES = ["idle", "gathering", "ready", "pending", "dispatched", "refused"] as const;
+type StakeStageName = (typeof STAKE_STAGE_NAMES)[number];
+type StakeStage = StakeStageName | "unlisted";
+
+/**
+ * The contract's `verb`: the method that applies at that stage.
+ * `null` means nothing applies but waiting.
+ */
+type ApplicableVerb = "stake" | "stake_cancel" | "unstake";
+
+/** A stage mismatch this app can read. The sentence is a function of this alone. */
+interface StageMismatch {
+  stage: StakeStage;
+  verb: ApplicableVerb | null;
+}
+
+function stakeStage(value: unknown): StakeStage | null {
+  if (typeof value !== "string") return null;
+  for (const name of STAKE_STAGE_NAMES) {
+    if (value === name) return name;
+  }
+  return "unlisted";
+}
+
+function applicableVerb(value: unknown): ApplicableVerb | null | undefined {
+  switch (value) {
+    case "stake":
+    case "stake_cancel":
+    case "unstake":
+      return value;
+    case null:
+      return null;
+    default:
+      return undefined;
+  }
+}
+
+/** The contract's `{ stage, verb }`, or `null` when the record is not that pair. */
+function readStageMismatch(data: Record<string, unknown>): StageMismatch | null {
+  const verb = applicableVerb(data.verb);
+  const stage = stakeStage(data.stage);
+  if (verb === undefined || stage === null) return null;
+  return { stage, verb };
+}
+
 /**
  * Why a quote or a stake was refused, and what to do about it. Read from the
  * contract's code and `data`, never from its sentence. A refusal this does
  * not know keeps the wallet's own words.
  */
 export function stakeRefusalWords(err: unknown, at: "quote" | "stake", clock: ChainClock): string {
-  const data = ((err as { data?: unknown } | null)?.data ?? {}) as Record<string, unknown>;
+  const data = refusalRecord(err);
   switch (refusalCode(err)) {
     case STAKE_NOTHING_TO_BOND: {
       const height = typeof data.height === "number" ? blockWithWait(data.height, clock) : null;
@@ -52,11 +112,20 @@ export function stakeRefusalWords(err: unknown, at: "quote" | "stake", clock: Ch
         ? `The network fee rose after these terms were shown: this stake now needs ${required} SKL. Nothing was sent. See the new terms to go on.`
         : `A stake needs at least ${required} SKL at today's network fee, ${formatSklExact(data.shortfall)} SKL more than this. Nothing was sent.`;
     }
-    // The first stake starts this scan, so most first stakes meet it once.
-    case STAKE_SCAN_BEHIND:
-      return typeof data.scanned === "number" && typeof data.needed === "number"
-        ? `This wallet checks the chain for itself before it stakes. It has checked ${data.scanned.toLocaleString("en-US")} of ${data.needed.toLocaleString("en-US")} blocks. Nothing was sent. Keep the wallet open and stake again in a few minutes.`
-        : describeError(err);
+    // `data` is null where the contract has no figures.
+    case INSUFFICIENT_FUNDS: {
+      const required = data.required;
+      const shortfall = data.shortfall;
+      const known = typeof required === "string" && typeof shortfall === "string";
+      const short = known
+        ? `Your balance is ${formatSklExact(shortfall)} SKL short. It must cover ${formatSklExact(required)} SKL`
+        : "Your balance does not cover this stake. It must cover more than the amount shown";
+      return `${short}: the amount, the largest privacy amount that can be drawn, and the network fee. Nothing was sent. Stake less, or wait until more of your SKL can be spent.`;
+    }
+    case STAKE_STAGE_MISMATCH:
+      return stageRefusalWords(err) ?? describeError(err);
+    case STAKE_SUPERSEDED:
+      return "This stake was replaced after these terms were shown. Nothing was agreed to. See the terms of the one that waits now.";
     case SHARD_STILL_OPEN:
       return typeof data.shard_id === "number"
         ? `Shard ${data.shard_id} has not closed yet. Nothing was sent. Take it out of your choice.`
@@ -68,5 +137,54 @@ export function stakeRefusalWords(err: unknown, at: "quote" | "stake", clock: Ch
     case null:
     default:
       return describeError(err);
+  }
+}
+
+/**
+ * Why a staking action was used at another stage, in this app's own buttons,
+ * or `null` when the refusal is not that one or its record cannot be read.
+ * Cancel, Unstake, and Pay all show this sentence, so it names the action
+ * that applies and not the button that was pressed. Their other refusals
+ * keep the wallet's sentence.
+ */
+export function stageRefusalWords(err: unknown): string | null {
+  if (refusalCode(err) !== STAKE_STAGE_MISMATCH) return null;
+  const mismatch = readStageMismatch(refusalRecord(err));
+  if (mismatch === null) return null;
+  return stageWords(mismatch);
+}
+
+/**
+ * What applies instead. `verb` is the contract's method, or `null` when
+ * there is nothing to do but wait. A wait whose stage is not one this
+ * sentence knows returns `null`, and the caller keeps the wallet's words
+ * rather than inventing a signed bond.
+ */
+function stageWords(mismatch: StageMismatch): string | null {
+  switch (mismatch.verb) {
+    case "stake":
+      return "Nothing is in progress on a stake. Start one under Stake, or see Recently ended under Your stake.";
+    case "stake_cancel":
+      return "This stake has not been paid for yet. Cancel it under Your stake.";
+    case "unstake":
+      return "This stake's SKL is already committed. Unstake withdraws it.";
+    case null:
+      return wordsForAWait(mismatch.stage);
+  }
+}
+
+/** A stake that can only be waited for. The stage says which wait it is. */
+function wordsForAWait(stage: StakeStage): string | null {
+  switch (stage) {
+    case "idle":
+      return "No stake is waiting to be paid for. What the last one set aside is still on its way back to your balance.";
+    case "pending":
+    case "dispatched":
+    case "refused":
+      return "This stake's SKL is committed and its bond is signed. Wait until the bond confirms or ends.";
+    case "gathering":
+    case "ready":
+    case "unlisted":
+      return null;
   }
 }

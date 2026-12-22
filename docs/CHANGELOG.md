@@ -6,6 +6,26 @@
   chain cannot fetch a shard, and the card would have shown only that it
   could not draw it. It now says to try again once the node has caught up,
   and its picture asks again when clicked. Paired with shekyl-core #1963.
+- **A stake fetches its shards first, and pays after.** Paired with
+  shekyl-core #1918. Staking saves the stake and answers at once; nothing is
+  sent until every shard it must keep is on this computer. "Your stake" shows
+  how far that is and cancels the stake until then, also while the node is
+  away. A wallet closed before the SKL is sent, or a fee that rose, shows the
+  terms as they are now and asks for agreement again.
+- **Staking work in progress is "offered to the node", not "sent".** "Your
+  stake" called a stake, claim, return or release sent when the node may only
+  have queued it. It now says "offered to the node, not confirmed" and how
+  many times it was offered.
+- **The Staking page counts stakes, not bonds, at the top.** It called a
+  stake still fetching its shards a bonded slot. "Your stake" says how far
+  each one is.
+- **A shard picture still loading no longer stops the wallet closing.** The
+  wallet refused to close because something still used it, until the node
+  had answered.
+- A staking wallet that cannot open says why in a plain sentence, without
+  the wallet's folder or the program's own terms.
+- **The notice for a node that stopped is one sentence.** It showed all the
+  node had printed since its start, with the data folder.
 - **The wallet says when the node's clock is behind.** A node whose clock is
   behind refuses every new block, and the wallet went on saying "Synced" over
   a chain that stood still. A line under the header now says that the clock

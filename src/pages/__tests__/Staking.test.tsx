@@ -311,6 +311,15 @@ describe("Staking view panel (GUI-PR3b)", () => {
     }));
   }
 
+  it("counts stakes at the top, and calls none of them bonded", async () => {
+    mockStakerWithView(null);
+    renderStaking({ phase: "ready", walletName: "alice" });
+    const banner = (await screen.findByText("Staker active")).parentElement;
+    expect(banner).toHaveTextContent(/Stakes in this wallet: 1/);
+    expect(banner).toHaveTextContent(/"Your stake" below says how far/);
+    expect(banner).not.toHaveTextContent(/bond/i);
+  });
+
   it("renders the three balance legs distinctly and the output rows", async () => {
     mockStakerWithView({
       staking_enabled: true,
@@ -440,6 +449,41 @@ describe("Staking view panel (GUI-PR3b)", () => {
     expect(screen.queryByText("Recently ended")).toBeNull();
   });
 
+  // Core marks a record `dispatched` before its first offer, so the node may
+  // have admitted it, queued it, or not answered. Red edit: call it sent.
+  it.each([
+    [1, "Offered once."],
+    [3, "Offered 3 times."],
+  ])("says a stake offered %i time(s) was offered, never sent", async (attempts, offered) => {
+    mockStakerWithView({
+      staking_enabled: true,
+      bonded_principal_confirmed: "0",
+      bonded_principal_pending: "0",
+      rewards_received_unspent: "0",
+      staked_outputs: [],
+      pscan_synced_height: 5000,
+      recovery_pending_reopen: false,
+      in_flight: [
+        {
+          kind: "stake",
+          state: "dispatched",
+          dispatched_at_height: 5000,
+          attempts,
+          funds_return_at: null,
+          reason: null,
+          reserved: "2500000000",
+        },
+      ],
+      outcomes: [],
+    });
+    renderStaking({ phase: "ready", walletName: "alice" });
+
+    const line = await screen.findByText("Stake — offered to the node, not confirmed");
+    const row = line.closest("li")!;
+    expect(row).toHaveTextContent(offered);
+    expect(row).not.toHaveTextContent(/sent/i);
+  });
+
   it("shows an outstanding stake and an ending in the wallet's own words", async () => {
     mockStakerWithView({
       staking_enabled: true,
@@ -477,7 +521,7 @@ describe("Staking view panel (GUI-PR3b)", () => {
     expect(
       screen.getByText("This node cannot accept a stake yet."),
     ).toBeInTheDocument();
-    expect(screen.getByText(/Sent 2 times/)).toBeInTheDocument();
+    expect(screen.getByText(/Offered 2 times/)).toBeInTheDocument();
     expect(
       screen.getByText(/Decided when the wallet's scan reaches block 5,100/),
     ).toBeInTheDocument();

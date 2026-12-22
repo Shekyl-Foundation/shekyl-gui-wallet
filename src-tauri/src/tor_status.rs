@@ -157,15 +157,8 @@ fn tor_read(status: &Status) -> TorRead {
 pub(crate) mod tests {
     use super::*;
     use crate::wire_vectors::reply;
-
-    /// The five fields of the Status part's Tor state.
-    const TOR_FIELDS: [&str; 5] = [
-        "posture",
-        "origination",
-        "sync_connector",
-        "tor_quiet",
-        "tor",
-    ];
+    use shekyl_rpc_types::method::{Grant, Policy};
+    use shekyl_rpc_types::schema::{Schema, Shape};
 
     fn status(change: impl FnOnce(&mut serde_json::Value)) -> TorStatus {
         let mut value: serde_json::Value = reply("daemon_status");
@@ -357,7 +350,11 @@ pub(crate) mod tests {
         let mut value: serde_json::Value = reply("daemon_status");
         let members = value.as_object_mut().unwrap();
         // The whole Status part, as a connection without `status` sees it.
-        for key in status_part_keys() {
+        // The names are the wire shape's, so a field core adds is removed
+        // with the rest. Leaving one in is a part that is partly present.
+        let keys = status_part_keys();
+        assert!(!keys.is_empty(), "the status part names no fields");
+        for key in keys {
             members.remove(key);
         }
         let status: Status = serde_json::from_value(value).expect("the Status part withheld");
@@ -373,26 +370,19 @@ pub(crate) mod tests {
         );
     }
 
-    /// The Status part's keys in the vector: the Tor fields, and the rest
-    /// of the part they travel with.
+    /// Every field of the part shown to `status`, from `daemon_status`'s
+    /// wire shape. A hand list drifts the moment the part gains a field.
     pub(crate) fn status_part_keys() -> Vec<&'static str> {
-        let mut keys = TOR_FIELDS.to_vec();
-        keys.extend(STATUS_PART_REST);
-        keys
+        let Shape::Object { parts, .. } = Status::shape() else {
+            panic!("daemon_status is an object");
+        };
+        parts
+            .into_iter()
+            .find(|part| part.shown_to == Policy::Grant(Grant::Status))
+            .expect("daemon_status has a status part")
+            .fields
+            .into_iter()
+            .map(|field| field.name)
+            .collect()
     }
-
-    /// The Status part's other fields (shekyl-core `wire/daemon.rs`, the
-    /// part shown to `status`).
-    const STATUS_PART_REST: &[&str] = &[
-        "started",
-        "disk_free",
-        "data_size",
-        "randomx_cache_places",
-        "clock_behind",
-        "revision",
-        "peer_outbound_count",
-        "peer_inbound_count",
-        "alt_count",
-        "rpc_connections",
-    ];
 }

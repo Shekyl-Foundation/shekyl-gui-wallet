@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { formatSklExact } from "../format";
-import { stakeRefusalWords, type ChainClock } from "../stakeRefusal";
+import { stageRefusalWords, stakeRefusalWords, type ChainClock } from "../stakeRefusal";
 import WIRE from "../../test/stakeWire.json";
 
 const CLOCK: ChainClock = { height: 1_000, blockSpacing: 120 };
@@ -44,10 +44,48 @@ describe("stakeRefusalWords", () => {
     expect(stakeRefusalWords(short, "stake", CLOCK)).toMatch(/^The network fee rose after these terms were shown.*4\.75 SKL/);
   });
 
-  // Red edit: show the contract's sentence, which speaks of a staking scan.
-  it("says how far the first stake's check of the chain has got", () => {
-    expect(stakeRefusalWords(refused("STAKE_SCAN_BEHIND", { scanned: 0, needed: 2_229 }), "stake", CLOCK)).toBe(
-      "This wallet checks the chain for itself before it stakes. It has checked 0 of 2,229 blocks. Nothing was sent. Keep the wallet open and stake again in a few minutes.",
+  // The contract's sentence is "insufficient funds", and the amount shown
+  // looks covered. Red edit: show that sentence, or drop the figures.
+  it("says how far a balance falls short, and what it must cover", () => {
+    const words = (data?: object) => stakeRefusalWords(refused("INSUFFICIENT_FUNDS", data), "stake", CLOCK);
+    expect(words(WIRE.funds_short)).toMatch(/^Your balance is 0\.25 SKL short\. It must cover 9\.36 SKL: the amount, the largest privacy amount/);
+    expect(words()).toMatch(/^Your balance does not cover this stake.*the network fee\. Nothing was sent/);
+  });
+
+  // The sentence is the action that applies. Cancel, Unstake, and Pay all
+  // show it. Red edit: name the button that was pressed. Pay would say the
+  // stake cannot be cancelled, and Unstake would say nothing is waiting to
+  // be paid for.
+  it("names the action that applies, for every button that can meet it", () => {
+    const { none_open, returning, not_funded, funded, signed } = WIRE.stage_mismatch;
+    const said = (data: object) => {
+      const err = refused("STAKE_STAGE_MISMATCH", data);
+      const byPay = stakeRefusalWords(err, "stake", CLOCK);
+      expect(stakeRefusalWords(err, "quote", CLOCK)).toBe(byPay);
+      expect(stageRefusalWords(err)).toBe(byPay);
+      return byPay;
+    };
+    expect(said(none_open)).toBe(
+      "Nothing is in progress on a stake. Start one under Stake, or see Recently ended under Your stake.",
+    );
+    expect(said(returning)).toMatch(/still on its way back to your balance/);
+    expect(said(not_funded)).toBe("This stake has not been paid for yet. Cancel it under Your stake.");
+    expect(said(funded)).toBe("This stake's SKL is already committed. Unstake withdraws it.");
+    expect(said(signed)).toMatch(/Wait until the bond confirms or ends/);
+    expect(said(not_funded)).not.toMatch(/unstake/i);
+    expect(said(funded)).not.toMatch(/cancel/i);
+    // A verb this app knows still says what applies when the stage word is new.
+    expect(said({ stage: "later", verb: "unstake" })).toBe(said(funded));
+    // A wait at a stage this sentence does not know keeps the wallet's words.
+    const unread = refused("STAKE_STAGE_MISMATCH", { stage: "later", verb: null });
+    expect(stageRefusalWords(unread)).toBeNull();
+    expect(stakeRefusalWords(unread, "stake", CLOCK)).toBe("the wallet's sentence");
+    const gatheringWait = refused("STAKE_STAGE_MISMATCH", { stage: "gathering", verb: null });
+    expect(stageRefusalWords(gatheringWait)).toBeNull();
+    // Red edit: route every refusal through the stake copy, which would say the fee rose.
+    expect(stageRefusalWords(refused("STAKE_AMOUNT_CANNOT_BOND", { required: "1", shortfall: "1" }))).toBeNull();
+    expect(stakeRefusalWords(refused(WIRE.superseded), "stake", CLOCK)).toMatch(
+      /^This stake was replaced .* Nothing was agreed to/,
     );
   });
 

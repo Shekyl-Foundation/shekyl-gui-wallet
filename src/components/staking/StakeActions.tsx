@@ -2,6 +2,7 @@ import { useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { contractCode, contractSentence, describeError } from "../../lib/errors";
 import { parseSkl } from "../../lib/format";
+import { stageRefusalWords } from "../../lib/stakeRefusal";
 
 /**
  * What one Return, Unstake, or Collect says. The three kinds cannot show
@@ -76,7 +77,7 @@ function unstakeNote(result: UnstakeReceipt): string {
       return `${stopped} ${walletReleases("The wallet")}`;
     }
     case "WITHDRAWN":
-      return "Your stake had not been sent yet, so it was withdrawn. Nothing was posted, and its funds come back to this wallet by themselves.";
+      return "Your stake's bond had not been posted yet, so it was withdrawn. Nothing was posted, and its funds come back to this wallet by themselves.";
   }
 }
 
@@ -199,7 +200,7 @@ export default function StakeActions() {
       setNotice(done(unstakeNote(result)));
       setConfirmUnstake(false);
     } catch (err) {
-      setNotice(fault(err));
+      setNotice({ kind: "fault", text: stageRefusalWords(err) ?? describeError(err) });
     } finally {
       setBusy(false);
     }
