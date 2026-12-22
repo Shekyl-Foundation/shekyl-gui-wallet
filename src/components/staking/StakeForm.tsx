@@ -65,9 +65,9 @@ export default function StakeForm({ onStaked }: { onStaked: () => void }) {
     choice = { shard: [...selectedIds].sort((a, b) => a - b) };
   }
   // The shard list lives outside this form, so a pick there changes
-  // `choice` with no event here. Drop a quote during render, as the page
-  // drops its drainable figure when staking turns on or off. A stake in
-  // flight is not dropped: `choiceMoved` leaves that phase alone.
+  // `choice` with no event here. Drop a quote during render, so no effect
+  // sets state as it starts. A stake in flight is not dropped:
+  // `choiceMoved` leaves that phase alone.
   const moved = choiceMoved(phase, choice);
   if (moved !== phase) setPhase(moved);
   const shown = moved;

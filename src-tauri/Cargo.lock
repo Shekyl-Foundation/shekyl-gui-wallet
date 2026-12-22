@@ -5578,10 +5578,6 @@ dependencies = [
 [[package]]
 name = "shekyl-standoff"
 version = "3.1.0"
-dependencies = [
- "shekyl-economics",
- "shekyl-wire",
-]
 
 [[package]]
 name = "shekyl-store-codec"

@@ -162,9 +162,10 @@ pub(crate) struct OpenAtTip<'a, P = TipPass> {
     pass: P,
 }
 
+#[cfg(test)]
 impl<P> OpenAtTip<'_, P> {
-    /// The session, for a read core makes under its own guards; the pass is
-    /// checked after it ([`Self::read`]).
+    /// The session, unchecked, so a test can see which engine it holds. A
+    /// command reads through [`OpenAtTip::read`] or [`OpenAtTip::checked`].
     pub(crate) fn session(&self) -> &EngineSession {
         &self.session
     }

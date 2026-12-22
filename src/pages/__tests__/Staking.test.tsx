@@ -2,12 +2,10 @@ import { render, screen, waitFor } from "@testing-library/react";
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { invoke } from "@tauri-apps/api/core";
 import { DaemonProvider } from "../../context/DaemonContext";
-import { DaemonContext, type DaemonState } from "../../context/daemonState";
 import { WalletContext } from "../../context/walletState";
 import type { WalletContextValue } from "../../context/walletState";
-import type { ChainHealth } from "../../types/daemon";
 import Staking from "../Staking";
-import { answering, rejected, settle } from "../../test/tauri";
+import { answering, rejected } from "../../test/tauri";
 
 /** No frozen shards: the staking page's gallery reads this shape. */
 const NO_SHARDS = {
@@ -115,171 +113,6 @@ describe("Staking (the stake card)", () => {
   });
 });
 
-/** A chain health whose only varying field is the one the page polls on. */
-function chainHealth(stakeShare: number): ChainHealth {
-  return {
-    height: 1,
-    hash: "00",
-    difficulty: "1",
-    tx_count: 0,
-    txpool_count: 0,
-    synchronized: true,
-    clock: { state: "keeping" },
-    emission: "0",
-    emission_multiplier: 1,
-    burn: 0,
-    burn_total: "0",
-    stake_share: stakeShare,
-    block_spacing: 120,
-    network: "testnet",
-    last_block: null,
-    curve_tree: null,
-  };
-}
-
-function daemonAt(stakeShare: number): DaemonState {
-  return {
-    health: chainHealth(stakeShare),
-    pqc: null,
-    security: null,
-    status: null,
-    connected: true,
-    hasEverConnected: true,
-    waitingSeconds: 0,
-    loading: false,
-    error: null,
-    refresh: () => {},
-  };
-}
-
-// DS-PR-3 PR-B: drainable-P read on the active-staker panel. The load-bearing
-// contract (rule 82; DS-PR-3 locked decision) is that a balance read never
-// renders a fabricated zero — the transient "syncing" arm and a non-transient
-// fault both render a non-value ("Syncing…" / "—"), distinct from a real 0.
-describe("Staking drainable figure across staking turning off and on", () => {
-  // The figure belongs to one staking period. After staking turns off and
-  // on again, nothing of the previous period is shown until the new read
-  // answers. Red edit: drop the reset that runs when staking turns on or off.
-  // WalletGate unmounts this page when the wallet closes, so a close is not
-  // a period this page observes.
-  it("shows no previous drainable figure when staking turns back on", async () => {
-    let staking = true;
-    const drains: ((value: unknown) => void)[] = [];
-    vi.mocked(invoke).mockImplementation((cmd: string) => {
-      if (cmd === "list_shards") {
-        return Promise.resolve(NO_SHARDS);
-      }
-      if (cmd === "get_staker_status") {
-        return Promise.resolve({
-          staking_enabled: staking,
-          has_stake_engine: staking,
-          bonded_slot_count: staking ? 1 : 0,
-          has_pscan: false,
-        });
-      }
-      if (cmd === "get_drain_balance") {
-        return new Promise((resolve) => drains.push(resolve));
-      }
-      if (cmd === "get_staking_view") {
-        return Promise.resolve(notStakingView({ staking_enabled: staking }));
-      }
-      return Promise.resolve(null);
-    });
-
-    const tree = (stakeShare: number) => (
-      <WalletContext.Provider value={{ ...walletStub, phase: "ready", walletName: "alice" }}>
-        <DaemonContext.Provider value={daemonAt(stakeShare)}>
-          <Staking />
-        </DaemonContext.Provider>
-      </WalletContext.Provider>
-    );
-    const view = render(tree(1));
-    await waitFor(() => expect(drains.length).toBeGreaterThan(0));
-    const first = drains[0];
-    if (first === undefined) throw new Error("the drain was not read");
-    await settle(() => {
-      first({ status: "ready", spendable: "1500000000" });
-    });
-    expect(await screen.findByText(/1\.500000 SKL/)).toBeInTheDocument();
-
-    staking = false;
-    view.rerender(tree(2));
-    await waitFor(() => expect(screen.queryByText(/Drainable \(P\)/)).toBeNull());
-
-    staking = true;
-    const answered = drains.length;
-    view.rerender(tree(3));
-    await waitFor(() => expect(drains.length).toBeGreaterThan(answered));
-    const line = await screen.findByText(/Drainable \(P\)/);
-    expect(line.textContent).toContain("—");
-    expect(line.textContent).not.toContain("SKL");
-  });
-});
-
-describe("Staking drainable-P (DS-PR-3 PR-B)", () => {
-  function mockStakerWithDrain(drain: unknown) {
-    vi.mocked(invoke).mockImplementation(answering((cmd: string) => {
-      if (cmd === "list_shards") {
-        return NO_SHARDS;
-      }
-      if (cmd === "get_staker_status") {
-        return {
-          staking_enabled: true,
-          has_stake_engine: true,
-          bonded_slot_count: 1,
-          has_pscan: true,
-        };
-      }
-      if (cmd === "get_drain_balance") {
-        return typeof drain === "function"
-          ? (drain as () => Promise<never>)()
-          : drain;
-      }
-      // Honest empty stake view so YourStakePanel does not fault while these
-      // cases exercise drain only.
-      if (cmd === "get_staking_view") {
-        return {
-          staking_enabled: true,
-          bonded_principal_confirmed: "0",
-          bonded_principal_pending: "0",
-          rewards_received_unspent: "0",
-          staked_outputs: [],
-          pscan_synced_height: null,
-          recovery_pending_reopen: false,
-          in_flight: [],
-          outcomes: [],
-        };
-      }
-      return null;
-    }));
-  }
-
-  it("renders the anchored drainable figure for an active staker", async () => {
-    mockStakerWithDrain({ status: "ready", spendable: "1500000000" });
-    renderStaking({ phase: "ready", walletName: "alice" });
-    const line = await screen.findByText(/Drainable \(P\)/);
-    await waitFor(() => expect(line.textContent).toContain("1.500000 SKL"));
-  });
-
-  it("shows 'Syncing…' (no value) while the reference is unanchorable", async () => {
-    mockStakerWithDrain({ status: "syncing", detail: "still ingesting blocks" });
-    renderStaking({ phase: "ready", walletName: "alice" });
-    expect(await screen.findByText("Syncing…")).toBeInTheDocument();
-    // No SKL value rendered ⇒ syncing is never conflated with a real balance.
-    const line = screen.getByText(/Drainable \(P\)/);
-    expect(line.textContent).not.toContain("SKL");
-  });
-
-  it("renders '—' (never a fabricated zero) when the read faults", async () => {
-    mockStakerWithDrain(() => rejected("read fault"));
-    renderStaking({ phase: "ready", walletName: "alice" });
-    const line = await screen.findByText(/Drainable \(P\)/);
-    await waitFor(() => expect(line.textContent).toContain("—"));
-    // A fault renders a dash, not a value ⇒ no fabricated zero.
-    expect(line.textContent).not.toContain("SKL");
-  });
-});
-
 // GUI-PR3b: the "Your stake" panel projects Engine::staking_read_view
 // (WI-RPC-1). Contracts under test: the three balance legs render as
 // distinct figures (never summed), and a read fault renders as an explicit
@@ -298,9 +131,6 @@ describe("Staking view panel (GUI-PR3b)", () => {
           bonded_slot_count: 1,
           has_pscan: true,
         };
-      }
-      if (cmd === "get_drain_balance") {
-        return { status: "ready", spendable: "0" };
       }
       if (cmd === "get_staking_view") {
         return typeof view === "function"

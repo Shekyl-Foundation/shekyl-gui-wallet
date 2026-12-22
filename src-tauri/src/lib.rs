@@ -45,7 +45,6 @@ mod contract_error;
 mod daemon_connection;
 mod daemon_manager;
 mod daemon_rpc;
-mod drain_balance;
 mod engine_daemon;
 mod engine_errors;
 mod engine_session;
@@ -213,7 +212,6 @@ pub fn run() {
             stake_request::stake,
             stake_request::stake_confirm,
             stake_request::stake_cancel,
-            staking_actions::drain,
             staking_actions::unstake,
             staking_actions::collect_unstaked,
             proofs::get_tx_proof,
@@ -231,7 +229,6 @@ pub fn run() {
             transfer_lookup::get_transfer_by_id,
             // Wallet data
             chain_reads::get_balance,
-            chain_reads::get_drain_balance,
             chain_reads::get_staking_view,
             commands::get_primary_address,
             send::get_default_fee_priority,

@@ -8,6 +8,11 @@
   says so, and asks you to check the node before sending again. This version
   and the node it connects to must be updated together. Paired with
   shekyl-core #1973.
+- **The Staking page no longer has a Return button or a drainable figure.**
+  A stake's money comes back once, when the stake ends: the wallet returns
+  the released funds and the rewards together. Taking some out while the
+  stake served sent extra transactions that could be tied to each other.
+  Paired with shekyl-core's removal of `drain` and `get_drain_balance`.
 - **A stake fetches its shards first, and pays after.** Paired with
   shekyl-core #1918. Staking saves the stake and answers at once; nothing is
   sent until every shard it must keep is on this computer. "Your stake" shows
@@ -39,8 +44,8 @@
   A node that is behind the chain, or busy, now keeps a send and checks it
   in its turn. The Send page says the transaction reached your node and that
   it need not be sent again, with what Tor meant for it as for an accepted
-  send. The wallet collects the node's answer itself. A Return or Collect on
-  the Staking page that the node has not checked yet says so too, and is not
+  send. The wallet collects the node's answer itself. A Collect on the
+  Staking page that the node has not checked yet says so too, and is not
   called sent: the wallet offers it again while it is open, and the funds
   come free if the network never takes it. Paired with shekyl-core #1944.
 - **Collecting too early says what the wallet is doing.** Paired with
@@ -105,7 +110,7 @@
 - **The wallet follows the chain, and answers from it only at the tip.**
   Paired with shekyl-core's sync leg: once a wallet opens, core scans the
   chain in the background, and the wallet no longer runs its own scan. A
-  balance, the history, a transfer, a send, a stake, a drain, an unstake, a
+  balance, the history, a transfer, a send, a stake, an unstake, a
   collect or a proof answers once the wallet has reached its node's tip;
   a wallet a few blocks behind waits for them, and one further behind says
   it is catching up, with how many blocks it has to go, in place of a
