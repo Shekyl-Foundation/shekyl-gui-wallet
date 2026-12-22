@@ -13,7 +13,7 @@ import type { StakeQuote } from "../../../types/staking";
 /** Read by the back end's tests too, against the contract's own types. */
 const QUOTE: StakeQuote = WIRE.quote;
 
-const SENT = { slot: 0, funding_tx: "ab".repeat(32), shard: [3, 11], state: "pending" };
+const SAVED = WIRE.stake;
 
 const daemon = {
   health: { height: 1_000, synchronized: true, block_spacing: 120 },
@@ -55,7 +55,7 @@ function wallet(answers: { quote?: () => unknown; stake?: () => unknown } = {}) 
           return (answers.quote ?? (() => QUOTE))();
         case "stake":
           asked.stakes.push(args);
-          return (answers.stake ?? (() => SENT))();
+          return (answers.stake ?? (() => SAVED))();
         default:
           return rejected(`unexpected command ${cmd}`);
       }
@@ -112,7 +112,7 @@ describe("StakeForm", () => {
     await terms();
     await user.type(screen.getByLabelText("Wallet password"), "pw");
     await user.click(screen.getByRole("button", { name: "Stake on these terms" }));
-    expect(await screen.findByText(/Stake made \(slot 0/)).toBeInTheDocument();
+    expect(await screen.findByText(/Stake saved \(slot 0/)).toBeInTheDocument();
     expect(screen.getByText("3, 11")).toBeInTheDocument();
     expect(asked.stakes).toEqual([{ shard: [3, 11], amount: "8600000000", password: "pw" }]);
     expect(onStaked).toHaveBeenCalledOnce();
@@ -130,6 +130,7 @@ describe("StakeForm", () => {
       /0\.006 GB on this computer/,
       /2 shards/,
       /Takes at least 8\.61 SKL from your balance/,
+      /It is sent once all of those shards are on this computer\. Until then you can cancel/,
       /Bond 1\.5 SKL: comes back when you stop, with any rewards/,
       /Fees about 7\.11 SKL: not returned/,
       /privacy amount of up to 0\.749999999 SKL, drawn at random, is taken on top\. It comes back/,
@@ -157,10 +158,10 @@ describe("StakeForm", () => {
     expect(shown.compareDocumentPosition(refusal)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
     expect(scrolled.mock.contexts).toEqual([refusal]);
 
-    stake = () => SENT;
+    stake = () => SAVED;
     await user.click(screen.getByRole("button", { name: "Stake on these terms" }));
-    expect(await screen.findByText(/Stake made/)).toHaveTextContent(
-      /posted by itself some time after block 20,000, in about 26 days\. Have this wallet open then\./,
+    expect(await screen.findByText(/Stake saved/)).toHaveTextContent(
+      /Nothing has been sent yet.*then posts the bond some time after block 20,000, in about 26 days\./,
     );
     expect(scrolled).toHaveBeenCalledTimes(2);
     scrolled.mockRestore();
@@ -209,7 +210,7 @@ describe("StakeForm", () => {
   it("keeps the terms of a stake that is still being sent", async () => {
     const user = userEvent.setup();
     let answer: (value: unknown) => void = () => {};
-    wallet({ stake: () => new Promise((resolve) => (answer = resolve)) });
+    const asked = wallet({ stake: () => new Promise((resolve) => (answer = resolve)) });
     renderForm();
     await user.click(screen.getByRole("radio", { name: /Shards I choose/ }));
     await user.click(screen.getByText("card 7"));
@@ -217,12 +218,79 @@ describe("StakeForm", () => {
     await terms();
     await user.type(screen.getByLabelText("Wallet password"), "pw");
     await user.click(screen.getByRole("button", { name: "Stake on these terms" }));
-    expect(screen.getByRole("button", { name: "Staking…" })).toBeInTheDocument();
     await user.click(screen.getByText("card 2"));
     expect(screen.getByRole("region", { name: "The terms of this stake" })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Staking…" })).toBeInTheDocument();
-    answer(SENT);
-    expect(await screen.findByText(/Stake made/)).toBeInTheDocument();
+    // No second stake can be asked for while this one is in flight.
+    expect(screen.getByRole("button", { name: "Stake on these terms" })).toBeDisabled();
+    expect(screen.queryByRole("button", { name: "See the terms" })).not.toBeInTheDocument();
+    expect(asked.stakes).toHaveLength(1);
+    answer(SAVED);
+    expect(await screen.findByText(/Stake saved/)).toBeInTheDocument();
+  });
+
+  // Red edit: forget the stake in flight when the chosen shards change.
+  it("shows a refusal that arrives after the chosen shards changed", async () => {
+    const user = userEvent.setup();
+    let refuse: (reason: unknown) => void = () => {};
+    wallet({ stake: () => new Promise((_, reject) => (refuse = reject)) });
+    renderForm();
+    await user.click(screen.getByRole("radio", { name: /Shards I choose/ }));
+    await user.click(screen.getByText("card 7"));
+    await user.click(seeTerms());
+    await terms();
+    await user.type(screen.getByLabelText("Wallet password"), "pw");
+    await user.click(screen.getByRole("button", { name: "Stake on these terms" }));
+    await user.click(screen.getByText("card 2"));
+    refuse("incorrect password");
+    expect(await screen.findByRole("alert")).toHaveTextContent("incorrect password");
+    // Those terms were for the old choice, so they go once the answer is in.
+    expect(seeTerms()).toBeEnabled();
+  });
+
+  /**
+   * Undoing the gallery returns to the quoted shards. Red edit: show those
+   * terms again, password and all, with no new quote.
+   */
+  it("does not bring the terms or the password back when the quoted shards return", async () => {
+    const user = userEvent.setup();
+    const asked = wallet();
+    renderForm();
+    await user.click(screen.getByRole("radio", { name: /Shards I choose/ }));
+    await user.click(screen.getByText("card 7"));
+    await user.click(seeTerms());
+    await terms();
+    await user.type(screen.getByLabelText("Wallet password"), "pw");
+    await user.click(screen.getByText("card 2"));
+    await user.click(screen.getByText("card 2"));
+    expect(screen.queryByRole("region", { name: "The terms of this stake" })).not.toBeInTheDocument();
+    expect(screen.queryByLabelText("Wallet password")).not.toBeInTheDocument();
+    expect(seeTerms()).toBeEnabled();
+    expect(asked.quotes).toHaveLength(1);
+  });
+
+  /**
+   * A quote that was already asked can still arrive after the person has
+   * left that choice and come back. Red edit: show it.
+   */
+  it("ignores terms that arrive after the chosen shards left and came back", async () => {
+    const user = userEvent.setup();
+    let finish: (quote: StakeQuote) => void = () => {};
+    wallet({
+      quote: () =>
+        new Promise<StakeQuote>((resolve) => {
+          finish = resolve;
+        }),
+    });
+    renderForm();
+    await user.click(screen.getByRole("radio", { name: /Shards I choose/ }));
+    await user.click(screen.getByText("card 7"));
+    await user.click(seeTerms());
+    expect(screen.getByRole("button", { name: /Working out the terms/ })).toBeDisabled();
+    await user.click(screen.getByText("card 2"));
+    await user.click(screen.getByText("card 2"));
+    finish(QUOTE);
+    await waitFor(() => expect(seeTerms()).toBeEnabled());
+    expect(screen.queryByRole("region", { name: "The terms of this stake" })).not.toBeInTheDocument();
   });
 
   // Red edit: leave the selection, and the next stake names the same set.
@@ -236,7 +304,7 @@ describe("StakeForm", () => {
     await terms();
     await user.type(screen.getByLabelText("Wallet password"), "pw");
     await user.click(screen.getByRole("button", { name: "Stake on these terms" }));
-    expect(await screen.findByText(/Stake made/)).toBeInTheDocument();
+    expect(await screen.findByText(/Stake saved/)).toBeInTheDocument();
     expect(screen.getByText(/Click a shard in the list below/)).toBeInTheDocument();
   });
 
@@ -277,8 +345,8 @@ describe("StakeForm", () => {
     await user.type(screen.getByLabelText("Wallet password"), "pw");
     await user.dblClick(screen.getByRole("button", { name: "Stake on these terms" }));
     expect(asked.stakes).toHaveLength(1);
-    answer(SENT);
-    expect(await screen.findByText(/Stake made/)).toBeInTheDocument();
+    answer(SAVED);
+    expect(await screen.findByText(/Stake saved/)).toBeInTheDocument();
     expect(asked.stakes).toHaveLength(1);
   });
 

@@ -4,6 +4,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { invoke } from "@tauri-apps/api/core";
 import { rejected } from "../../../test/tauri";
 import StakeActions from "../StakeActions";
+import WIRE from "../../../test/stakeWire.json";
 
 type Handler = (args?: Record<string, unknown>) => unknown;
 
@@ -158,7 +159,7 @@ describe("StakeActions unstake", () => {
     render(<StakeActions />);
     await user.click(screen.getByRole("button", { name: "Unstake" }));
     await user.click(screen.getByRole("button", { name: "Unstake permanently" }));
-    expect(await screen.findByText(/had not been sent yet, so it was withdrawn/)).toBeInTheDocument();
+    expect(await screen.findByText(/bond had not been posted yet, so it was withdrawn/)).toBeInTheDocument();
   });
 
   /**
@@ -198,6 +199,50 @@ describe("StakeActions unstake", () => {
     await user.click(screen.getByRole("button", { name: "Unstake" }));
     await user.click(screen.getByRole("button", { name: "Unstake permanently" }));
     expect(await screen.findByText(/had not finished going offline/)).toBeInTheDocument();
+  });
+
+  /**
+   * An unfunded stake is cancelled, not unstaked. Red edit: say the fee rose,
+   * which is the stake copy.
+   */
+  it("names cancel when the stake has not been paid for, and keeps other sentences", async () => {
+    const user = userEvent.setup();
+    const unstake = vi.fn(() =>
+      rejected({
+        code: "STAKE_STAGE_MISMATCH",
+        message: "the stake has not been funded yet, so there is nothing to release; cancel it instead",
+        data: WIRE.stage_mismatch.not_funded,
+      }),
+    );
+    route({ unstake });
+    render(<StakeActions />);
+    await user.click(screen.getByRole("button", { name: "Unstake" }));
+    await user.click(screen.getByRole("button", { name: "Unstake permanently" }));
+    const notice = await screen.findByText(/Cancel it under Your stake/);
+    expect(notice).not.toHaveTextContent(/nothing to unstake/);
+
+    unstake.mockImplementation(() =>
+      rejected({
+        code: "STAKE_AMOUNT_CANNOT_BOND",
+        message: "the wallet's sentence",
+        data: { required: "7000000000", shortfall: "1000000000" },
+      }),
+    );
+    await user.click(screen.getByRole("button", { name: "Unstake permanently" }));
+    expect(await screen.findByText("the wallet's sentence")).toBeInTheDocument();
+    expect(screen.queryByText(/network fee rose/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/Cancel it under Your stake/)).not.toBeInTheDocument();
+
+    unstake.mockImplementation(() =>
+      rejected({
+        code: "STAKE_STAGE_MISMATCH",
+        message: "the wallet's sentence",
+        data: WIRE.stage_mismatch.none_open,
+      }),
+    );
+    await user.click(screen.getByRole("button", { name: "Unstake permanently" }));
+    const idle = await screen.findByText(/Nothing is in progress on a stake/);
+    expect(idle).not.toHaveTextContent(/waiting to be paid for/);
   });
 
   /** Unstaking is permanent, so keeping the stake asks the wallet nothing. */

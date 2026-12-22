@@ -40,6 +40,9 @@ export default function Staking() {
 
   const [status, setStatus] = useState<StakerStatusInfo | null>(null);
 
+  // Stakes made on this page. "Your stake" re-reads in place from this count.
+  const [stakesMade, setStakesMade] = useState(0);
+
   const refreshStatus = useCallback(() => {
     if (!walletOpen) return;
     invoke<StakerStatusInfo>("get_staker_status")
@@ -70,8 +73,8 @@ export default function Staking() {
             <p className="mt-1 text-xs leading-relaxed text-emerald-200/80">
               Staking means keeping shards of the chain and serving them to
               others. Say what to commit, read the terms, then stake: the
-              wallet sends the SKL and posts the bond after that send
-              confirms. You can unstake, or collect released
+              wallet fetches the shards, then sends the SKL, and posts the bond
+              after that send confirms. You can unstake, or collect released
               collateral.
             </p>
           </div>
@@ -101,19 +104,26 @@ export default function Staking() {
           <div className="rounded-lg border border-emerald-500/30 bg-emerald-500/10 px-3 py-2 text-xs text-emerald-100">
             <p className="font-semibold text-emerald-200">Staker active</p>
             <p className="mt-1 text-emerald-100/80">
-              Bonded slots: {status.bonded_slot_count}
+              Stakes in this wallet: {status.bonded_slot_count}
               {status.has_stake_engine ? " · stake engine running" : ""}
               {status.has_pscan ? " · persona scan running" : ""}
             </p>
             <p className="mt-1 text-emerald-100/70">
-              Bond posts may still be pending scheduled broadcast.
+              &quot;Your stake&quot; below says how far each one is.
             </p>
           </div>
         )}
 
         {/* Open to any open wallet: an earlier stake serving or cooling down does
             not block a new one (SV-Q6); the engine refuses what does. */}
-        {walletOpen && status && <StakeForm onStaked={refreshStatus} />}
+        {walletOpen && status && (
+          <StakeForm
+            onStaked={() => {
+              setStakesMade((n) => n + 1);
+              refreshStatus();
+            }}
+          />
+        )}
       </div>
 
       {stakerActive && <StakeActions />}
@@ -123,6 +133,8 @@ export default function Staking() {
         <YourStakePanel
           key={status?.staking_enabled ? "staker" : "not-staker"}
           refreshKey={health}
+          stakesMade={stakesMade}
+          hasStakeEngine={status?.has_stake_engine === true}
         />
       )}
 

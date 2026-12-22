@@ -210,6 +210,8 @@ pub fn run() {
             commands::get_staker_status,
             stake_request::stake_quote,
             stake_request::stake,
+            stake_request::stake_confirm,
+            stake_request::stake_cancel,
             staking_actions::unstake,
             staking_actions::collect_unstaked,
             proofs::get_tx_proof,

@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { Lock } from "lucide-react";
 import {
@@ -9,7 +9,10 @@ import {
 } from "../../lib/format";
 import { catchingUp, catchingUpWords, type CatchingUp } from "../../lib/catchingUp";
 import { contractSentence } from "../../lib/errors";
-import type { StakingView } from "../../types/daemon";
+import CancelStake from "./CancelStake";
+import OpenStake from "./OpenStake";
+import type { InFlightView, StakingView } from "../../types/daemon";
+import { GATHERING, READY } from "../../types/staking";
 
 /**
  * Load state for the WI-RPC-1 staking read (GUI-PR3b).
@@ -31,6 +34,18 @@ export interface YourStakePanelProps {
    * stakes comes from this panel's own read (`view.staking_enabled`).
    */
   refreshKey?: unknown;
+  /**
+   * Stakes made on this page since it mounted. A new one re-reads in place,
+   * keeping the view on screen until the read answers.
+   */
+  stakesMade?: number;
+  /**
+   * This wallet has a stake engine. The status read knows that without the
+   * node. Until a staking read answers, an unpaid stake may be sitting
+   * there, and cancel does not need the node. A read that has answered is
+   * what says a stake is waiting.
+   */
+  hasStakeEngine?: boolean;
 }
 
 /**
@@ -51,14 +66,38 @@ export interface YourStakePanelProps {
  * useState default; re-polls keep the previous ready view until the new
  * result lands (or a fault replaces it, fail-closed).
  */
-export default function YourStakePanel({ refreshKey }: YourStakePanelProps) {
+export default function YourStakePanel({
+  refreshKey,
+  stakesMade = 0,
+  hasStakeEngine = false,
+}: YourStakePanelProps) {
   const [load, setLoad] = useState<StakeViewLoad>({ kind: "loading" });
+  // Whether a stake waits to be funded, by the last read that answered.
+  const [waits, setWaits] = useState<boolean | null>(null);
+  const [changes, setChanges] = useState(0);
+  const changed = () => setChanges((n) => n + 1);
+  // Cancelled here, and no read has answered since. The last ready view
+  // still lists that stake until the read lands, so the view on screen
+  // leaves it out: the row would offer cancel again while saying it waits.
+  const [cancelledHere, setCancelledHere] = useState(false);
+  // Cancels made here. A read that began before the last one answers for a
+  // wallet that still had the stake, and is dropped: its effect is cleaned
+  // up only at the next render, and it can land before then.
+  const cancels = useRef(0);
+  const onCancelled = () => {
+    cancels.current += 1;
+    setCancelledHere(true);
+    setWaits(false);
+    changed();
+  };
 
   useEffect(() => {
     let cancelled = false;
+    const since = cancels.current;
+    const stale = () => cancelled || cancels.current !== since;
     invoke<StakingView>("get_staking_view")
       .then((view) => {
-        if (cancelled) return;
+        if (stale()) return;
         // A nullish fulfill is not a valid WI-RPC-1 view (wire is always an
         // object). Treat as fault so we never render legs off a non-value.
         if (view == null) {
@@ -69,9 +108,11 @@ export default function YourStakePanel({ refreshKey }: YourStakePanelProps) {
           return;
         }
         setLoad({ kind: "ready", view });
+        setWaits(view.in_flight.some(waitsForFunds));
+        setCancelledHere(false);
       })
       .catch((err: unknown) => {
-        if (cancelled) return;
+        if (stale()) return;
         // The wallet catching up is a state, not a fault: say so, and the
         // next refresh reads again.
         const waiting = catchingUp(err);
@@ -90,7 +131,7 @@ export default function YourStakePanel({ refreshKey }: YourStakePanelProps) {
     return () => {
       cancelled = true;
     };
-  }, [refreshKey]);
+  }, [refreshKey, stakesMade, changes]);
 
   if (load.kind === "loading") return null;
   if (load.kind === "ready" && !hasAnythingToShow(load.view)) return null;
@@ -115,10 +156,80 @@ export default function YourStakePanel({ refreshKey }: YourStakePanelProps) {
           {load.refused && <p>{load.refused}</p>}
         </div>
       ) : (
-        <StakeViewBody view={load.view} />
+        <StakeViewBody
+          view={cancelledHere ? withoutStakeWaiting(load.view) : load.view}
+          onChanged={changed}
+          onCancelled={onCancelled}
+        />
+      )}
+      {load.kind !== "ready" && (
+        <OfflineCancel waits={waits} hasStakeEngine={hasStakeEngine} onCancelled={onCancelled} />
+      )}
+      {cancelledHere && (
+        <p className="text-xs text-emerald-200" role="status">
+          The stake was cancelled. Nothing was sent.
+        </p>
       )}
     </div>
   );
+}
+
+/** A stake saved and not paid for yet: its shards are being fetched, or it asks. */
+function waitsForFunds(row: InFlightView): boolean {
+  return row.kind === "stake" && (row.state === GATHERING || row.state === READY);
+}
+
+/**
+ * Cancel while the staking read is down.
+ *
+ * `known` — the last read that answered showed a stake waiting for funds.
+ * `possible` — no read has answered, and this wallet has a stake engine,
+ * so an unpaid stake may be there. That one is an offer, not a report
+ * that a stake is waiting.
+ */
+type OfflineCancelKind = "known" | "possible";
+
+function offlineCancelKind(waits: boolean | null, hasStakeEngine: boolean): OfflineCancelKind | null {
+  if (waits === true) return "known";
+  if (waits === null && hasStakeEngine) return "possible";
+  return null;
+}
+
+function offlineCancelWords(kind: OfflineCancelKind): string {
+  switch (kind) {
+    case "known":
+      return "A stake that has not been paid for yet can be cancelled now.";
+    case "possible":
+      return "If a stake has not been paid for yet, it can be cancelled now.";
+  }
+}
+
+function OfflineCancel({
+  waits,
+  hasStakeEngine,
+  onCancelled,
+}: {
+  waits: boolean | null;
+  hasStakeEngine: boolean;
+  onCancelled: () => void;
+}) {
+  const kind = offlineCancelKind(waits, hasStakeEngine);
+  if (kind === null) return null;
+  return (
+    <div className="text-xs text-purple-200">
+      <p>{offlineCancelWords(kind)}</p>
+      <CancelStake onCancelled={onCancelled} />
+    </div>
+  );
+}
+
+/**
+ * The last ready view, without the stake a cancel here already ended.
+ * Other work stays: the read has not said it ended.
+ */
+function withoutStakeWaiting(view: StakingView): StakingView {
+  if (!view.in_flight.some(waitsForFunds)) return view;
+  return { ...view, in_flight: view.in_flight.filter((row) => !waitsForFunds(row)) };
 }
 
 /** A staker always has its holdings to show; anyone else, only its work. */
@@ -144,11 +255,17 @@ function pscanSentence(frontier: number | null): string {
     : `Persona scan scanned through block ${block.toLocaleString()}.`;
 }
 
-function StakeViewBody({ view }: { view: StakingView }) {
+/** What a waiting stake's buttons tell the panel. */
+interface StakeChanges {
+  onChanged: () => void;
+  onCancelled: () => void;
+}
+
+function StakeViewBody({ view, ...changes }: { view: StakingView } & StakeChanges) {
   return (
     <>
       {view.staking_enabled && <StakeHoldings view={view} />}
-      <StakeWork view={view} />
+      <StakeWork view={view} {...changes} />
       {view.staking_enabled && (
         <p className="text-[10px] text-purple-300/80">
           {pscanSentence(view.pscan_synced_height)}
@@ -217,13 +334,16 @@ function StakeHoldings({ view }: { view: StakingView }) {
  * an amount, nothing (a zero-fee reward claim reserves no inputs), or not
  * yet known, before the staking scan has run. Three distinct sentences: a
  * record whose amount cannot be read is never shown as holding nothing.
+ *
+ * A stake that sets nothing aside says nothing here: its state already says
+ * whether its SKL is committed, and "nothing" beside that reads as a loss.
  */
-function setAside(reserved: string | null): string {
+function setAside({ kind, reserved }: InFlightView): string | null {
   if (reserved == null) {
     return "What it sets aside is known once the staking scan has run.";
   }
   if (atomicAmount(reserved) === 0n) {
-    return "Nothing is set aside for it.";
+    return kind === "stake" ? null : "Nothing is set aside for it.";
   }
   return `${formatSklCompact(reserved)} SKL is set aside for it.`;
 }
@@ -235,7 +355,7 @@ function setAside(reserved: string | null): string {
  * longer be mined, and the wallet settles the record once its scan reaches
  * it, returning what it set aside (`setAside`).
  */
-function StakeWork({ view }: { view: StakingView }) {
+function StakeWork({ view, ...changes }: { view: StakingView } & StakeChanges) {
   return (
     <>
       {view.in_flight.length > 0 && (
@@ -244,28 +364,33 @@ function StakeWork({ view }: { view: StakingView }) {
             In progress ({view.in_flight.length})
           </p>
           <ul className="space-y-1">
-            {view.in_flight.map((row, index) => (
-              <li
-                key={`${row.kind}-${row.state}-${index}`}
-                className="rounded-lg bg-purple-900/40 px-3 py-2 text-xs"
-              >
-                <p className="text-purple-100">
-                  {kindLabel(row.kind)} — {stateLabel(row.state)}
-                </p>
-                {row.reason && (
-                  <p className="mt-1 text-purple-200">{row.reason}</p>
-                )}
-                <p className="mt-1 text-purple-200">{setAside(row.reserved)}</p>
-                {(row.attempts > 0 || row.funds_return_at != null) && (
-                  <p className="mt-1 text-purple-300">
-                    {row.attempts === 1 && "Sent once."}
-                    {row.attempts > 1 && `Sent ${row.attempts} times.`}
-                    {row.funds_return_at != null &&
-                      `${row.attempts > 0 ? " " : ""}Decided when the wallet's scan reaches block ${row.funds_return_at.toLocaleString()}.`}
+            {view.in_flight.map((row, index) => {
+              const reason = statedReason(row);
+              return (
+                <li
+                  key={`${row.kind}-${row.state}-${index}`}
+                  className="rounded-lg bg-purple-900/40 px-3 py-2 text-xs"
+                >
+                  <p className="text-purple-100">
+                    {kindLabel(row.kind)} — {stateLabel(row)}
                   </p>
-                )}
-              </li>
-            ))}
+                  {reason && <p className="mt-1 text-purple-200">{reason}</p>}
+                  {setAside(row) && <p className="mt-1 text-purple-200">{setAside(row)}</p>}
+                  {(row.attempts > 0 || row.funds_return_at != null) && (
+                    <p className="mt-1 text-purple-300">
+                      {row.attempts === 1 && "Offered once."}
+                      {row.attempts > 1 && `Offered ${row.attempts} times.`}
+                      {row.funds_return_at != null &&
+                        `${row.attempts > 0 ? " " : ""}Decided when the wallet's scan reaches block ${row.funds_return_at.toLocaleString()}.`}
+                    </p>
+                  )}
+                  {waitsForFunds(row) && row.state === GATHERING && (
+                    <CancelStake onCancelled={changes.onCancelled} />
+                  )}
+                  {waitsForFunds(row) && row.state === READY && <OpenStake {...changes} />}
+                </li>
+              );
+            })}
           </ul>
         </div>
       )}
@@ -303,6 +428,18 @@ function StakeWork({ view }: { view: StakingView }) {
   );
 }
 
+/**
+ * The engine sentence for a row whose actions this panel does not already
+ * own. A ready stake's sentence tells the person to confirm it, and the
+ * buttons on that row are the agreement, so the sentence stays off the row.
+ * A stake that is still fetching its shards keeps the sentence: it is how
+ * many shards are here.
+ */
+function statedReason(row: InFlightView): string | null {
+  if (row.kind === "stake" && row.state === READY) return null;
+  return row.reason;
+}
+
 /** Open strings: an unknown kind is shown as the wallet sent it. */
 function kindLabel(kind: string): string {
   switch (kind) {
@@ -319,12 +456,19 @@ function kindLabel(kind: string): string {
   }
 }
 
-function stateLabel(state: string): string {
+function stateLabel({ kind, state }: InFlightView): string {
   switch (state) {
+    case GATHERING:
+      return "fetching its shards, nothing sent yet";
+    case READY:
+      return "needs your agreement";
     case "pending":
-      return "not sent yet";
+      // Not "paid for": the node may only have queued the funding.
+      return kind === "stake" ? "SKL committed, bond not posted yet" : "not sent yet";
     case "dispatched":
-      return "sent, not confirmed";
+      // Never "sent": the node may have admitted it, queued it, or not
+      // answered, and the entry does not say which.
+      return "offered to the node, not confirmed";
     case "refused":
       return "a node refused it";
     case "expired":

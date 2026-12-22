@@ -19,6 +19,7 @@
 
 use base64::{engine::general_purpose::STANDARD, Engine as _};
 use serde::Serialize;
+use shekyl_engine_core::DaemonClient;
 use shekyl_shard_visual::{CandidateRecipe, ShardAggregate};
 use shekyl_wallet_contract::error::WalletRpcError;
 use shekyl_wallet_contract::shard_view::{fetch_shard_view, ShardViewResult};
@@ -118,17 +119,25 @@ pub struct ShardViewRender {
     pub cache_key: String,
 }
 
+/// The open wallet's node, without the wallet.
+///
+/// The node fetches a shard from a holder before it answers, which can take
+/// minutes. Returning only the node's handle means a picture still loading
+/// neither keeps another command waiting nor makes a close refuse because
+/// something still uses the wallet.
+async fn open_daemon(state: &AppState) -> Result<DaemonClient, ContractError> {
+    let shared = open_engine(state).await?;
+    let daemon = shared.read().await.daemon().clone();
+    Ok(daemon)
+}
+
 #[tauri::command]
 pub async fn get_shard_view(
     state: State<'_, AppState>,
     shard_id: u64,
     size: Option<u32>,
 ) -> Result<ShardViewRender, ContractError> {
-    let shared = open_engine(&state).await?;
-    // Clone the handle and drop the read guard: the daemon fetches the body
-    // from a holder before it answers, and no other command should wait on
-    // the engine for that.
-    let daemon = shared.read().await.daemon().clone();
+    let daemon = open_daemon(&state).await?;
     let view = fetch_shard_view(&daemon, shard_id)
         .await
         .map_err(ContractError::from_rpc)?;
