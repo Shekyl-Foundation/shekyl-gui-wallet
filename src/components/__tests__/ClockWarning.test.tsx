@@ -18,7 +18,7 @@ const HEALTH: ChainHealth = {
   tx_count: 0,
   txpool_count: 0,
   synchronized: true,
-  clock_behind: null,
+  clock: { state: "keeping" },
   emission: "0",
   emission_multiplier: 1,
   burn: 0,
@@ -93,7 +93,7 @@ describe("a node whose clock appears to be behind", () => {
    * label from `synchronized` alone.
    */
   it("says so for this computer, and the header does not say Synced", () => {
-    show({ clock_behind: 84_480 });
+    show({ clock: { state: "behind", seconds: 84_480 } });
     expect(warning()).toHaveTextContent(
       "This computer’s clock appears to be about 23 hours behind other nodes’ clocks. Your node cannot take new blocks until it is corrected. Check this computer’s date and time.",
     );
@@ -106,14 +106,17 @@ describe("a node whose clock appears to be behind", () => {
    * read.
    */
   it("sends the person to the node's own computer, never to the wrong one", () => {
-    const { unmount } = show({ clock_behind: 660 }, { status: { remote_endpoint: "192.0.2.7:11029" } });
+    const { unmount } = show(
+      { clock: { state: "behind", seconds: 660 } },
+      { status: { remote_endpoint: "192.0.2.7:11029" } },
+    );
     expect(warning()).toHaveTextContent(
       "The clock of the computer your node runs on appears to be about 11 minutes behind",
     );
     expect(warning()).toHaveTextContent("Check the date and time there.");
     expect(warning()).not.toHaveTextContent(/this computer/i);
     unmount();
-    show({ clock_behind: 660 }, { status: null });
+    show({ clock: { state: "behind", seconds: 660 } }, { status: null });
     expect(warning()).not.toHaveTextContent(/this computer/i);
   });
 
@@ -122,18 +125,43 @@ describe("a node whose clock appears to be behind", () => {
    * speaks of the clock. Red edit: drop either half of that condition.
    */
   it("stays quiet only while the Tor line on screen already says it", () => {
-    const { unmount } = show({ clock_behind: 84_480 }, { tor: TOR_CLOCK });
+    const { unmount } = show({ clock: { state: "behind", seconds: 84_480 } }, { tor: TOR_CLOCK });
     expect(warning()).toBeNull();
     expect(screen.getByText("Clock behind")).toBeInTheDocument();
     unmount();
 
     // The Tor line is not shown while sends leave hidden.
-    const hidden = show({ clock_behind: 84_480 }, { tor: { ...TOR_CLOCK, sends: "hidden" } });
+    const hidden = show(
+      { clock: { state: "behind", seconds: 84_480 } },
+      { tor: { ...TOR_CLOCK, sends: "hidden" } },
+    );
     expect(warning()).toBeInTheDocument();
     hidden.unmount();
 
     // It is shown, and speaks of something else.
-    show({ clock_behind: 84_480 }, { tor: { ...TOR_CLOCK, names_clock: false } });
+    show({ clock: { state: "behind", seconds: 84_480 } }, { tor: { ...TOR_CLOCK, names_clock: false } });
     expect(warning()).toBeInTheDocument();
+  });
+
+  /**
+   * Keeping and withheld are different readings, and both stay off the
+   * banner. A reported zero is still behind. Red edit: map `withheld` or
+   * `0` to `keeping`.
+   */
+  it("keeps a withheld reading quiet, and still says a zero", () => {
+    const { unmount } = show({ clock: { state: "withheld" } });
+    expect(warning()).toBeNull();
+    expect(screen.getByText("Synced")).toBeInTheDocument();
+    unmount();
+
+    const syncing = show({ clock: { state: "withheld" }, synchronized: false });
+    expect(screen.getByText("Syncing...")).toBeInTheDocument();
+    expect(screen.queryByText("Clock behind")).toBeNull();
+    syncing.unmount();
+
+    show({ clock: { state: "behind", seconds: 0 }, synchronized: false });
+    expect(warning()).toHaveTextContent("about 1 minute behind");
+    expect(screen.getByText("Clock behind")).toBeInTheDocument();
+    expect(screen.queryByText("Syncing...")).toBeNull();
   });
 });

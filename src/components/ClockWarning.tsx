@@ -1,6 +1,7 @@
 import { Clock } from "lucide-react";
 import { useDaemon } from "../context/useDaemon";
 import { useTor } from "../context/useTor";
+import { secondsBehind } from "../lib/clock";
 import { secondsAsTime } from "../lib/format";
 import { postureShown } from "../lib/posture";
 
@@ -18,7 +19,7 @@ import { postureShown } from "../lib/posture";
 export default function ClockWarning() {
   const { health, status } = useDaemon();
   const { read } = useTor();
-  const behind = health?.clock_behind ?? null;
+  const behind = health === null ? null : secondsBehind(health.clock);
   if (behind === null) return null;
   if (postureShown(read) && read.names_clock) return null;
 
