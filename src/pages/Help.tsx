@@ -201,12 +201,15 @@ export default function Help() {
             <h4 className="font-semibold text-white">Status in this wallet</h4>
             <p>
               The old tier-and-claim flow was retired with the protocol
-              rewrite. On the Engine backend the Staking page asks what to
+              rewrite. On the Engine backend, the Staking page asks what to
               commit: an amount, disk space, or shards you choose. Read the
-              terms, then confirm with your password. You can return funds to
-              this wallet, unstake (the wallet releases the bond when its
-              cooldown ends, then brings the funds back by itself, and it can
-              do that only while it is open), or collect to ask for the
+              terms, then agree with your password. The wallet fetches the
+              shards first and sends the SKL once it has them all; until then
+              you can cancel and nothing is sent. Close the wallet
+              before that and it asks for your agreement again. You can return
+              funds to this wallet, unstake (the wallet releases the bond when
+              its cooldown ends, then brings the funds back by itself, and it
+              can do that only while it is open), or collect to ask for the
               released funds at once. The Staking page lists the chain's
               frozen shards, the same ones as the Shards page, and shows{" "}
               <strong>network-wide</strong> stats when a daemon is connected.

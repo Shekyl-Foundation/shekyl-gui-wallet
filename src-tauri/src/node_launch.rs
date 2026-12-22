@@ -50,8 +50,9 @@ pub(crate) enum Life {
     Starting,
     /// The ready line came: the owner's leg is served.
     Ready,
-    /// The connection ended: the node's process is gone. `refusal` is what
-    /// it wrote on standard error, when it wrote anything.
+    /// The connection ended: the node's process is gone. `refusal` is why,
+    /// when it said so: for a node that never was ready, all it wrote on
+    /// standard error; for one that was, [`last_words`].
     Gone { refusal: Option<String> },
 }
 
@@ -192,7 +193,9 @@ pub(crate) fn launch(launch: &Launch) -> Result<OwnNode, String> {
 /// line, then nothing until the end of stream that says the process is
 /// gone. Then reap it and say so.
 fn watch_life(mut reader: End, child: &Mutex<Child>, stderr: &Path, tx: &watch::Sender<Life>) {
+    let mut ready_at = None;
     if read_ready(&mut reader).is_ok() {
+        ready_at = Some(std::fs::metadata(stderr).map_or(0, |file| file.len()));
         tx.send_replace(Life::Ready);
     }
     let mut rest = [0u8; 64];
@@ -213,11 +216,26 @@ fn watch_life(mut reader: End, child: &Mutex<Child>, stderr: &Path, tx: &watch::
             Ok(Some(_)) | Err(_) => break,
         }
     }
-    let refusal = std::fs::read_to_string(stderr)
-        .ok()
-        .map(|text| text.trim().to_owned())
-        .filter(|text| !text.is_empty());
+    let refusal = std::fs::read(stderr).ok().and_then(|wrote| match ready_at {
+        Some(ready_at) => last_words(&wrote, ready_at),
+        None => {
+            let text = String::from_utf8_lossy(&wrote).trim().to_owned();
+            (!text.is_empty()).then_some(text)
+        }
+    });
     tx.send_replace(Life::Gone { refusal });
+}
+
+/// What a node that had been ready said as it went: the last line in its
+/// own name that it wrote since. Its settings, written before it was ready,
+/// and its log lines are in the same file and are no reason to stop.
+fn last_words(wrote: &[u8], ready_at: u64) -> Option<String> {
+    let since = wrote.get(usize::try_from(ready_at).ok()?..)?;
+    String::from_utf8_lossy(since)
+        .lines()
+        .rev()
+        .find_map(|line| line.strip_prefix("shekyld: "))
+        .map(|said| format!("The wallet's node stopped: {}", said.trim()))
 }
 
 /// Windows: the node is a console program, and a GUI that starts one would
@@ -232,3 +250,26 @@ fn no_console_window(command: &mut Command) {
 
 #[cfg(not(windows))]
 fn no_console_window(_command: &mut Command) {}
+
+#[cfg(test)]
+mod tests {
+    use super::last_words;
+
+    /// Red edit: give back all the node wrote.
+    #[test]
+    fn a_node_that_ran_says_only_why_it_stopped() {
+        let start = "shekyld: effective configuration: data-dir=/home/alice\n";
+        let at = start.len() as u64;
+        let ran = format!("{start}2026-12-20T00:26:54Z  WARN relay: below the floor\n");
+        assert_eq!(last_words(ran.as_bytes(), at), None);
+        assert_eq!(
+            last_words(
+                format!("{ran}shekyld: stop requested by SIGTERM\n").as_bytes(),
+                at
+            )
+            .as_deref(),
+            Some("The wallet's node stopped: stop requested by SIGTERM")
+        );
+        assert_eq!(last_words(b"", at), None, "a file cut short");
+    }
+}

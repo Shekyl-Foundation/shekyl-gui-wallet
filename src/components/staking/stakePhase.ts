@@ -11,11 +11,11 @@ export type StakePhase =
   | { kind: "quoting"; choice: StakeChoice }
   | { kind: "terms"; choice: StakeChoice; quote: StakeQuote; fault: string | null }
   | { kind: "staking"; choice: StakeChoice; quote: StakeQuote }
-  | { kind: "sent"; result: StakeResult; bondFrom: number | null };
+  | { kind: "saved"; result: StakeResult; bondFrom: number | null };
 
 /** What a finished stake did to the terms it was sent on. */
 export type StakeSettlement =
-  | { kind: "sent"; result: StakeResult; bondFrom: number | null }
+  | { kind: "saved"; result: StakeResult; bondFrom: number | null }
   /** The terms still hold. A wrong password is this. */
   | { kind: "keep"; fault: string }
   /** The terms cannot be had again. A fee that rose is this. */
@@ -39,7 +39,7 @@ function matches(held: StakeChoice, live: StakeChoice | null): boolean {
 
 /**
  * A displayed quote, and a quote still being read, belong to one choice.
- * Any other choice drops them. A stake already sent is left as it is: its
+ * Any other choice drops them. A stake in flight is left as it is: its
  * terms stay up until the call settles, whichever shards are picked now.
  */
 export function choiceMoved(phase: StakePhase, choice: StakeChoice | null): StakePhase {
@@ -81,8 +81,8 @@ export function beginStake(phase: StakePhase): StakePhase {
 export function stakeSettled(phase: StakePhase, settlement: StakeSettlement): StakePhase {
   if (phase.kind !== "staking") return phase;
   switch (settlement.kind) {
-    case "sent":
-      return { kind: "sent", result: settlement.result, bondFrom: settlement.bondFrom };
+    case "saved":
+      return { kind: "saved", result: settlement.result, bondFrom: settlement.bondFrom };
     case "keep":
       return { kind: "terms", choice: phase.choice, quote: phase.quote, fault: settlement.fault };
     case "drop":

@@ -438,10 +438,11 @@ impl EngineSession {
 
     /// The contract's `stake` on `choice`'s shards (`SINGLE_STAKE_ENTRY.md`
     /// SV-Q1): optional credentialed intent reopen →
-    /// [`StakeFacade::stake`], which funds the cursor persona, plans
-    /// its bond and sends the funding. The bond post is sent at its due
-    /// block. Posture is always `Market`; the desktop wallet offers no path
-    /// to name `SupportCompleteTree`.
+    /// [`StakeFacade::stake`], which saves the stake and starts gathering
+    /// its shards (`state: gathering`, the keyword `staking_info` uses). It
+    /// is funded by itself once they are held, in this session. Posture
+    /// is always `Market`; the desktop wallet offers no path to name
+    /// `SupportCompleteTree`.
     ///
     /// The engine's [`StakeOutcome`] is returned as core handed it back.
     /// The command maps it, and a [`StakeFault`], onto the wire.
@@ -506,11 +507,10 @@ impl EngineSession {
         // unbounded-storage obligation that engine-core documents as never
         // a default and never reachable without a caller naming it — there
         // is no acknowledgment path here for a caller to name it through.
-        // Core fills the persona body store from the engine's own daemon
-        // before it posts (WSS-Q4, RT-W12), through the client the wallet
-        // opened with. Its first call is the fee snapshot, before any bond
-        // record is written: a peer check latched since refuses it without
-        // a dial.
+        // Core gathers the shards from the engine's own daemon (WSS-Q4,
+        // RT-W12), through the client the wallet opened with. Its first call
+        // is the node's shard list, before anything is saved: a peer check
+        // latched since refuses it without a dial.
         let outcome = StakeFacade::stake(shared, slot, StakeRequest::Market(choice))
             .await
             .map_err(StakeFault::Refused)?;

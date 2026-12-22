@@ -313,6 +313,24 @@ mod tests {
         );
     }
 
+    /// A wallet whose stakes in progress another version wrote keeps the
+    /// contract's own remedy: that file is the only record of them, so
+    /// neither the recovery phrase nor moving the file is offered. Red edit:
+    /// give it the remedy of a wallet file this version cannot read.
+    #[test]
+    fn stakes_another_version_wrote_are_never_moved_aside() {
+        let refusal = open_refusal(OpenError::PendingStakeVersionUnsupported {
+            path: "/home/user/wallets/main.wallet.pending".into(),
+            found: 20,
+            expected: 22,
+        });
+        assert_eq!(refusal.kind, OpenRefusalKind::Other);
+        let said = refusal.message;
+        assert!(said.contains("main.wallet.pending"));
+        assert!(said.contains("Do not move or delete it"));
+        assert!(!said.contains("/home/user"));
+    }
+
     /// An open failure reads as the contract's remedy for its cause, not the
     /// engine's rendering, which names the local path ("lock held on …").
     #[test]

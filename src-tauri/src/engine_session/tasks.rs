@@ -10,8 +10,10 @@
 use std::sync::Arc;
 
 use shekyl_engine_core::{
-    CadenceHandle, Engine, PScanHandle, ServingStartError, SoloSigner, StakeFacade, TorFile,
+    CadenceHandle, Engine, PScanHandle, PScanStartError, ServingStartError, SoloSigner,
+    StakeFacade, TorFile,
 };
+use shekyl_wallet_contract::error::WalletRpcError;
 use tracing::warn;
 
 use super::SharedEngine;
@@ -39,6 +41,18 @@ impl OpenTasks {
             pscan.shutdown().await;
         }
     }
+}
+
+/// Shut the tasks down, then pause a stake that is still gathering.
+///
+/// The pause belongs to the shutdown. The scan funds a stake once its
+/// shards are held, so the stake is paused only after the tasks have left
+/// and before the engine is taken back. A close that does not finish starts
+/// the tasks again ([`restart_tasks`]), and that start takes the stake up
+/// with them.
+pub(super) async fn shutdown_and_pause_stake(tasks: OpenTasks, shared: &SharedEngine) {
+    tasks.shutdown().await;
+    StakeFacade::pause_stake(shared).await;
 }
 
 /// Wrap the engine with core's cadence driver ([`Engine::into_shared`]),
@@ -71,9 +85,7 @@ pub(super) async fn wrap_and_start_tasks(
                 pscan: None,
             };
             release_uninstalled(shared, tasks).await;
-            return Err(format!(
-                "staker P-scan failed to load; open aborted (fail-closed): {e}"
-            ));
+            return Err(open_refused(e));
         }
     };
     match StakeFacade::start_serving_if_staker(shared.clone(), tor_file).await {
@@ -91,9 +103,7 @@ pub(super) async fn wrap_and_start_tasks(
                 pscan,
             };
             release_uninstalled(shared, tasks).await;
-            return Err(format!(
-                "the stake's serving host could not start; open aborted (fail-closed): {e}"
-            ));
+            return Err(open_refused(e));
         }
     }
     let tasks = OpenTasks {
@@ -101,6 +111,13 @@ pub(super) async fn wrap_and_start_tasks(
         pscan,
     };
     Ok((shared, tasks))
+}
+
+/// Why the wallet did not open, in the contract's sentence for it. The raw
+/// error names the wallet's folder and this code's own parts, so it goes to
+/// the log only.
+fn open_refused(err: impl Into<WalletRpcError>) -> String {
+    format!("This wallet was not opened: {}.", err.into().message())
 }
 
 /// Re-arm the tasks after a close that did not finish. The wallet stays
@@ -147,10 +164,10 @@ pub(super) async fn serve_or_leave_it_to_the_driver(
 /// `Ok(None)` is a wallet that is not staking. `Err` is the scan's start
 /// error. The caller decides whether the wallet stays open. A refusal
 /// latched at the node is met by the scan's own calls, without a dial.
-pub(super) async fn arm_staker_scan(shared: &SharedEngine) -> Result<Option<PScanHandle>, String> {
-    StakeFacade::start_pscan_if_staker(shared.clone())
-        .await
-        .map_err(|e| e.to_string())
+pub(super) async fn arm_staker_scan(
+    shared: &SharedEngine,
+) -> Result<Option<PScanHandle>, PScanStartError> {
+    StakeFacade::start_pscan_if_staker(shared.clone()).await
 }
 
 /// The session's node, then the on-demand scan under first-stake intent.
@@ -158,21 +175,35 @@ pub(super) async fn arm_staker_scan(shared: &SharedEngine) -> Result<Option<PSca
 /// `Err` is the scan's start error. The caller keeps the wallet open and
 /// the next activation retries the scan. A refusal latched at the node is
 /// met by the scan's own calls, without a dial.
-pub(super) async fn arm_intent_scan(shared: &SharedEngine) -> Result<PScanHandle, String> {
-    Engine::start_pscan(shared.clone())
-        .await
-        .map_err(|e| e.to_string())
+pub(super) async fn arm_intent_scan(shared: &SharedEngine) -> Result<PScanHandle, PScanStartError> {
+    Engine::start_pscan(shared.clone()).await
 }
 
 /// Release an engine this session is not keeping, after its tasks have
-/// exited. Awaited so a later open is not refused as locked.
+/// exited and a stake its scan took up again is paused. Awaited so a later open is not refused as locked.
 pub(super) async fn release_uninstalled(shared: SharedEngine, tasks: OpenTasks) {
-    tasks.shutdown().await;
+    shutdown_and_pause_stake(tasks, &shared).await;
     match Arc::try_unwrap(shared) {
         Ok(lock) => lock.into_inner().release().await,
         Err(still_shared) => {
             warn!("engine still shared after its open was aborted; dropping it without waiting");
             drop(still_shared);
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Red edit: put the raw error in the sentence.
+    #[test]
+    fn a_stake_that_cannot_load_is_refused_in_the_contracts_words() {
+        let source = std::io::Error::other("/wallets/alice.wallet.pscan: the seal does not open");
+        let shown = open_refused(PScanStartError::LoadFailed(Box::new(source)));
+        assert!(shown.starts_with("This wallet was not opened: "), "{shown}");
+        for inner in ["/wallets", "P-scan", "fail-closed"] {
+            assert!(!shown.contains(inner), "{inner} in: {shown}");
         }
     }
 }

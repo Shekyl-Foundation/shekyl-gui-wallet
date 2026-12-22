@@ -44,7 +44,7 @@ describe("choiceMoved", () => {
     expect(choiceMoved(dropped, SHARDS)).toEqual(COMPOSE);
   });
 
-  it("drops an in-flight quote the same way, and keeps a stake that is already sent", () => {
+  it("drops an in-flight quote the same way, and keeps a stake in flight", () => {
     expect(choiceMoved(beginQuote(SHARDS), MORE)).toEqual(COMPOSE);
     const staking = beginStake(terms(SHARDS));
     expect(choiceMoved(staking, MORE)).toBe(staking);
@@ -81,9 +81,9 @@ describe("stakeSettled", () => {
     });
   });
 
-  it("records a stake that was sent, and ignores a settlement for any other phase", () => {
-    const sent = stakeSettled(staking, { kind: "sent", result: { slot: 0, funding_tx: "ab", shard: [7], state: "pending" }, bondFrom: null });
-    expect(sent.kind).toBe("sent");
+  it("records a stake that was saved, and ignores a settlement for any other phase", () => {
+    const saved = stakeSettled(staking, { kind: "saved", result: WIRE.stake, bondFrom: null });
+    expect(saved.kind).toBe("saved");
     expect(stakeSettled(COMPOSE, { kind: "drop", fault: "late" })).toBe(COMPOSE);
   });
 });
@@ -91,7 +91,7 @@ describe("stakeSettled", () => {
 describe("edited", () => {
   it("returns to compose, and leaves a quote or a stake that is in flight", () => {
     expect(edited(terms(SHARDS, "incorrect password"))).toEqual(COMPOSE);
-    expect(edited({ kind: "sent", result: { slot: 0, funding_tx: "ab", shard: [7], state: "pending" }, bondFrom: 1 })).toEqual(
+    expect(edited({ kind: "saved", result: WIRE.stake, bondFrom: 1 })).toEqual(
       COMPOSE,
     );
     const quoting = beginQuote(AMOUNT);

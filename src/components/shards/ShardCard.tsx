@@ -202,7 +202,7 @@ export default function ShardCard({
         </div>
       </div>
 
-      <dl className="grid grid-cols-2 gap-x-3 gap-y-1.5 text-xs">
+      <dl className="space-y-1.5 text-xs">
         <div className="flex items-baseline justify-between gap-2">
           <dt className="text-purple-400">Bonded</dt>
           <dd className="font-medium text-purple-100">
