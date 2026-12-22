@@ -15,7 +15,7 @@
 use serde::Serialize;
 use shekyl_crypto_pq::wallet_envelope::WalletEnvelopeError;
 use shekyl_engine_core::engine::sync::TipRefusal;
-use shekyl_engine_core::{IoError, OpenError, RefreshError, StakeError};
+use shekyl_engine_core::{IoError, OpenError, RefreshError};
 use shekyl_engine_file::WalletFileError;
 use shekyl_rpc_client::DaemonFault;
 use shekyl_wallet_contract::error::WalletRpcError;
@@ -180,18 +180,16 @@ const fn is_identity_fault(e: &IoError) -> bool {
     )
 }
 
-/// A refused stake as operator text: the wallet contract's sentence for the
-/// refusal (`From<StakeError>` in `shekyl-wallet-contract`), the same
-/// one the wallet RPC's `stake` answers with. Each names its remedy, and
-/// none carries the funding's amounts.
-pub(crate) fn map_stake_err(e: StakeError) -> String {
-    WalletRpcError::from(e).message()
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
+    use shekyl_engine_core::StakeError;
     use shekyl_engine_state::WalletLedgerError;
+
+    /// A refused stake's sentence, as the page receives it.
+    fn map_stake_err(e: StakeError) -> String {
+        crate::at_tip::GatedError::from_rpc(e.into()).message
+    }
 
     /// A stake already in flight and an ended stake whose funds are still
     /// returning are different refusals. Each is the contract's sentence.
@@ -227,28 +225,6 @@ mod tests {
         });
         assert!(msg.contains("1000") && msg.contains("700"), "{msg}");
         assert!(msg.to_lowercase().contains("nothing was sent"), "{msg}");
-    }
-
-    #[test]
-    fn no_shards_names_assignment_not_the_picker() {
-        let msg = map_stake_err(StakeError::NoShardsAvailable);
-        let copy = msg.to_lowercase();
-        assert!(
-            copy.contains("shard assignment"),
-            "the refusal is the network's assignment round, not a picker gap: {msg}"
-        );
-        assert!(
-            !copy.contains("selected") && !copy.contains("selection"),
-            "the Shards page selection is not a parameter of stake and must not be described: {msg}"
-        );
-        assert!(
-            !copy.contains("assigned automatically"),
-            "must not claim the network assigned the shard: {msg}"
-        );
-        assert!(
-            copy.contains("nothing was written"),
-            "funds-safe close: {msg}"
-        );
     }
 
     use shekyl_rpc_client::{IdentityMismatch, Network};

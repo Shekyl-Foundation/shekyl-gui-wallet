@@ -78,6 +78,7 @@ mod seed_phrase;
 mod send;
 mod shard_coverage;
 mod shard_visual;
+mod stake_request;
 mod staking_actions;
 mod staking_view;
 mod state;
@@ -208,7 +209,8 @@ pub fn run() {
             lifecycle::close_wallet,
             lifecycle::restore_wallet,
             commands::get_staker_status,
-            commands::stake,
+            stake_request::stake_quote,
+            stake_request::stake,
             staking_actions::drain,
             staking_actions::unstake,
             staking_actions::collect_unstaked,

@@ -41,16 +41,12 @@
 use serde::{Deserialize, Serialize};
 use tauri::State;
 
-use crate::at_tip::GatedError;
 use crate::daemon_rpc;
-use crate::engine_session::StakeOutcome;
 use crate::state::AppState;
-use crate::validate;
 use crate::wallet_name;
 use shekyl_rpc_client::wire::chain::CurveSelect;
 use shekyl_rpc_client::wire::shared::Selector;
 use shekyl_rpc_client::wire::CurveShow;
-use shekyl_units::AtomicUnitsString;
 
 // ─── Data types ──────────────────────────────────────────────────────────────
 
@@ -254,27 +250,6 @@ pub async fn get_staker_status(state: State<'_, AppState>) -> Result<StakerStatu
         bonded_slot_count: 0,
         has_pscan: false,
     })
-}
-
-/// The contract's `stake { amount, password }` (`SINGLE_STAKE_ENTRY.md`
-/// SV-Q1): fund a new persona with `amount`, plan its bond and send the
-/// funding. Posture is always `market`.
-#[tauri::command]
-pub async fn stake(
-    state: State<'_, AppState>,
-    node: State<'_, std::sync::Arc<crate::daemon_manager::DaemonManager>>,
-    amount: AtomicUnitsString,
-    password: String,
-) -> Result<StakeOutcome, GatedError> {
-    let amount = amount.to_atomic_units();
-    validate::validate_amount(amount.to_raw())?;
-    validate::validate_password(&password)?;
-    let mut eng = crate::at_tip::open_at_tip(&state).await?.checked().await?;
-    let staked = eng.stake(&password, amount).await;
-    // A stake whose reopen could not open the wallet again leaves none
-    // open; the flags then say so, under the same guard.
-    crate::lifecycle::publish_if_closed(&state, &node, &eng).await;
-    staked.map_err(GatedError::from)
 }
 
 // ─── Wallet data commands ────────────────────────────────────────────────────

@@ -13,3 +13,6 @@ vi.mock("@tauri-apps/api/core", () => ({
 vi.mock("@tauri-apps/api/event", () => ({
   listen: vi.fn().mockResolvedValue(() => {}),
 }));
+
+// jsdom lays nothing out, so it has no scrollIntoView.
+Element.prototype.scrollIntoView = () => {};
