@@ -43,6 +43,18 @@ impl OpenTasks {
     }
 }
 
+/// Shut the tasks down, then pause a stake that is still gathering.
+///
+/// The pause belongs to the shutdown. The scan funds a stake once its
+/// shards are held, so the stake is paused only after the tasks have left
+/// and before the engine is taken back. A close that does not finish starts
+/// the tasks again ([`restart_tasks`]), and that start takes the stake up
+/// with them.
+pub(super) async fn shutdown_and_pause_stake(tasks: OpenTasks, shared: &SharedEngine) {
+    tasks.shutdown().await;
+    StakeFacade::pause_stake(shared).await;
+}
+
 /// Wrap the engine with core's cadence driver ([`Engine::into_shared`]),
 /// then start a staker's persona scan and serving host, or abort the open.
 /// The same choreography as wallet-rpc's `wrap_and_start_tasks`.
@@ -170,8 +182,7 @@ pub(super) async fn arm_intent_scan(shared: &SharedEngine) -> Result<PScanHandle
 /// Release an engine this session is not keeping, after its tasks have
 /// exited and a stake its scan took up again is paused. Awaited so a later open is not refused as locked.
 pub(super) async fn release_uninstalled(shared: SharedEngine, tasks: OpenTasks) {
-    tasks.shutdown().await;
-    StakeFacade::pause_stake(&shared).await;
+    shutdown_and_pause_stake(tasks, &shared).await;
     match Arc::try_unwrap(shared) {
         Ok(lock) => lock.into_inner().release().await,
         Err(still_shared) => {
