@@ -469,12 +469,16 @@ archival rewards under protocol rules.
 
 Staking runs on the Engine wallet backend, from the Staking page:
 
-- **Stake** — enter an amount and your password. One step funds your
-  archival persona from this wallet and plans its first bond; the bond is
-  posted at its scheduled block once the funding confirms, not at once. If
-  the amount cannot pay for a bond and its fees, the wallet says how much
-  more is needed and sends nothing. If no shards can be assigned to you
-  yet, it says so and sends nothing.
+- **Stake** — say what to commit: an amount of SKL, an amount of disk
+  space, or shards you choose from the list. The wallet shows the terms,
+  including at least how much leaves your balance (the funding fee is the
+  least a send pays, and a privacy amount is taken on top), and you confirm
+  with your password. The stake is on the shards and the amount those terms
+  named. The bond is posted once the funding confirms, or later when a shard
+  has no price yet. If the amount cannot pay for a bond and the fees of
+  sending it, posting it, releasing it and collecting it, the wallet says
+  how much more is needed and sends nothing. If no shard has closed, none is
+  final, or none has a price yet, it says which, and sends nothing.
 - **Your stake** shows your staked balance — bonded collateral (confirmed
   and pending shown separately), rewards received and still unspent — plus
   each staked output with its slot, amount, and unlock height, and how far
@@ -787,6 +791,14 @@ An open wallet on an unlocked computer is an open wallet.
   the exact command; press "Connect again" once it has run.
 - **This computer's service node** lets the wallet in the same way: its
   operator runs the command shown under "This wallet's key".
+
+### The header says "Clock behind"
+
+A node refuses blocks dated too far ahead of its own clock. When that clock
+is behind, every new block looks like one of those, and the chain in your
+wallet stands still. A line under the header says about how far behind the
+clock appears to be, and which computer it is on. Correct the date and time
+there. The line goes away by itself, usually within a minute.
 
 ### Wallet bridge fails to initialize
 

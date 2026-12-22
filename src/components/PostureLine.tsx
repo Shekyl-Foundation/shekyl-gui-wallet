@@ -1,5 +1,6 @@
 import { ShieldAlert } from "lucide-react";
 import { useTor } from "../context/useTor";
+import { postureShown } from "../lib/posture";
 
 /**
  * The node's Tor state, in the header, whenever a send would not leave
@@ -10,7 +11,7 @@ import { useTor } from "../context/useTor";
  */
 export default function PostureLine() {
   const { read } = useTor();
-  if (!read || read.sends === "hidden") return null;
+  if (!postureShown(read)) return null;
   return (
     <div
       role="status"

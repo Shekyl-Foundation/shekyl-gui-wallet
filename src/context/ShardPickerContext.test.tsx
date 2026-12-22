@@ -56,6 +56,17 @@ describe("ShardPickerProvider", () => {
     expect(apiRef.current?.selectedCount).toBe(0);
   });
 
+  it("clears the whole selection", () => {
+    const apiRef = mountPicker();
+    act(() => {
+      apiRef.current?.toggle(2, "10");
+      apiRef.current?.toggle(3, "10");
+    });
+    expect(apiRef.current?.selectedCount).toBe(2);
+    act(() => apiRef.current?.clear());
+    expect(apiRef.current?.selectedCount).toBe(0);
+  });
+
   it("refreshes profit for ids still in coverage", () => {
     const apiRef = mountPicker();
     act(() => {

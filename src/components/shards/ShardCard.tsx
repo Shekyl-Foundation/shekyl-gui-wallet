@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { AlertTriangle, Clock, Hourglass, ImageIcon, Loader2, Unplug, UserX, WifiOff } from "lucide-react";
-import { catchingUp } from "../../lib/catchingUp";
+import { DAEMON_SYNCING } from "../../lib/catchingUp";
 import { describeError } from "../../lib/errors";
 import { formatSklCompact } from "../../lib/format";
 import { fetchSummary, finalHeight } from "../../lib/shardFetch";
@@ -48,8 +48,6 @@ function frameFromRefusal(err: unknown): ShardFrame {
     typeof err === "object" && err !== null
       ? (err as { code?: unknown }).code
       : undefined;
-  // The node is behind the chain, so it asked no holder. The shard is fine.
-  if (catchingUp(err)?.kind === "node-syncing") return { kind: "node_syncing" };
   const message = describeError(err);
   switch (code) {
     case SHARD_STILL_OPEN:
@@ -64,6 +62,8 @@ function frameFromRefusal(err: unknown): ShardFrame {
       return { kind: "busy" };
     case SHARD_NODE_TOR_DOWN:
       return { kind: "node_tor_down" };
+    case DAEMON_SYNCING:
+      return { kind: "node_syncing" };
     case SHARD_VIEW_NOT_OFFERED:
       return { kind: "not_offered", message };
     default:

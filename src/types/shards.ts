@@ -72,8 +72,10 @@ export interface ShardViewRender {
 }
 
 /**
- * The contract codes `get_shard_view` refuses with, each a state a card
- * shows (rule 82). Anything else is a fault with the wallet's own sentence.
+ * The contract codes a card shows (rule 82). These are `get_shard_view`'s
+ * own. `DAEMON_SYNCING`, from `catchingUp`, is the other state a card shows:
+ * the node is too far behind to ask a holder. Anything else is a fault with
+ * the wallet's own sentence.
  */
 export const SHARD_STILL_OPEN = "SHARD_STILL_OPEN";
 /** Closed, and not final until a later block. */

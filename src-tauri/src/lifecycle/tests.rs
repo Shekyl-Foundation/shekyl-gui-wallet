@@ -4,6 +4,7 @@
 // BSD-3-Clause
 
 use super::*;
+use shekyl_engine_core::ShardChoice;
 
 fn handle_from(facts: engine_session::WalletFacts) -> WalletHandle {
     wallet_handle("alice".into(), NetworkType::Testnet, &facts)
@@ -252,7 +253,7 @@ async fn a_stake_with_a_wrong_password_refuses_with_the_engine_running_or_not() 
     let (_dir, state, node) = offline("stake-password").await;
     let password = engine_session::test_password();
     let wrong = format!("{password}-not");
-    let amount = shekyl_units::AtomicUnits::from_raw(1);
+    let choice = ShardChoice::Amount(shekyl_units::AtomicUnits::from_raw(1));
     let mut eng = state.engine.lock().await;
     let daemon = EngineNode::of(&state, &node).await;
     let wallet_dir = state.wallet_dir().await.unwrap();
@@ -262,10 +263,12 @@ async fn a_stake_with_a_wrong_password_refuses_with_the_engine_running_or_not() 
 
     assert!(!eng.stake_engine_resident().await);
     let refused = eng
-        .stake(&wrong, amount)
+        .stake(&wrong, choice.clone())
         .await
         .expect_err("a wrong password refuses before the reopen");
-    assert_eq!(refused, "incorrect password");
+    assert!(
+        matches!(refused, engine_session::StakeFault::Local(text) if text == "incorrect password")
+    );
     eng.primary_address()
         .await
         .expect("the wallet is still open after the refusal");
@@ -273,16 +276,18 @@ async fn a_stake_with_a_wrong_password_refuses_with_the_engine_running_or_not() 
     // The right password reopens the wallet with its stake engine. What the
     // stake itself then answers, with no node to answer it, is not this
     // test's subject.
-    let first = eng.stake(&password, amount).await;
+    let first = eng.stake(&password, choice.clone()).await;
     assert!(
         eng.stake_engine_resident().await,
         "a stake with the right password leaves the stake engine running; it answered {first:?}"
     );
     let refused = eng
-        .stake(&wrong, amount)
+        .stake(&wrong, choice.clone())
         .await
         .expect_err("a wrong password refuses with the engine running");
-    assert_eq!(refused, "incorrect password");
+    assert!(
+        matches!(refused, engine_session::StakeFault::Local(text) if text == "incorrect password")
+    );
     assert!(
         eng.stake_engine_resident().await,
         "the refusal leaves the engine running"
@@ -320,7 +325,10 @@ async fn every_open_runs_the_cadence_driver_and_a_close_lets_it_go() {
     // What the stake itself answers, with no node to answer it, is not
     // this test's subject: the reopen it makes is.
     let first = eng
-        .stake(&password, shekyl_units::AtomicUnits::from_raw(1))
+        .stake(
+            &password,
+            ShardChoice::Amount(shekyl_units::AtomicUnits::from_raw(1)),
+        )
         .await;
     assert!(
         eng.stake_engine_resident().await && eng.cadence_armed(),
