@@ -5,9 +5,8 @@
 
 //! Staking money movement.
 //!
-//! `drain` seals before it broadcasts and returns [`SealedReceipt`]:
-//! `BROADCAST`, `QUEUED` when the node has the bytes and has not judged them,
-//! or `ALREADY_IN_CHAIN` with the height the daemon claimed.
+//! A persona's one drain is the automatic one at its exit
+//! (`MARKET_STAKE_ENTRY.md` SL-D13), so nothing here times one.
 //! `unstake` returns [`UnstakeReceipt`]: `STOPPED` when the stake was serving
 //! (its exit is sent later, on its own), or `WITHDRAWN` when the stake was
 //! still a plan and nothing was sent (`SINGLE_STAKE_ENTRY.md` SV-Q5).
@@ -16,36 +15,12 @@
 //! [`crate::stake_request::stake`] (SV-Q1).
 
 use serde::Serialize;
-use shekyl_engine_core::{CollectOutcome, DrainOutcome, StakeFacade, SweepPass, UnstakeOutcome};
-use shekyl_types::TxHash;
+use shekyl_engine_core::{CollectOutcome, StakeFacade, SweepPass, UnstakeOutcome};
 use shekyl_units::AtomicUnitsString;
 use tauri::State;
 
 use crate::contract_error::{open_engine, ContractError};
 use crate::state::AppState;
-
-/// Dispatch verdict of a drain.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
-#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
-pub enum DispatchVerdict {
-    Broadcast,
-    /// The node has the bytes and has not judged them yet. The engine offers
-    /// them again until it has. Never shown as sent.
-    Queued,
-    AlreadyInChain,
-}
-
-/// Receipt for `drain`.
-///
-/// `confirmed_height` is present only for [`DispatchVerdict::AlreadyInChain`].
-/// `unstake` sends nothing itself, so it returns [`UnstakeReceipt`].
-#[derive(Debug, PartialEq, Eq, Serialize)]
-pub struct SealedReceipt {
-    pub tx_hash: String,
-    pub verdict: DispatchVerdict,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub confirmed_height: Option<u64>,
-}
 
 /// `unstake` (`SINGLE_STAKE_ENTRY.md` SV-Q5), tagged on `verdict` like the
 /// wallet RPC's `UnstakeResult`. Neither arm carries a transaction:
@@ -69,7 +44,6 @@ pub enum UnstakeReceipt {
 pub struct CollectPass {
     pub tx_hash: String,
     pub swept: AtomicUnitsString,
-    pub remainder: AtomicUnitsString,
     pub another_pool_remains: bool,
 }
 
@@ -78,7 +52,6 @@ impl From<SweepPass> for CollectPass {
         Self {
             tx_hash: pass.tx_hash.to_string(),
             swept: pass.swept.into(),
-            remainder: pass.remainder.into(),
             another_pool_remains: pass.another_pool_remains,
         }
     }
@@ -92,29 +65,6 @@ pub enum CollectReceipt {
     /// The node has the pass and has not judged it yet. Never shown as sent.
     Queued(CollectPass),
     NothingLeft,
-}
-
-#[tauri::command]
-pub async fn drain(
-    state: State<'_, AppState>,
-    amount: AtomicUnitsString,
-) -> Result<SealedReceipt, ContractError> {
-    let payment = amount.to_atomic_units();
-    if payment.is_zero() {
-        return Err(ContractError::invalid(
-            "the amount must be greater than zero",
-        ));
-    }
-    let shared = crate::at_tip::reached(open_engine(&state).await?)
-        .await
-        .map_err(ContractError::from_rpc)?
-        .checked()
-        .await
-        .map_err(ContractError::from_rpc)?;
-    let outcome = StakeFacade::drain_to_principal(shared, payment)
-        .await
-        .map_err(ContractError::from_engine)?;
-    Ok(seal_drain(outcome))
 }
 
 #[tauri::command]
@@ -157,21 +107,6 @@ fn collect_receipt(outcome: CollectOutcome) -> CollectReceipt {
     }
 }
 
-fn seal_drain(outcome: DrainOutcome) -> SealedReceipt {
-    let seal = |tx_hash: TxHash, verdict, confirmed_height| SealedReceipt {
-        tx_hash: tx_hash.to_string(),
-        verdict,
-        confirmed_height,
-    };
-    match outcome {
-        DrainOutcome::Broadcast { tx_hash } => seal(tx_hash, DispatchVerdict::Broadcast, None),
-        DrainOutcome::Queued { tx_hash } => seal(tx_hash, DispatchVerdict::Queued, None),
-        DrainOutcome::AlreadyInChain { tx_hash, height } => {
-            seal(tx_hash, DispatchVerdict::AlreadyInChain, Some(height))
-        }
-    }
-}
-
 fn seal_unstake(outcome: UnstakeOutcome) -> UnstakeReceipt {
     match outcome {
         UnstakeOutcome::Stopped { onion_down } => UnstakeReceipt::Stopped { onion_down },
@@ -182,27 +117,10 @@ fn seal_unstake(outcome: UnstakeOutcome) -> UnstakeReceipt {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use shekyl_types::TxHash;
     use shekyl_units::AtomicUnits;
 
     const HASH: TxHash = TxHash::from_bytes([0x11; 32]);
-
-    #[test]
-    fn a_broadcast_receipt_omits_the_height() {
-        let json =
-            serde_json::to_value(seal_drain(DrainOutcome::Broadcast { tx_hash: HASH })).unwrap();
-        assert_eq!(json["verdict"], "BROADCAST");
-        assert!(json.get("confirmed_height").is_none());
-    }
-
-    /// Red edit: map the engine's `Queued` to `Broadcast`; the page then says
-    /// a return the node has not checked was sent.
-    #[test]
-    fn a_queued_drain_is_not_a_broadcast() {
-        let json =
-            serde_json::to_value(seal_drain(DrainOutcome::Queued { tx_hash: HASH })).unwrap();
-        assert_eq!(json["verdict"], "QUEUED");
-        assert!(json.get("confirmed_height").is_none());
-    }
 
     #[test]
     fn a_withdrawn_stake_receipt_carries_no_transaction() {
@@ -220,17 +138,6 @@ mod tests {
             serde_json::json!({ "verdict": "STOPPED", "onion_down": true })
         );
         assert!(json.get("tx_hash").is_none());
-    }
-
-    #[test]
-    fn an_already_in_chain_receipt_carries_the_height() {
-        let json = serde_json::to_value(seal_drain(DrainOutcome::AlreadyInChain {
-            tx_hash: HASH,
-            height: 42,
-        }))
-        .unwrap();
-        assert_eq!(json["verdict"], "ALREADY_IN_CHAIN");
-        assert_eq!(json["confirmed_height"], 42);
     }
 
     /// The page shows this sentence as a wait and finds the refusal by this
@@ -262,7 +169,6 @@ mod tests {
         let pass = SweepPass {
             tx_hash: HASH,
             swept: AtomicUnits::from_raw(9),
-            remainder: AtomicUnits::ZERO,
             another_pool_remains: true,
         };
         for (outcome, status) in [
@@ -276,7 +182,6 @@ mod tests {
                     "status": status,
                     "tx_hash": HASH.to_string(),
                     "swept": "9",
-                    "remainder": "0",
                     "another_pool_remains": true,
                 })
             );

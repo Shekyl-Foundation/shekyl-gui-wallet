@@ -33,7 +33,6 @@ core's `check_engine_decomposition.sh`).
      │  Projection modules │   │  shekyl-engine-core         │
      │  transfer_history   │   │  (authoritative domain)     │
      │  staking_view       │   └─────────────────────────────┘
-     │  drain_balance      │
      │  one Serialize DTO  │
      │  + From + unit tests│
      └──────────┬──────────┘
@@ -50,8 +49,7 @@ core's `check_engine_decomposition.sh`).
 
 - **`EngineSession`** is lifecycle + open-guard + core call. Multi-step wire
   projection, DTO `From` impls, and their unit tests **do not** live here —
-  they live in a dedicated module (see `transfer_history`, `staking_view`,
-  `drain_balance`).
+  they live in a dedicated module (see `transfer_history`, `staking_view`).
 - **`commands.rs`** is a thin adaptor: wallet-open checks, then
   `eng.method().await`. Prefer returning the projection module's type
   directly. When a feature group grows (shards already do this via
@@ -114,7 +112,6 @@ When extracting, cut along **what the user or protocol is doing**:
 |---------|------|
 | Transfer history projection | `transfer_history` |
 | Staking read (WI-RPC-1) | `staking_view` + `components/staking/` |
-| Drainable-P read | `drain_balance` |
 | Shard preview / list | `shard_visual` + `components/staking/` |
 | Wallet open/create/close | `engine_session` (true shell duty; installs a seed, does not parse words) |
 | Recovery phrase ↔ seed | `seed_phrase` |

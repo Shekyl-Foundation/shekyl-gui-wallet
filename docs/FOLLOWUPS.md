@@ -116,7 +116,7 @@ is gone; network stats remain. Real staking needs the Engine path.
 
 **Locked product defaults (plan open-questions resolution):**
 
-1. Desktop scope = **principal-focused** (activate, fund, later drain) — not
+1. Desktop scope = **principal-focused** (stake, unstake, collect) — not
    a full archival operator node (onion HS / challenges) in-app.
 2. Engine embedding = in-process wallet-rpc **or** direct `engine-core`.
 3. Flip Engine default only after create/open/transfer parity.
