@@ -188,7 +188,7 @@ export default function Staking() {
           key={status?.staking_enabled ? "staker" : "not-staker"}
           refreshKey={health}
           stakesMade={stakesMade}
-          mayWait={status?.has_stake_engine === true}
+          hasStakeEngine={status?.has_stake_engine === true}
         />
       )}
 

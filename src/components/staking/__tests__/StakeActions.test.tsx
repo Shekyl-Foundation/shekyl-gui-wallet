@@ -233,7 +233,8 @@ describe("StakeActions unstake", () => {
     render(<StakeActions />);
     await user.click(screen.getByRole("button", { name: "Unstake" }));
     await user.click(screen.getByRole("button", { name: "Unstake permanently" }));
-    expect(await screen.findByText(/Cancel it under Your stake/)).toBeInTheDocument();
+    const notice = await screen.findByText(/Cancel it under Your stake/);
+    expect(notice).not.toHaveTextContent(/nothing to unstake/);
 
     unstake.mockImplementation(() =>
       rejected({
@@ -246,6 +247,17 @@ describe("StakeActions unstake", () => {
     expect(await screen.findByText("the wallet's sentence")).toBeInTheDocument();
     expect(screen.queryByText(/network fee rose/)).not.toBeInTheDocument();
     expect(screen.queryByText(/Cancel it under Your stake/)).not.toBeInTheDocument();
+
+    unstake.mockImplementation(() =>
+      rejected({
+        code: "STAKE_STAGE_MISMATCH",
+        message: "the wallet's sentence",
+        data: WIRE.stage_mismatch.none_open,
+      }),
+    );
+    await user.click(screen.getByRole("button", { name: "Unstake permanently" }));
+    const idle = await screen.findByText(/Nothing is in progress on a stake/);
+    expect(idle).not.toHaveTextContent(/waiting to be paid for/);
   });
 
   /** Unstaking is permanent, so keeping the stake asks the wallet nothing. */

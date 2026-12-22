@@ -55,7 +55,7 @@ function wallet(view: () => unknown, answers: Record<string, () => unknown> = {}
   return asked;
 }
 
-const panel = (props: { mayWait?: boolean; refreshKey?: unknown } = {}) => (
+const panel = (props: { hasStakeEngine?: boolean; refreshKey?: unknown } = {}) => (
   <DaemonContext.Provider value={daemon}>
     <YourStakePanel {...props} />
   </DaemonContext.Provider>
@@ -99,6 +99,8 @@ describe("a stake that waits to be paid for", () => {
     });
     render(panel());
     expect(await screen.findByText(/needs your agreement/)).toBeInTheDocument();
+    // The engine sentence says "confirm it". This row's button is the agreement.
+    expect(screen.queryByText("The wallet's own sentence.")).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Pay for this stake" })).not.toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "See the terms" }));
     const terms = await screen.findByRole("region", { name: "The terms of this stake" });
@@ -136,6 +138,27 @@ describe("a stake that waits to be paid for", () => {
     await user.click(await screen.findByRole("button", { name: "See the terms" }));
     await user.click(await screen.findByRole("button", { name: "Pay for this stake" }));
     expect(await screen.findByRole("alert")).toHaveTextContent(/now needs 7 SKL/);
+    expect(screen.getByRole("button", { name: "See the terms" })).toBeEnabled();
+  });
+
+  // Red edit: keep "Pay for this stake" and say the stake cannot be cancelled.
+  it("names unstake when paying is refused because the stake is already committed", async () => {
+    const user = userEvent.setup();
+    wallet(() => viewOf("ready"), {
+      stake_quote: () => WIRE.quote,
+      stake_confirm: () =>
+        rejected({
+          code: "STAKE_STAGE_MISMATCH",
+          message: "stage",
+          data: WIRE.stage_mismatch.funded,
+        }),
+    });
+    render(panel());
+    await user.click(await screen.findByRole("button", { name: "See the terms" }));
+    await user.click(await screen.findByRole("button", { name: "Pay for this stake" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent(/Unstake withdraws it/);
+    expect(screen.getByRole("alert")).not.toHaveTextContent(/cannot be cancelled/);
+    expect(screen.queryByRole("button", { name: "Pay for this stake" })).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: "See the terms" })).toBeEnabled();
   });
 
@@ -227,17 +250,34 @@ describe("a stake that waits to be paid for", () => {
     const behind = () => rejected({ code: "DAEMON_SYNCING", message: "syncing" });
     let read: () => unknown = behind;
     wallet(() => read());
-    const { rerender } = render(panel({ mayWait: true }));
+    const { rerender } = render(panel({ hasStakeEngine: true }));
     expect(await cancel()).toBeEnabled();
+    expect(screen.getByText("If a stake has not been paid for yet, it can be cancelled now.")).toBeInTheDocument();
+    expect(screen.queryByText("A stake that has not been paid for yet can be cancelled now.")).not.toBeInTheDocument();
 
     read = () => viewOf(null);
-    rerender(panel({ mayWait: true, refreshKey: 1 }));
+    rerender(panel({ hasStakeEngine: true, refreshKey: 1 }));
     await waitFor(() => expect(screen.queryByRole("button", { name: "Cancel this stake" })).not.toBeInTheDocument());
     // The last read that answered said none waits.
     read = behind;
-    rerender(panel({ mayWait: true, refreshKey: 2 }));
+    rerender(panel({ hasStakeEngine: true, refreshKey: 2 }));
     expect(await screen.findByTestId("catching-up")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Cancel this stake" })).not.toBeInTheDocument();
+  });
+
+  // Red edit: say a stake is waiting before any read has answered.
+  it("says a stake is waiting once a read has shown one, and the next read fails", async () => {
+    let read: () => unknown = () => viewOf("gathering");
+    wallet(() => read());
+    const { rerender } = render(panel({ hasStakeEngine: true }));
+    expect(await screen.findByText(/fetching its shards, nothing sent yet/)).toBeInTheDocument();
+    expect(screen.getByText("The wallet's own sentence.")).toBeInTheDocument();
+
+    read = () => rejected({ code: "DAEMON_UNREACHABLE", message: "no answer" });
+    rerender(panel({ hasStakeEngine: true, refreshKey: 1 }));
+    expect(await screen.findByText("A stake that has not been paid for yet can be cancelled now.")).toBeInTheDocument();
+    expect(screen.queryByText("If a stake has not been paid for yet, it can be cancelled now.")).not.toBeInTheDocument();
+    expect(await cancel()).toBeEnabled();
   });
 
   /**

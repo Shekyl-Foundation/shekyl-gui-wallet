@@ -40,10 +40,12 @@ export interface YourStakePanelProps {
    */
   stakesMade?: number;
   /**
-   * Whether the wallet has a stake engine, known without the node. A stake
-   * waiting to be funded can then be cancelled while the read is refused.
+   * This wallet has a stake engine. The status read knows that without the
+   * node. Until a staking read answers, an unpaid stake may be sitting
+   * there, and cancel does not need the node. A read that has answered is
+   * what says a stake is waiting.
    */
-  mayWait?: boolean;
+  hasStakeEngine?: boolean;
 }
 
 /**
@@ -67,7 +69,7 @@ export interface YourStakePanelProps {
 export default function YourStakePanel({
   refreshKey,
   stakesMade = 0,
-  mayWait = false,
+  hasStakeEngine = false,
 }: YourStakePanelProps) {
   const [load, setLoad] = useState<StakeViewLoad>({ kind: "loading" });
   // Whether a stake waits to be funded, by the last read that answered.
@@ -160,11 +162,8 @@ export default function YourStakePanel({
           onCancelled={onCancelled}
         />
       )}
-      {load.kind !== "ready" && (waits ?? mayWait) && (
-        <div className="text-xs text-purple-200">
-          <p>A stake that has not been paid for yet can be cancelled now.</p>
-          <CancelStake onCancelled={onCancelled} />
-        </div>
+      {load.kind !== "ready" && (
+        <OfflineCancel waits={waits} hasStakeEngine={hasStakeEngine} onCancelled={onCancelled} />
       )}
       {cancelledHere && (
         <p className="text-xs text-emerald-200" role="status">
@@ -178,6 +177,50 @@ export default function YourStakePanel({
 /** A stake saved and not paid for yet: its shards are being fetched, or it asks. */
 function waitsForFunds(row: InFlightView): boolean {
   return row.kind === "stake" && (row.state === GATHERING || row.state === READY);
+}
+
+/**
+ * Cancel while the staking read is down.
+ *
+ * `known` — the last read that answered showed a stake waiting for funds.
+ * `possible` — no read has answered, and this wallet has a stake engine,
+ * so an unpaid stake may be there. That one is an offer, not a report
+ * that a stake is waiting.
+ */
+type OfflineCancelKind = "known" | "possible";
+
+function offlineCancelKind(waits: boolean | null, hasStakeEngine: boolean): OfflineCancelKind | null {
+  if (waits === true) return "known";
+  if (waits === null && hasStakeEngine) return "possible";
+  return null;
+}
+
+function offlineCancelWords(kind: OfflineCancelKind): string {
+  switch (kind) {
+    case "known":
+      return "A stake that has not been paid for yet can be cancelled now.";
+    case "possible":
+      return "If a stake has not been paid for yet, it can be cancelled now.";
+  }
+}
+
+function OfflineCancel({
+  waits,
+  hasStakeEngine,
+  onCancelled,
+}: {
+  waits: boolean | null;
+  hasStakeEngine: boolean;
+  onCancelled: () => void;
+}) {
+  const kind = offlineCancelKind(waits, hasStakeEngine);
+  if (kind === null) return null;
+  return (
+    <div className="text-xs text-purple-200">
+      <p>{offlineCancelWords(kind)}</p>
+      <CancelStake onCancelled={onCancelled} />
+    </div>
+  );
 }
 
 /**
@@ -321,32 +364,33 @@ function StakeWork({ view, ...changes }: { view: StakingView } & StakeChanges) {
             In progress ({view.in_flight.length})
           </p>
           <ul className="space-y-1">
-            {view.in_flight.map((row, index) => (
-              <li
-                key={`${row.kind}-${row.state}-${index}`}
-                className="rounded-lg bg-purple-900/40 px-3 py-2 text-xs"
-              >
-                <p className="text-purple-100">
-                  {kindLabel(row.kind)} — {stateLabel(row)}
-                </p>
-                {row.reason && (
-                  <p className="mt-1 text-purple-200">{row.reason}</p>
-                )}
-                {setAside(row) && <p className="mt-1 text-purple-200">{setAside(row)}</p>}
-                {(row.attempts > 0 || row.funds_return_at != null) && (
-                  <p className="mt-1 text-purple-300">
-                    {row.attempts === 1 && "Offered once."}
-                    {row.attempts > 1 && `Offered ${row.attempts} times.`}
-                    {row.funds_return_at != null &&
-                      `${row.attempts > 0 ? " " : ""}Decided when the wallet's scan reaches block ${row.funds_return_at.toLocaleString()}.`}
+            {view.in_flight.map((row, index) => {
+              const reason = statedReason(row);
+              return (
+                <li
+                  key={`${row.kind}-${row.state}-${index}`}
+                  className="rounded-lg bg-purple-900/40 px-3 py-2 text-xs"
+                >
+                  <p className="text-purple-100">
+                    {kindLabel(row.kind)} — {stateLabel(row)}
                   </p>
-                )}
-                {waitsForFunds(row) && row.state === GATHERING && (
-                  <CancelStake onCancelled={changes.onCancelled} />
-                )}
-                {waitsForFunds(row) && row.state === READY && <OpenStake {...changes} />}
-              </li>
-            ))}
+                  {reason && <p className="mt-1 text-purple-200">{reason}</p>}
+                  {setAside(row) && <p className="mt-1 text-purple-200">{setAside(row)}</p>}
+                  {(row.attempts > 0 || row.funds_return_at != null) && (
+                    <p className="mt-1 text-purple-300">
+                      {row.attempts === 1 && "Offered once."}
+                      {row.attempts > 1 && `Offered ${row.attempts} times.`}
+                      {row.funds_return_at != null &&
+                        `${row.attempts > 0 ? " " : ""}Decided when the wallet's scan reaches block ${row.funds_return_at.toLocaleString()}.`}
+                    </p>
+                  )}
+                  {waitsForFunds(row) && row.state === GATHERING && (
+                    <CancelStake onCancelled={changes.onCancelled} />
+                  )}
+                  {waitsForFunds(row) && row.state === READY && <OpenStake {...changes} />}
+                </li>
+              );
+            })}
           </ul>
         </div>
       )}
@@ -382,6 +426,18 @@ function StakeWork({ view, ...changes }: { view: StakingView } & StakeChanges) {
       )}
     </>
   );
+}
+
+/**
+ * The engine sentence for a row whose actions this panel does not already
+ * own. A ready stake's sentence tells the person to confirm it, and the
+ * buttons on that row are the agreement, so the sentence stays off the row.
+ * A stake that is still fetching its shards keeps the sentence: it is how
+ * many shards are here.
+ */
+function statedReason(row: InFlightView): string | null {
+  if (row.kind === "stake" && row.state === READY) return null;
+  return row.reason;
 }
 
 /** Open strings: an unknown kind is shown as the wallet sent it. */
