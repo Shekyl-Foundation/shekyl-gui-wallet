@@ -20,7 +20,7 @@ use serde::Serialize;
 use shekyl_rpc_client::wire::daemon::DaemonStatus as Status;
 use shekyl_rpc_client::wire::DaemonStatus;
 use shekyl_rpc_types::kinds::NoParams;
-use shekyl_tor_status::{OnionCause, OwnTxFate, Skew, TorCause, TorStatus};
+use shekyl_tor_status::{OwnTxFate, TorStatus};
 use tauri::State;
 
 use crate::daemon_rpc;
@@ -83,8 +83,8 @@ pub struct TorRead {
     pub shown: bool,
     /// Core's rendering, verbatim; or the withheld words.
     pub text: String,
-    /// Whether `text` says something is wrong with the clock, so the page
-    /// does not say it a second time.
+    /// Whether core's rendering of `text` includes the clock sentence, so
+    /// the page does not say it a second time.
     pub names_clock: bool,
     /// What happens to a send now.
     pub sends: Sends,
@@ -127,7 +127,7 @@ fn tor_read(status: &Status) -> TorRead {
         Some(tor) => TorRead {
             shown: true,
             text: shekyl_tor_status::render(&tor, None),
-            names_clock: names_clock(&tor),
+            names_clock: shekyl_tor_status::names_clock(&tor),
             sends: sends(&tor),
             fixes: tor
                 .tor
@@ -151,26 +151,6 @@ fn tor_read(status: &Status) -> TorRead {
             fixes: Vec::new(),
         },
     }
-}
-
-/// Whether core's rendering of `tor` has a clock sentence: Tor's own
-/// reading, or the check of the onion's descriptor. A reading this build
-/// does not know has none.
-fn names_clock(tor: &TorStatus) -> bool {
-    let Some(managed) = &tor.tor else {
-        return false;
-    };
-    let tor_says = matches!(
-        &managed.cause,
-        Some(TorCause::ClockSkew(
-            None | Some(Skew::Measured(_) | Skew::Minimum(_))
-        ))
-    );
-    let onion_says = managed
-        .onion
-        .as_ref()
-        .is_some_and(|onion| matches!(onion.cause, Some(OnionCause::ClockBehind(_))));
-    tor_says || onion_says
 }
 
 #[cfg(test)]
@@ -306,18 +286,19 @@ pub(crate) mod tests {
         assert!(!read.text.is_empty());
     }
 
-    /// `names_clock` is true exactly when core's rendering speaks of the
-    /// clock, whichever check says it. Red edit: drop either arm of
-    /// [`names_clock`].
+    /// The page's flag is [`shekyl_tor_status::names_clock`]. A sentence that
+    /// mentions a date or the word clock for another reason stays false.
+    /// Red edit: `text.contains("clock") || text.contains("date and time")`.
     #[test]
-    fn names_clock_agrees_with_core_s_rendering() {
+    fn the_flag_is_core_s_names_clock() {
         let read = |cause: serde_json::Value, onion: serde_json::Value| {
             let mut value: serde_json::Value = reply("daemon_status");
             value["tor"]["state"] = "impaired".into();
             value["tor"]["cause"] = cause;
             value["tor"]["onion"] = onion;
             let status: Status = serde_json::from_value(value).expect("a daemon_status reply");
-            tor_read(&status)
+            let tor = status.tor_status().expect("the Status part is shown");
+            (tor_read(&status), shekyl_tor_status::names_clock(&tor))
         };
         let null = || serde_json::Value::Null;
         let onion_behind = || {
@@ -326,21 +307,30 @@ pub(crate) mod tests {
                 "cause": {"clock-behind": 3600}, "directory": null,
             })
         };
-        for (cause, onion, names) in [
-            (null(), null(), false),
+        for (cause, onion) in [
+            (null(), null()),
             (
                 serde_json::json!({"clock-skew": {"measured": -3600}}),
                 null(),
-                true,
             ),
-            (serde_json::json!({"clock-skew": null}), null(), true),
-            (null(), onion_behind(), true),
+            (
+                serde_json::json!({"clock-skew": {"measured": 3600}}),
+                null(),
+            ),
+            (serde_json::json!({"clock-skew": null}), null()),
+            (null(), onion_behind()),
+            (serde_json::json!({"outbound-blocked": null}), null()),
+            (serde_json::json!({"stranded": null}), null()),
         ] {
-            let read = read(cause, onion);
-            assert_eq!(read.names_clock, names, "{}", read.text);
-            let spoken = read.text.contains("clock") || read.text.contains("date or time");
-            assert_eq!(read.names_clock, spoken, "{}", read.text);
+            let (read, core) = read(cause, onion);
+            assert_eq!(read.names_clock, core, "{}", read.text);
         }
+        let (blocked, _) = read(serde_json::json!({"outbound-blocked": null}), null());
+        assert!(blocked.text.contains("date and time"), "{}", blocked.text);
+        assert!(!blocked.names_clock, "{}", blocked.text);
+        let (stranded, _) = read(serde_json::json!({"stranded": null}), null());
+        assert!(stranded.text.contains("clock"), "{}", stranded.text);
+        assert!(!stranded.names_clock, "{}", stranded.text);
     }
 
     /// The quiet line reaches the page: a node that knows peers and has

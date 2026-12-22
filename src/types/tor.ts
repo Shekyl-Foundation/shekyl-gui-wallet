@@ -17,7 +17,7 @@ export interface TorRead {
   shown: boolean;
   /** Core's rendering, verbatim; or that the state is withheld. */
   text: string;
-  /** Whether `text` says something is wrong with the clock. */
+  /** Whether core's rendering of `text` includes the clock sentence. */
   names_clock: boolean;
   sends: Sends;
   /** The fixes the read offers, in its order. */
