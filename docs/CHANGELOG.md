@@ -8,6 +8,10 @@
   says so, and asks you to check the node before sending again. This version
   and the node it connects to must be updated together. Paired with
   shekyl-core #1973.
+- **A shard card says when your node is still syncing.** A node behind the
+  chain cannot fetch a shard, and the card would have shown only that it
+  could not draw it. It now says to try again once the node has caught up,
+  and its picture asks again when clicked. Paired with shekyl-core #1963.
 - **ML-DSA comes from fips204 0.5.2, as shekyl-core's does.** The 0.5.1
   release could compile to a conditional branch on a secret coefficient on
   some targets (RUSTSEC-2026-0707); 0.5.2 fixes it. Paired with
