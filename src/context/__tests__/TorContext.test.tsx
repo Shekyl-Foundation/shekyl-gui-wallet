@@ -7,7 +7,7 @@ import type { TorRead } from "../../types/tor";
 import { settle } from "../../test/tauri";
 
 function tor(text: string): TorRead {
-  return { shown: true, text, sends: "held", fixes: [] };
+  return { shown: true, text, names_clock: false, sends: "held", fixes: [] };
 }
 
 /** Shows the provider's read, and a button that asks for a fresh one. */

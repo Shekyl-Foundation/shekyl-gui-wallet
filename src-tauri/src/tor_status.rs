@@ -83,6 +83,9 @@ pub struct TorRead {
     pub shown: bool,
     /// Core's rendering, verbatim; or the withheld words.
     pub text: String,
+    /// Whether core's rendering of `text` includes the clock sentence, so
+    /// the page does not say it a second time.
+    pub names_clock: bool,
     /// What happens to a send now.
     pub sends: Sends,
     /// The fixes the read offers, in its order. Empty unless the node's
@@ -124,6 +127,7 @@ fn tor_read(status: &Status) -> TorRead {
         Some(tor) => TorRead {
             shown: true,
             text: shekyl_tor_status::render(&tor, None),
+            names_clock: shekyl_tor_status::names_clock(&tor),
             sends: sends(&tor),
             fixes: tor
                 .tor
@@ -142,6 +146,7 @@ fn tor_read(status: &Status) -> TorRead {
         None => TorRead {
             shown: false,
             text: TOR_WITHHELD.to_owned(),
+            names_clock: false,
             sends: Sends::Withheld,
             fixes: Vec::new(),
         },
@@ -149,7 +154,7 @@ fn tor_read(status: &Status) -> TorRead {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use crate::wire_vectors::reply;
 
@@ -281,6 +286,53 @@ mod tests {
         assert!(!read.text.is_empty());
     }
 
+    /// The page's flag is [`shekyl_tor_status::names_clock`]. A sentence that
+    /// mentions a date or the word clock for another reason stays false.
+    /// Red edit: `text.contains("clock") || text.contains("date and time")`.
+    #[test]
+    fn the_flag_is_core_s_names_clock() {
+        let read = |cause: serde_json::Value, onion: serde_json::Value| {
+            let mut value: serde_json::Value = reply("daemon_status");
+            value["tor"]["state"] = "impaired".into();
+            value["tor"]["cause"] = cause;
+            value["tor"]["onion"] = onion;
+            let status: Status = serde_json::from_value(value).expect("a daemon_status reply");
+            let tor = status.tor_status().expect("the Status part is shown");
+            (tor_read(&status), shekyl_tor_status::names_clock(&tor))
+        };
+        let null = || serde_json::Value::Null;
+        let onion_behind = || {
+            serde_json::json!({
+                "state": "unreachable", "age": 9,
+                "cause": {"clock-behind": 3600}, "directory": null,
+            })
+        };
+        for (cause, onion) in [
+            (null(), null()),
+            (
+                serde_json::json!({"clock-skew": {"measured": -3600}}),
+                null(),
+            ),
+            (
+                serde_json::json!({"clock-skew": {"measured": 3600}}),
+                null(),
+            ),
+            (serde_json::json!({"clock-skew": null}), null()),
+            (null(), onion_behind()),
+            (serde_json::json!({"outbound-blocked": null}), null()),
+            (serde_json::json!({"stranded": null}), null()),
+        ] {
+            let (read, core) = read(cause, onion);
+            assert_eq!(read.names_clock, core, "{}", read.text);
+        }
+        let (blocked, _) = read(serde_json::json!({"outbound-blocked": null}), null());
+        assert!(blocked.text.contains("date and time"), "{}", blocked.text);
+        assert!(!blocked.names_clock, "{}", blocked.text);
+        let (stranded, _) = read(serde_json::json!({"stranded": null}), null());
+        assert!(stranded.text.contains("clock"), "{}", stranded.text);
+        assert!(!stranded.names_clock, "{}", stranded.text);
+    }
+
     /// The quiet line reaches the page: a node that knows peers and has
     /// reached none through Tor says so, in core's sentence.
     #[test]
@@ -314,6 +366,7 @@ mod tests {
             TorRead {
                 shown: false,
                 text: TOR_WITHHELD.to_owned(),
+                names_clock: false,
                 sends: Sends::Withheld,
                 fixes: Vec::new(),
             }
@@ -322,7 +375,7 @@ mod tests {
 
     /// The Status part's keys in the vector: the Tor fields, and the rest
     /// of the part they travel with.
-    fn status_part_keys() -> Vec<&'static str> {
+    pub(crate) fn status_part_keys() -> Vec<&'static str> {
         let mut keys = TOR_FIELDS.to_vec();
         keys.extend(STATUS_PART_REST);
         keys
@@ -335,6 +388,7 @@ mod tests {
         "disk_free",
         "data_size",
         "randomx_cache_places",
+        "clock_behind",
         "revision",
         "peer_outbound_count",
         "peer_inbound_count",

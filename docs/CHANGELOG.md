@@ -2,6 +2,13 @@
 
 ## [Unreleased]
 
+- **The wallet says when the node's clock is behind.** A node whose clock is
+  behind refuses every new block, and the wallet went on saying "Synced" over
+  a chain that stood still. A line under the header now says that the clock
+  appears to be behind, by about how much, and which computer to check: this
+  one, or the one the node runs on. The header says "Clock behind" in place
+  of "Synced". Nothing else changes: a send, a stake and mining work as they
+  did. Paired with shekyl-core #1961.
 - **A send your node takes but has not checked yet reads as delivered.**
   A node that is behind the chain, or busy, now keeps a send and checks it
   in its turn. The Send page says the transaction reached your node and that
