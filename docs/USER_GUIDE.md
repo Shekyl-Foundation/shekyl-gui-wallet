@@ -797,6 +797,14 @@ An open wallet on an unlocked computer is an open wallet.
 - **This computer's service node** lets the wallet in the same way: its
   operator runs the command shown under "This wallet's key".
 
+### The header says "Clock behind"
+
+A node refuses blocks dated too far ahead of its own clock. When that clock
+is behind, every new block looks like one of those, and the chain in your
+wallet stands still. A line under the header says about how far behind the
+clock appears to be, and which computer it is on. Correct the date and time
+there. The line goes away by itself, usually within a minute.
+
 ### Wallet bridge fails to initialize
 
 The wallet's internal bridge sets up the wallet engine when the app starts.
