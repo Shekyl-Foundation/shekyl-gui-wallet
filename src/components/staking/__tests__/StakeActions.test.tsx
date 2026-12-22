@@ -34,7 +34,6 @@ describe("StakeActions collect", () => {
           status: "SWEPT",
           tx_hash: "ab",
           swept: "1",
-          remainder: "0",
           another_pool_remains: true,
         },
         text: "Released funds from another stake still remain.",
@@ -44,17 +43,6 @@ describe("StakeActions collect", () => {
           status: "SWEPT",
           tx_hash: "ab",
           swept: "1",
-          remainder: "5",
-          another_pool_remains: false,
-        },
-        text: "Some funds are not spendable yet.",
-      },
-      {
-        result: {
-          status: "SWEPT",
-          tx_hash: "ab",
-          swept: "1",
-          remainder: "0",
           another_pool_remains: false,
         },
         text: "nothing further remains.",
@@ -134,7 +122,6 @@ describe("StakeActions queued by the node", () => {
         status: "QUEUED",
         tx_hash: "ab",
         swept: "1",
-        remainder: "0",
         another_pool_remains: another,
       }),
     });

@@ -79,7 +79,6 @@ type CollectReceipt =
       status: "SWEPT" | "QUEUED";
       tx_hash: string;
       swept: string;
-      remainder: string;
       another_pool_remains: boolean;
     }
   | { status: "NOTHING_LEFT" };
@@ -105,24 +104,20 @@ function collectClaimsWait(err: unknown): MoveNotice | null {
   return { kind: "wait", text: `${sentence} ${COLLECT_WAIT_NEXT}` };
 }
 
-/** What a pass leaves to collect, or null when nothing further remains. */
-function whatRemains(remainder: string, anotherPool: boolean): string | null {
-  const immature = remainder !== "0";
-  if (immature && anotherPool) {
-    return "Some funds are not spendable yet, and released funds from another stake still remain. Collect again after this confirms.";
-  }
-  if (anotherPool) {
-    return "Released funds from another stake still remain. Collect again after this confirms.";
-  }
-  if (immature) {
-    return "Some funds are not spendable yet. Collect again after this confirms.";
-  }
-  return null;
+/**
+ * What a pass leaves to collect, or null when nothing further remains. A
+ * pass spends every coin its stake holds, so only another stake's released
+ * funds can remain.
+ */
+function whatRemains(anotherPool: boolean): string | null {
+  return anotherPool
+    ? "Released funds from another stake still remain. Collect again after this confirms."
+    : null;
 }
 
 function collectNotice(result: CollectReceipt): MoveNotice {
   if (result.status === "NOTHING_LEFT") return done("Nothing left to collect.");
-  const remains = whatRemains(result.remainder, result.another_pool_remains);
+  const remains = whatRemains(result.another_pool_remains);
   switch (result.status) {
     case "SWEPT":
       return done(

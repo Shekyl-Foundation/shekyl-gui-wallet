@@ -44,7 +44,6 @@ pub enum UnstakeReceipt {
 pub struct CollectPass {
     pub tx_hash: String,
     pub swept: AtomicUnitsString,
-    pub remainder: AtomicUnitsString,
     pub another_pool_remains: bool,
 }
 
@@ -53,7 +52,6 @@ impl From<SweepPass> for CollectPass {
         Self {
             tx_hash: pass.tx_hash.to_string(),
             swept: pass.swept.into(),
-            remainder: pass.remainder.into(),
             another_pool_remains: pass.another_pool_remains,
         }
     }
@@ -171,7 +169,6 @@ mod tests {
         let pass = SweepPass {
             tx_hash: HASH,
             swept: AtomicUnits::from_raw(9),
-            remainder: AtomicUnits::ZERO,
             another_pool_remains: true,
         };
         for (outcome, status) in [
@@ -185,7 +182,6 @@ mod tests {
                     "status": status,
                     "tx_hash": HASH.to_string(),
                     "swept": "9",
-                    "remainder": "0",
                     "another_pool_remains": true,
                 })
             );
