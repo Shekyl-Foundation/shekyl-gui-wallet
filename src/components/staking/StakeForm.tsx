@@ -14,9 +14,8 @@ import {
   type StakePhase,
   type StakeSettlement,
 } from "./stakePhase";
-import { useDaemon } from "../../context/useDaemon";
 import { useShardPicker } from "../../context/useShardPicker";
-import { useChainConstants } from "../../hooks/useChainConstants";
+import { useChainClock } from "../../hooks/useChainClock";
 import { checkAmount } from "../../lib/format";
 import { blockWithWait, refusalCode, stakeRefusalWords } from "../../lib/stakeRefusal";
 import { checkGigabytes } from "../../lib/storage";
@@ -42,27 +41,20 @@ function intoView(answer: HTMLElement | null) {
  * A quote belongs to the choice it answered, and a different choice drops
  * it, a shard picked or dropped in the list below included. Coming back to
  * the same shards asks again: the terms are a reading of the chain, not a
- * cache. A stake already sent keeps the quote it was sent on until the call
- * settles, and it sends that quote's own shards and amount.
+ * cache. A stake being asked for keeps its quote until the call settles,
+ * and it names that quote's own shards and amount.
  *
  * Nothing here writes to the console: a request and its replies name the
  * shards of a bond (SL-D12).
  */
 export default function StakeForm({ onStaked }: { onStaked: () => void }) {
-  const { health, status } = useDaemon();
-  const constants = useChainConstants();
+  const clock = useChainClock();
   const { selectedIds, selectedCount, clear } = useShardPicker();
 
   const [way, setWay] = useState<Way>("amount");
   const [amountText, setAmountText] = useState("");
   const [storageText, setStorageText] = useState("");
   const [phase, setPhase] = useState<StakePhase>(COMPOSE);
-
-  const synced = status?.synced === true && health?.synchronized === true;
-  const clock = {
-    height: synced ? health.height : null,
-    blockSpacing: constants?.block_spacing ?? null,
-  };
 
   const amount = checkAmount(amountText);
   const storage = checkGigabytes(storageText);
@@ -82,7 +74,7 @@ export default function StakeForm({ onStaked }: { onStaked: () => void }) {
 
   const quote = shown.kind === "terms" || shown.kind === "staking" ? shown.quote : null;
   const fault = shown.kind === "compose" || shown.kind === "terms" ? shown.fault : null;
-  const sent = shown.kind === "sent" ? shown : null;
+  const saved = shown.kind === "saved" ? shown : null;
   const quoting = shown.kind === "quoting";
   const staking = shown.kind === "staking";
 
@@ -115,7 +107,7 @@ export default function StakeForm({ onStaked }: { onStaked: () => void }) {
         password,
       });
       const settlement: StakeSettlement = {
-        kind: "sent",
+        kind: "saved",
         result,
         bondFrom: submitted.admissible_height,
       };
@@ -209,8 +201,10 @@ export default function StakeForm({ onStaked }: { onStaked: () => void }) {
         <StakeTerms
           quote={quote}
           clock={clock}
-          staking={staking}
-          onStake={(password) => void onStake(password)}
+          agreeing={staking}
+          agree="Stake on these terms"
+          asksPassword
+          onAgree={(password) => void onStake(password)}
           onBack={() => setPhase(COMPOSE)}
         />
       ) : (
@@ -238,19 +232,20 @@ export default function StakeForm({ onStaked }: { onStaked: () => void }) {
           {fault}
         </p>
       )}
-      {/* Not "sent": the wallet answers the same when the node has only queued
-          the funding. */}
-      {sent && (
+      {saved && (
         <div ref={intoView} className="space-y-1 text-xs text-emerald-200">
           <p>
-            Stake made (slot {sent.result.slot}, funding <span className="font-mono">{sent.result.funding_tx}</span>).
-            Its bond is posted by itself{" "}
-            {sent.bondFrom === null
-              ? "after its funding confirms; until then, keep this wallet open."
-              : `some time after ${blockWithWait(sent.bondFrom, clock)}. Have this wallet open then.`}
+            Stake saved (slot {saved.result.slot}). Nothing has been sent yet. The wallet now fetches the shards this
+            stake must keep. When all of them are here it sends the SKL by itself, then posts the bond{" "}
+            {saved.bondFrom === null
+              ? "after that send confirms."
+              : `some time after ${blockWithWait(saved.bondFrom, clock)}.`}
           </p>
           <p>
-            Shards: <span className="font-mono">{sent.result.shard.join(", ")}</span>
+            Keep this wallet open until then. If you close it before the SKL is sent, it asks for your agreement again. &quot;Your stake&quot; below shows how far it is, and cancels it.
+          </p>
+          <p>
+            Shards: <span className="font-mono">{saved.result.shard.join(", ")}</span>
           </p>
         </div>
       )}

@@ -14,7 +14,7 @@ use tracing::warn;
 
 use crate::engine_errors::map_open_err;
 
-use super::tasks::restart_tasks;
+use super::tasks::{restart_tasks, shutdown_and_pause_stake};
 use super::{EngineSession, SharedEngine};
 
 impl EngineSession {
@@ -47,7 +47,7 @@ impl EngineSession {
             self.clear_open();
             return;
         };
-        std::mem::take(&mut self.tasks).shutdown().await;
+        shutdown_and_pause_stake(std::mem::take(&mut self.tasks), &shared).await;
         match Arc::try_unwrap(shared) {
             Ok(lock) => {
                 let engine = lock.into_inner();
@@ -76,10 +76,14 @@ impl EngineSession {
     ///
     /// The order is what makes the close deterministic:
     ///
-    /// 1. The tasks are shut down and awaited, the cadence driver first, so
+    /// 1. The tasks are shut down and a stake still gathering is paused
+    ///    ([`shutdown_and_pause_stake`]), the cadence driver first, so
     ///    serving is down and no leg holds the engine. The sync leg's
     ///    teardown stops its pass at a chunk boundary, keeping the chunks
-    ///    it scanned, and a call waiting on it ends as stopped.
+    ///    it scanned, and a call waiting on it ends as stopped. Nothing
+    ///    pays for the stake while the wallet saves and closes. A close
+    ///    that does not finish takes it up again with the staker scan
+    ///    ([`restart_tasks`]).
     /// 2. Only then can sole ownership be taken back.
     ///
     /// Every refusal after the engine is taken puts it back as the open
@@ -91,7 +95,7 @@ impl EngineSession {
     /// - the save refuses, such as over a send built and not yet submitted.
     pub(super) async fn release_open(&mut self) -> Result<(), CloseRefused> {
         let shared = self.engine.take().ok_or(CloseRefused::NotOpen)?;
-        std::mem::take(&mut self.tasks).shutdown().await;
+        shutdown_and_pause_stake(std::mem::take(&mut self.tasks), &shared).await;
         let lock = match Arc::try_unwrap(shared) {
             Ok(lock) => lock,
             Err(shared) => {

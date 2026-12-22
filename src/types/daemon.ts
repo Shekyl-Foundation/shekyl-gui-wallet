@@ -1,4 +1,16 @@
 /**
+ * What this wallet was told about the node's clock.
+ * `behind`: about how many seconds behind other nodes' clocks it appears
+ * to be. Zero is that answer. `keeping`: the node showed the reading and
+ * nothing says the clock is behind. `withheld`: the Status part was not
+ * shown.
+ */
+export type ClockReading =
+  | { state: "behind"; seconds: number }
+  | { state: "keeping" }
+  | { state: "withheld" };
+
+/**
  * The chain as the node reports it (`get_chain_health`): the node's
  * `daemon_status` on the 4.0 wire, with the tip's header and curve tree.
  * `height` is the chain's block count (the tip's height plus one, as the
@@ -14,6 +26,11 @@ export interface ChainHealth {
   /** `null` when the node withholds the pool part from this wallet. */
   txpool_count: number | null;
   synchronized: boolean;
+  /**
+   * The node's clock, as this wallet was told it. `synchronized` does not
+   * follow it. Words only: no act is allowed or refused because of it.
+   */
+  clock: ClockReading;
   /** Coins emitted so far. */
   emission: string;
   emission_multiplier: number;
@@ -262,8 +279,8 @@ export interface StakingView {
   recovery_pending_reopen: boolean;
   /**
    * Staking actions still outstanding. Empty means none. `kind` is `stake`,
-   * `claim`, `drain`, or `exit`; `state` is `pending`, `dispatched`,
-   * `refused`, `expired`, or `held`. An unknown string is shown as itself.
+   * `claim`, `drain`, or `exit`; `state` is `gathering`, `ready`,
+   * `pending`, `dispatched`, `refused`, `expired`, or `held`. An unknown string is shown as itself.
    */
   in_flight: InFlightView[];
   /** The last ending of each kind of staking action. Empty means none. */

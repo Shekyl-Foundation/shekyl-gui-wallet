@@ -14,6 +14,7 @@
 
 use shekyl_engine_core::{Credentials, Engine, OpenedEngine, SoloSigner};
 use shekyl_engine_file::SafetyOverrides;
+use shekyl_wallet_contract::error::WalletRpcError;
 use tracing::warn;
 use zeroize::Zeroizing;
 
@@ -170,7 +171,8 @@ impl EngineSession {
                     tasks,
                 );
                 Err(format!(
-                    "the stake's scan did not start ({e}); the wallet is still open — stake again"
+                    "the stake's scan did not start ({}); the wallet is still open — stake again",
+                    WalletRpcError::from(e).message()
                 ))
             }
         }

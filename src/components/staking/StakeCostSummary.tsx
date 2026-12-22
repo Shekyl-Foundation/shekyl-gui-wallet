@@ -21,6 +21,7 @@ export default function StakeCostSummary({ quote }: { quote: StakeQuote }) {
       <p className="text-sm font-semibold text-white">
         Takes at least {formatSklExact(cost.taken)} SKL from your balance
       </p>
+      <p>It is sent once all of those shards are on this computer. Until then you can cancel, and nothing is spent.</p>
       <p>
         <strong className="text-purple-100">Bond {formatSklExact(cost.bond)} SKL:</strong> comes back when you stop, with
         any rewards.

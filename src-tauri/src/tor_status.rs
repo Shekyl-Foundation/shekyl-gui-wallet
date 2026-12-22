@@ -83,6 +83,9 @@ pub struct TorRead {
     pub shown: bool,
     /// Core's rendering, verbatim; or the withheld words.
     pub text: String,
+    /// Whether core's rendering of `text` includes the clock sentence, so
+    /// the page does not say it a second time.
+    pub names_clock: bool,
     /// What happens to a send now.
     pub sends: Sends,
     /// The fixes the read offers, in its order. Empty unless the node's
@@ -124,6 +127,7 @@ fn tor_read(status: &Status) -> TorRead {
         Some(tor) => TorRead {
             shown: true,
             text: shekyl_tor_status::render(&tor, None),
+            names_clock: shekyl_tor_status::names_clock(&tor),
             sends: sends(&tor),
             fixes: tor
                 .tor
@@ -142,6 +146,7 @@ fn tor_read(status: &Status) -> TorRead {
         None => TorRead {
             shown: false,
             text: TOR_WITHHELD.to_owned(),
+            names_clock: false,
             sends: Sends::Withheld,
             fixes: Vec::new(),
         },
@@ -149,18 +154,11 @@ fn tor_read(status: &Status) -> TorRead {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use crate::wire_vectors::reply;
-
-    /// The five fields of the Status part's Tor state.
-    const TOR_FIELDS: [&str; 5] = [
-        "posture",
-        "origination",
-        "sync_connector",
-        "tor_quiet",
-        "tor",
-    ];
+    use shekyl_rpc_types::method::{Grant, Policy};
+    use shekyl_rpc_types::schema::{Schema, Shape};
 
     fn status(change: impl FnOnce(&mut serde_json::Value)) -> TorStatus {
         let mut value: serde_json::Value = reply("daemon_status");
@@ -281,6 +279,53 @@ mod tests {
         assert!(!read.text.is_empty());
     }
 
+    /// The page's flag is [`shekyl_tor_status::names_clock`]. A sentence that
+    /// mentions a date or the word clock for another reason stays false.
+    /// Red edit: `text.contains("clock") || text.contains("date and time")`.
+    #[test]
+    fn the_flag_is_core_s_names_clock() {
+        let read = |cause: serde_json::Value, onion: serde_json::Value| {
+            let mut value: serde_json::Value = reply("daemon_status");
+            value["tor"]["state"] = "impaired".into();
+            value["tor"]["cause"] = cause;
+            value["tor"]["onion"] = onion;
+            let status: Status = serde_json::from_value(value).expect("a daemon_status reply");
+            let tor = status.tor_status().expect("the Status part is shown");
+            (tor_read(&status), shekyl_tor_status::names_clock(&tor))
+        };
+        let null = || serde_json::Value::Null;
+        let onion_behind = || {
+            serde_json::json!({
+                "state": "unreachable", "age": 9,
+                "cause": {"clock-behind": 3600}, "directory": null,
+            })
+        };
+        for (cause, onion) in [
+            (null(), null()),
+            (
+                serde_json::json!({"clock-skew": {"measured": -3600}}),
+                null(),
+            ),
+            (
+                serde_json::json!({"clock-skew": {"measured": 3600}}),
+                null(),
+            ),
+            (serde_json::json!({"clock-skew": null}), null()),
+            (null(), onion_behind()),
+            (serde_json::json!({"outbound-blocked": null}), null()),
+            (serde_json::json!({"stranded": null}), null()),
+        ] {
+            let (read, core) = read(cause, onion);
+            assert_eq!(read.names_clock, core, "{}", read.text);
+        }
+        let (blocked, _) = read(serde_json::json!({"outbound-blocked": null}), null());
+        assert!(blocked.text.contains("date and time"), "{}", blocked.text);
+        assert!(!blocked.names_clock, "{}", blocked.text);
+        let (stranded, _) = read(serde_json::json!({"stranded": null}), null());
+        assert!(stranded.text.contains("clock"), "{}", stranded.text);
+        assert!(!stranded.names_clock, "{}", stranded.text);
+    }
+
     /// The quiet line reaches the page: a node that knows peers and has
     /// reached none through Tor says so, in core's sentence.
     #[test]
@@ -305,7 +350,11 @@ mod tests {
         let mut value: serde_json::Value = reply("daemon_status");
         let members = value.as_object_mut().unwrap();
         // The whole Status part, as a connection without `status` sees it.
-        for key in status_part_keys() {
+        // The names are the wire shape's, so a field core adds is removed
+        // with the rest. Leaving one in is a part that is partly present.
+        let keys = status_part_keys();
+        assert!(!keys.is_empty(), "the status part names no fields");
+        for key in keys {
             members.remove(key);
         }
         let status: Status = serde_json::from_value(value).expect("the Status part withheld");
@@ -314,31 +363,26 @@ mod tests {
             TorRead {
                 shown: false,
                 text: TOR_WITHHELD.to_owned(),
+                names_clock: false,
                 sends: Sends::Withheld,
                 fixes: Vec::new(),
             }
         );
     }
 
-    /// The Status part's keys in the vector: the Tor fields, and the rest
-    /// of the part they travel with.
-    fn status_part_keys() -> Vec<&'static str> {
-        let mut keys = TOR_FIELDS.to_vec();
-        keys.extend(STATUS_PART_REST);
-        keys
+    /// Every field of the part shown to `status`, from `daemon_status`'s
+    /// wire shape. A hand list drifts the moment the part gains a field.
+    pub(crate) fn status_part_keys() -> Vec<&'static str> {
+        let Shape::Object { parts, .. } = Status::shape() else {
+            panic!("daemon_status is an object");
+        };
+        parts
+            .into_iter()
+            .find(|part| part.shown_to == Policy::Grant(Grant::Status))
+            .expect("daemon_status has a status part")
+            .fields
+            .into_iter()
+            .map(|field| field.name)
+            .collect()
     }
-
-    /// The Status part's other fields (shekyl-core `wire/daemon.rs`, the
-    /// part shown to `status`).
-    const STATUS_PART_REST: &[&str] = &[
-        "started",
-        "disk_free",
-        "data_size",
-        "randomx_cache_places",
-        "revision",
-        "peer_outbound_count",
-        "peer_inbound_count",
-        "alt_count",
-        "rpc_connections",
-    ];
 }

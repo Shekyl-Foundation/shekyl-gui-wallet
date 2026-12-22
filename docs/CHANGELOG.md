@@ -8,6 +8,33 @@
   says so, and asks you to check the node before sending again. This version
   and the node it connects to must be updated together. Paired with
   shekyl-core #1973.
+- **A stake fetches its shards first, and pays after.** Paired with
+  shekyl-core #1918. Staking saves the stake and answers at once; nothing is
+  sent until every shard it must keep is on this computer. "Your stake" shows
+  how far that is and cancels the stake until then, also while the node is
+  away. A wallet closed before the SKL is sent, or a fee that rose, shows the
+  terms as they are now and asks for agreement again.
+- **Staking work in progress is "offered to the node", not "sent".** "Your
+  stake" called a stake, claim, return or release sent when the node may only
+  have queued it. It now says "offered to the node, not confirmed" and how
+  many times it was offered.
+- **The Staking page counts stakes, not bonds, at the top.** It called a
+  stake still fetching its shards a bonded slot. "Your stake" says how far
+  each one is.
+- **A shard picture still loading no longer stops the wallet closing.** The
+  wallet refused to close because something still used it, until the node
+  had answered.
+- A staking wallet that cannot open says why in a plain sentence, without
+  the wallet's folder or the program's own terms.
+- **The notice for a node that stopped is one sentence.** It showed all the
+  node had printed since its start, with the data folder.
+- **The wallet says when the node's clock is behind.** A node whose clock is
+  behind refuses every new block, and the wallet went on saying "Synced" over
+  a chain that stood still. A line under the header now says that the clock
+  appears to be behind, by about how much, and which computer to check: this
+  one, or the one the node runs on. The header says "Clock behind" in place
+  of "Synced". Nothing else changes: a send, a stake and mining work as they
+  did. Paired with shekyl-core #1961.
 - **A send your node takes but has not checked yet reads as delivered.**
   A node that is behind the chain, or busy, now keeps a send and checks it
   in its turn. The Send page says the transaction reached your node and that
