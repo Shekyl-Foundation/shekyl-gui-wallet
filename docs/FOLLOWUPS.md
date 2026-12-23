@@ -313,7 +313,8 @@ Deletion checklist (when the prerequisite ships):
    the `raw_has_separator` guard).
 3. Remove the helper text once one minor-release window has passed
    without user reports.
-4. Update `CHANGELOG.md` under the release that removes it.
+4. Write the removal's CHANGELOG entry as a file under
+   `docs/changelog.d/`, in the pull request that removes it.
 
 ---
 

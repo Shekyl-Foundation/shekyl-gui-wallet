@@ -28,6 +28,11 @@ Policy: `.cursor/rules/06-branching.mdc`.
   commit not on `dev`.
 - **`dev`** is integration. All work branches off dev and merges back to
   dev. Version bumps and CHANGELOG cuts happen on dev.
+- **CHANGELOG entries**: a pull request that owes one writes it as a new
+  file under `docs/changelog.d/`, named after its branch, and never edits
+  `docs/CHANGELOG.md` (`docs/changelog.d/README.md` says how; policy:
+  `.cursor/rules/295-documentation-lifecycle-gui.mdc`). Only the release
+  cut, step 2 below, moves entries into the CHANGELOG.
 - **CI**: `scripts/ci/core_ref.sh` picks the shekyl-core for `ci.yml`,
   `codeql.yml` and `audit.yml`: a work branch with a same-named core branch
   builds against it, code going to `main` builds against the release pin,
@@ -37,12 +42,42 @@ Policy: `.cursor/rules/06-branching.mdc`.
   tag with a new core tag.
 - **Release flow** (same shape as shekyl-core):
   1. dev is verified.
-  2. Open a PR dev → main titled `Release: vX.Y.Z` (audit trail even
+  2. **Cut the changelog on dev.** Until the cut, each pull request's
+     entry is a file of its own under `docs/changelog.d/`. The cut is one
+     commit, on a branch off dev, merged by pull request:
+     1. List the entries, newest merge first, from the repository root of
+        the cut branch before any edit:
+
+        ```bash
+        git fetch origin
+        git log origin/dev --first-parent --diff-filter=A --name-only --format= \
+          -- docs/changelog.d/ | awk 'NF && !seen[$0]++' \
+          | while read -r f; do
+              if [ -f "$f" ] && [ "${f##*/}" != README.md ]; then echo "$f"; fi
+            done
+        ```
+
+        The history also names entries an earlier cut deleted, and the
+        README, which is always its oldest name. The `if` skips them and
+        keeps the listing's exit status 0, so it runs under `set -e`.
+
+        Its count must equal
+        `find docs/changelog.d -type f ! -name README.md | wc -l`.
+        A file the list misses was added outside dev's first-parent
+        history. Place it by hand, then go on.
+     2. In `docs/CHANGELOG.md`, rename `## [Unreleased]` to
+        `## [X.Y.Z] - YYYY-MM-DD`, and put each file's bullets, in that
+        order, at the top of the section's bullets, above any already
+        there and below its opening paragraph if it has one (the
+        "Paired with shekyl-core …" note). Add a fresh empty
+        `## [Unreleased]` section above it.
+     3. `git rm` the listed files. The README stays.
+  3. Open a PR dev → main titled `Release: vX.Y.Z` (audit trail even
      with one maintainer).
-  3. Merge with **Create a merge commit** (never FF / squash / rebase).
-  4. Signed annotated tag on **that merge commit**.
-  5. Push the tag; `release.yml` builds the installers.
-  6. If dev has not moved, reverse-FF dev to the merge
+  4. Merge with **Create a merge commit** (never FF / squash / rebase).
+  5. Signed annotated tag on **that merge commit**.
+  6. Push the tag; `release.yml` builds the installers.
+  7. If dev has not moved, reverse-FF dev to the merge
      (`git merge --ff-only main` on dev). dev is not rebased onto main.
 - **`v3.1.0-alpha.8` exception:** that tag was signed on dev (`7d209ad`)
   because `main` still carried the April 2026 duplicate-history split.
