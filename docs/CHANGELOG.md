@@ -7,6 +7,12 @@
   A balance, staking view, history, lookup, note or payment request read
   while the wallet closes says the session ended, as the wallet RPC does,
   instead of a failed read. Paired with shekyl-core #2013.
+- **A node that stops responding during a call is said as that.** The wallet
+  waited up to an hour and then said the node had closed the connection. It
+  now ends the connection itself once the node has sent nothing for a while,
+  says so, and asks you to check the node before sending again. This version
+  and the node it connects to must be updated together. Paired with
+  shekyl-core #1973.
 - **A wallet stopped while it was being created can be opened.** Its
   membership file (`.curvetree`) could be left half-made, and the wallet then
   refused to open, blaming the disk. Core now creates that file, and a
