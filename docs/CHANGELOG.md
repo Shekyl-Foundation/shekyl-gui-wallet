@@ -8,6 +8,12 @@
   says so, and asks you to check the node before sending again. This version
   and the node it connects to must be updated together. Paired with
   shekyl-core #1973.
+- **A wallet stopped while it was being created can be opened.** Its
+  membership file (`.curvetree`) could be left half-made, and the wallet then
+  refused to open, blaming the disk. Core now creates that file, and a
+  staker's shard file (`.pstore`), whole and readable by your account alone.
+  A half-made file from an earlier version is named, with what to do: delete
+  it and open the wallet again. Paired with shekyl-core #2000.
 - **A shard card says when your node is still syncing.** A node behind the
   chain cannot fetch a shard, and the card would have shown only that it
   could not draw it. It now says to try again once the node has caught up,

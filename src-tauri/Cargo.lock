@@ -4786,6 +4786,8 @@ dependencies = [
  "shekyl-consensus",
  "shekyl-crypto-pq",
  "shekyl-fcmp",
+ "shekyl-os-account",
+ "shekyl-store-image",
  "shekyl-types",
  "subtle",
 ]
@@ -5313,6 +5315,8 @@ dependencies = [
  "redb",
  "shekyl-chacha",
  "shekyl-crypto-hash",
+ "shekyl-os-account",
+ "shekyl-store-image",
  "shekyl-types",
  "zeroize",
 ]
