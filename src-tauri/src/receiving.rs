@@ -26,11 +26,15 @@
 //! `wire::AtomicUnitsString`.
 
 use serde::Serialize;
-use shekyl_engine_core::{parse_payment_uri, NewPaymentRequest, PaymentRequestFilter};
+use shekyl_engine_core::{
+    parse_payment_uri, CreatePaymentRequestError, LedgerStopped, NewPaymentRequest,
+    PaymentRequestFilter, PersistenceError,
+};
 use shekyl_engine_state::{PaymentRequest, PaymentRequestState};
 use shekyl_types::Timestamp;
 use tauri::State;
 
+use crate::engine_errors::map_ledger_stopped;
 use crate::state::AppState;
 use shekyl_units::{AtomicUnits, AtomicUnitsString};
 
@@ -221,11 +225,19 @@ pub async fn create_payment_request(
             created_at: unix_now(),
             expiry,
         })
-        .map_err(|e| {
-            // Persistence errors can carry filesystem paths; keep them in
-            // the log and return a stable, detail-free message.
-            tracing::warn!(error = %e, "create_payment_request: persist failed");
-            "failed to save the payment request".to_string()
+        .await
+        .map_err(|e| match e {
+            // The wallet closed before the request was saved: the session
+            // ended, which is not a failed save.
+            CreatePaymentRequestError::Persistence(PersistenceError::LedgerStopped) => {
+                map_ledger_stopped(LedgerStopped)
+            }
+            other => {
+                // Persistence errors can carry filesystem paths; keep them
+                // in the log and return a stable, detail-free message.
+                tracing::warn!(error = %other, "create_payment_request: persist failed");
+                "failed to save the payment request".to_string()
+            }
         })?;
     let address = engine
         .primary_address()
@@ -235,6 +247,8 @@ pub async fn create_payment_request(
     // cannot drift from bookkeeping.
     let uri = engine
         .format_request_uri(&address, id)
+        .await
+        .map_err(map_ledger_stopped)?
         .ok_or_else(|| "created payment request not found".to_string())?;
     Ok(CreatedPaymentRequest {
         id: id.as_u64().to_string(),
@@ -256,16 +270,19 @@ pub async fn list_payment_requests(
         .map_err(|e| format!("encode address: {e}"))?;
     // Same composer as create, under this read guard: the id came from the
     // list just read, so a missing URI is an engine invariant break.
-    let payment_requests = engine
+    let requests = engine
         .list_payment_requests(filter)
-        .iter()
-        .map(|request| {
-            let uri = engine
-                .format_request_uri(&address, request.id)
-                .ok_or_else(|| "payment request not found".to_string())?;
-            Ok(PaymentRequestView::from_stored(request, uri))
-        })
-        .collect::<Result<Vec<_>, String>>()?;
+        .await
+        .map_err(map_ledger_stopped)?;
+    let mut payment_requests = Vec::with_capacity(requests.len());
+    for request in &requests {
+        let uri = engine
+            .format_request_uri(&address, request.id)
+            .await
+            .map_err(map_ledger_stopped)?
+            .ok_or_else(|| "payment request not found".to_string())?;
+        payment_requests.push(PaymentRequestView::from_stored(request, uri));
+    }
     Ok(PaymentRequests { payment_requests })
 }
 

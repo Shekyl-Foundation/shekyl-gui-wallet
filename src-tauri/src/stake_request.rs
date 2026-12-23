@@ -99,6 +99,7 @@ impl From<StakeFault> for GatedError {
         match fault {
             StakeFault::Local(text) => text.into(),
             StakeFault::Refused(err) => Self::from_rpc(err.into()),
+            StakeFault::Ended(stopped) => Self::ended(stopped),
         }
     }
 }

@@ -2,6 +2,11 @@
 
 ## [Unreleased]
 
+- **A wallet that closes during a read says the session ended.** Core's
+  wallet now keeps its records in one owner that answers questions in turn.
+  A balance, staking view, history, lookup, note or payment request read
+  while the wallet closes says the session ended, as the wallet RPC does,
+  instead of a failed read. Paired with shekyl-core #2013.
 - **A wallet stopped while it was being created can be opened.** Its
   membership file (`.curvetree`) could be left half-made, and the wallet then
   refused to open, blaming the disk. Core now creates that file, and a

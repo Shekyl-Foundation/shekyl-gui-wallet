@@ -18,13 +18,14 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, OnceLock, Weak};
 use std::time::{SystemTime, UNIX_EPOCH};
 
+use crate::at_tip::GatedError;
 use crate::engine_daemon::{make_daemon, EngineNode};
-use crate::engine_errors::{map_open_err, open_refusal, OpenRefusal};
+use crate::engine_errors::{map_ledger_stopped, map_open_err, open_refusal, OpenRefusal};
 use shekyl_crypto_pq::wallet_envelope::KdfParams;
 use shekyl_engine_core::{
-    creation_floor, BalanceView, Capability, CapabilityInput, Credentials, DaemonClient, Engine,
-    EngineCreateParams, Network, OpenedEngine, ShardChoice, SoloSigner, StakeError, StakeFacade,
-    StakeOutcome, StakeRequest, TorFile,
+    creation_floor, BalanceView, BalanceViewError, Capability, CapabilityInput, Credentials,
+    DaemonClient, Engine, EngineCreateParams, LedgerStopped, Network, OpenedEngine, ShardChoice,
+    SoloSigner, StakeError, StakeFacade, StakeOutcome, StakeRequest, StakingReadError, TorFile,
 };
 use shekyl_engine_file::paths::keys_path_from;
 use shekyl_engine_file::SafetyOverrides;
@@ -421,7 +422,7 @@ impl EngineSession {
             .as_ref()
             .ok_or_else(|| "No wallet is open".to_string())?;
         let g = shared.read().await;
-        let staking = &g.ledger().staking;
+        let staking = g.staking_facts().await.map_err(map_ledger_stopped)?;
         // The count comes from the wallet file, so it is converted, never
         // truncated (rule 44).
         let bonded_slot_count = u32::try_from(staking.bonded_slots.len()).map_err(|_| {
@@ -486,8 +487,7 @@ impl EngineSession {
             }
             // Always the monotone cursor: a stake funds a new persona, even
             // while an earlier one serves or cools down (SV-Q6).
-            let slot = g.ledger().staking.monotone_current_slot_from_record();
-            slot
+            g.staking_facts().await.map_err(StakeFault::Ended)?.cursor
         };
         let needs_intent_open = !self.stake_engine_resident().await;
 
@@ -560,12 +560,14 @@ impl EngineSession {
     /// figure is the engine's reviewed sum of the two bonded legs, which stay
     /// distinct on [`Self::staking_view`].
     ///
-    /// Small synchronous file I/O on the staking leg, hence `block_in_place`.
+    /// Small synchronous file I/O on the staking leg, hence
+    /// [`off_the_worker`]. A wallet that closed during the read is the
+    /// session ended (`WALLET_SESSION_ENDED`), not a corrupt total.
     ///
     /// Read under the guard the tip gate's pass was checked with
     /// ([`crate::at_tip::OpenAtTip::read`]).
-    pub(crate) fn balance_view(engine: &Engine<SoloSigner>) -> Result<BalanceView, String> {
-        tokio::task::block_in_place(|| engine.stake().balance_view()).map_err(|e| e.to_string())
+    pub(crate) fn balance_view(engine: &Engine<SoloSigner>) -> Result<BalanceView, GatedError> {
+        off_the_worker(engine.stake().balance_view()).map_err(balance_refusal)
     }
 
     /// WI-RPC-1 staking read: staked-balance breakdown + unspent staked
@@ -574,43 +576,72 @@ impl EngineSession {
     /// records (never the `bonded_slots` hint).
     ///
     /// Mirrors `shekyl-wallet-rpc`'s `read_view_under_guard`: hold the engine
-    /// read guard, run the sealed-file opens through
-    /// [`tokio::task::block_in_place`] (envelope KDF + AEAD + postcard decode
-    /// are synchronous work the tokio worker must not absorb), and **fail
-    /// closed** — a corrupt or version-mismatched seal is an `Err(String)`,
-    /// never an empty view, so a staker is never shown "nothing staked" over
-    /// a bad seal. The deadlock caveat on the core method (no live
-    /// `LedgerReadGuard` across the call) is satisfied here: only the outer
-    /// tokio engine lock is held.
+    /// read guard, run the sealed-file opens through [`off_the_worker`]
+    /// (envelope KDF + AEAD + postcard decode are synchronous work the tokio
+    /// worker must not absorb), and **fail closed** — a corrupt or
+    /// version-mismatched seal is an error, never an empty view, so a staker
+    /// is never shown "nothing staked" over a bad seal. A wallet that closed
+    /// during the read is the session ended (`WALLET_SESSION_ENDED`).
     ///
     /// Projection to the wire DTO lives in [`crate::staking_view`] — this
     /// method is open-guard + core call only.
     ///
     /// Read under the guard the tip gate's pass was checked with
     /// ([`crate::at_tip::OpenAtTip::read`]).
-    pub(crate) fn staking_view(engine: &Engine<SoloSigner>) -> Result<StakingView, String> {
-        let view = tokio::task::block_in_place(|| engine.stake().staking_read_view())
-            .map_err(|e| format!("staking view: {e}"))?;
+    pub(crate) fn staking_view(engine: &Engine<SoloSigner>) -> Result<StakingView, GatedError> {
+        let view = off_the_worker(engine.stake().staking_read_view()).map_err(staking_refusal)?;
         Ok(StakingView::from(view))
     }
 
     /// Project receive ledger + send journal into a transaction list.
     ///
-    /// See [`transfer_history`] for the PR-SJ-2 projection rules. Read under
-    /// the guard the tip gate's pass was checked with
-    /// ([`crate::at_tip::OpenAtTip::read`]).
-    pub(crate) fn list_transfers(engine: &Engine<SoloSigner>) -> Result<Vec<TransferRow>, String> {
-        let ledger = engine.ledger();
-        // PR-SJ-1b: the F14 awaiting-confirmation state is journal-derived on
-        // demand (the persisted TransferDetails field was retired); derive the
-        // lock map once and thread it through the incoming projection.
-        let locks = ledger.spend_locks();
-        let incoming = ledger
-            .ledger
-            .transfers()
+    /// See [`transfer_history`] for the PR-SJ-2 projection rules. Core reads
+    /// the transfers, the send journal and the spend locks in one step, so
+    /// they agree with each other. Read under the guard the tip gate's pass
+    /// was checked with ([`crate::at_tip::OpenAtTip::read`]).
+    pub(crate) async fn list_transfers(
+        engine: &Engine<SoloSigner>,
+    ) -> Result<Vec<TransferRow>, GatedError> {
+        let records = engine.transfer_records().await.map_err(GatedError::ended)?;
+        let incoming = records
+            .transfers
             .iter()
-            .map(|td| IncomingFact::from_details(td, &locks));
-        transfer_history::merge_transfer_history(incoming, &ledger.send_journal.rows)
+            .map(|row| IncomingFact::from_received(row, &records.spend_locks));
+        Ok(transfer_history::merge_transfer_history(
+            incoming,
+            &records.sends,
+        )?)
+    }
+}
+
+/// Run an engine read that opens sealed files inline, off the tokio worker:
+/// [`tokio::task::block_in_place`] around the read, so the decrypt cannot
+/// stall the worker. The read's question to the ledger owner is answered on
+/// the owner's own thread meanwhile. Tauri's runtime is multi-threaded, so
+/// `block_in_place` never meets its `current_thread` panic. The same helper
+/// as the wallet RPC's `off_the_worker`.
+fn off_the_worker<T>(read: impl std::future::Future<Output = T>) -> T {
+    let runtime = tokio::runtime::Handle::current();
+    tokio::task::block_in_place(|| runtime.block_on(read))
+}
+
+/// Why the balance could not be read, for the page: a wallet that closed
+/// during the read is the session ended (`WALLET_SESSION_ENDED`); a corrupt
+/// staking total is its own sentence.
+fn balance_refusal(e: BalanceViewError) -> GatedError {
+    match e {
+        BalanceViewError::LedgerStopped(stopped) => GatedError::ended(stopped),
+        other => other.to_string().into(),
+    }
+}
+
+/// Why the staking view could not be read, for the page: a wallet that
+/// closed during the read is the session ended (`WALLET_SESSION_ENDED`); a
+/// bad seal is its own sentence, never an empty view.
+fn staking_refusal(e: StakingReadError) -> GatedError {
+    match e {
+        StakingReadError::LedgerStopped(stopped) => GatedError::ended(stopped),
+        other => format!("staking view: {other}").into(),
     }
 }
 
@@ -634,6 +665,9 @@ pub(crate) enum StakeFault {
     Local(String),
     /// The engine refused, still the engine's error.
     Refused(StakeError),
+    /// The wallet closed while the stake read its staking record: the
+    /// session ended (`WALLET_SESSION_ENDED`), as the wallet RPC says it.
+    Ended(LedgerStopped),
 }
 
 impl From<String> for StakeFault {
@@ -805,6 +839,38 @@ pub struct CreatedSession {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use shekyl_wallet_contract::error::WalletRpcError;
+
+    /// A wallet that closes while the balance or the staking view is read
+    /// says the session ended, with the wallet RPC's code, never a failed
+    /// read the person might retry against a closed wallet. A corrupt total
+    /// keeps its own sentence and no code. Red edit: map every error through
+    /// its text, as these reads did before the ledger owner.
+    #[test]
+    fn a_read_the_close_stopped_says_the_session_ended() {
+        let ended = Some(WalletRpcError::WalletSessionEnded.code().name());
+        assert_eq!(balance_refusal(LedgerStopped.into()).code, ended);
+        assert_eq!(staking_refusal(LedgerStopped.into()).code, ended);
+        assert_eq!(
+            GatedError::from(StakeFault::Ended(LedgerStopped)).code,
+            ended
+        );
+
+        let corrupt = balance_refusal(BalanceViewError::SealedTotals);
+        assert_eq!(corrupt.code, None);
+        assert!(
+            corrupt.message.contains("corrupt staking state"),
+            "{}",
+            corrupt.message
+        );
+        let overflow = staking_refusal(StakingReadError::Overflow);
+        assert_eq!(overflow.code, None);
+        assert!(
+            overflow.message.starts_with("staking view: "),
+            "{}",
+            overflow.message
+        );
+    }
 
     /// The serving host's Tor is the bundled file when there is one, and
     /// discovery otherwise. A path core refuses names nothing.

@@ -43,24 +43,27 @@ pub async fn get_transfer_by_id(
         .await
         .map_err(ContractError::from_rpc)?;
     let engine = gated.read().await.map_err(ContractError::from_rpc)?;
-    let ledger = engine.ledger();
-    let locks = ledger.spend_locks();
+    let records = engine
+        .transfer_records()
+        .await
+        .map_err(ContractError::from_engine)?;
     let transfer = match lookup {
         TransferLookupId::Incoming {
             tx_hash,
             output_index,
         } => {
             let index = OutputIndexInTx::from_raw(output_index);
-            ledger
-                .ledger
-                .transfers()
+            records
+                .transfers
                 .iter()
                 .find(|row| row.tx_hash == tx_hash && row.internal_output_index == index)
-                .map(|row| project_incoming_row(&IncomingFact::from_details(row, &locks)))
+                .map(|row| {
+                    project_incoming_row(&IncomingFact::from_received(row, &records.spend_locks))
+                })
         }
         TransferLookupId::Outgoing { tx_hash } => {
             let bytes = tx_hash.to_bytes();
-            match ledger.send_journal.rows.get(&bytes) {
+            match records.sends.get(&bytes) {
                 None => None,
                 Some(record) => Some(project_outgoing_row(&bytes, record).map_err(|detail| {
                     tracing::warn!(detail, "send journal row amounts do not sum");
