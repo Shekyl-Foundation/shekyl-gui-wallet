@@ -43,8 +43,8 @@ describe("TransactionHistory", () => {
     render(<TransactionHistory query={ALL} onLookup={() => {}} />);
     const lines = await screen.findAllByTestId("ended");
     expect(lines.map((line) => line.textContent)).toEqual([
-      "The network refused this send, so it never reached the chain. The recipient was not paid by it, and the wallet holds nothing for it. Send it again if you still mean to pay.",
-      "This send never reached the chain and now never will. The recipient was not paid by it, and the wallet holds nothing for it any more. Send it again if you still mean to pay.",
+      "The network refused this send, so it never reached the chain. The recipient was not paid by it, and none of your balance is held for it. Send it again if you still mean to pay.",
+      "This send never reached the chain and now never will. The recipient was not paid by it, and none of your balance is held for it any more. Send it again if you still mean to pay.",
     ]);
     expect(screen.queryByText(/spendable again/i)).not.toBeInTheDocument();
   });

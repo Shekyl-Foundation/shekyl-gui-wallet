@@ -13,13 +13,13 @@ const STATE_META: Record<TransferState, { label: string; className: string; titl
     label: "Failed",
     className: "text-red-400",
     title:
-      "The network refused this send, so it never reached the chain. The recipient was not paid by it, and the wallet holds nothing for it. Send it again if you still mean to pay.",
+      "The network refused this send, so it never reached the chain. The recipient was not paid by it, and none of your balance is held for it. Send it again if you still mean to pay.",
   },
   DROPPED: {
     label: "Dropped",
     className: "text-orange-400",
     title:
-      "This send never reached the chain and now never will. The recipient was not paid by it, and the wallet holds nothing for it any more. Send it again if you still mean to pay.",
+      "This send never reached the chain and now never will. The recipient was not paid by it, and none of your balance is held for it any more. Send it again if you still mean to pay.",
   },
   ABANDONED: {
     label: "Abandoned",
