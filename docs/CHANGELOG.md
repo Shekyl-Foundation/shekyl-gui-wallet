@@ -2,15 +2,15 @@
 
 ## [Unreleased]
 
-- The lock follows shekyl-core #2004, in which `shekyl-mempool` takes
-  `futures-channel` and `shekyl-daemon-rpc` takes `shekyl-thread-ledger`. Both
-  are already in the wallet's graph; nothing in the wallet changes.
 - **A wallet stopped while it was being created can be opened.** Its
   membership file (`.curvetree`) could be left half-made, and the wallet then
   refused to open, blaming the disk. Core now creates that file, and a
   staker's shard file (`.pstore`), whole and readable by your account alone.
   A half-made file from an earlier version is named, with what to do: delete
   it and open the wallet again. Paired with shekyl-core #2000.
+- The lock follows shekyl-core #2004, in which `shekyl-mempool` takes
+  `futures-channel` and `shekyl-daemon-rpc` takes `shekyl-thread-ledger`. Both
+  are already in the wallet's graph; nothing in the wallet changes.
 - **A shard card says when your node is still syncing.** A node behind the
   chain cannot fetch a shard, and the card would have shown only that it
   could not draw it. It now says to try again once the node has caught up,
