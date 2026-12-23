@@ -448,6 +448,10 @@ pub(crate) fn channel_words(fault: WalletChannelFault) -> String {
         WalletChannelFault::Closed => "The node closed the connection during the call. Check \
              its status before sending again."
             .to_owned(),
+        WalletChannelFault::Silent => "The node stopped responding during the call, so the \
+             wallet ended the connection. The node may have stopped, or the connection to it may \
+             have failed. Check its status before sending again."
+            .to_owned(),
         WalletChannelFault::Budget => "The node did not answer in time. It may still be \
              working: check its status before sending again."
             .to_owned(),
@@ -470,9 +474,9 @@ mod tests {
     /// kept node that cannot be read are ended by connecting again once
     /// someone has acted. A runtime that has gone
     /// is ended only by a restart, and is never offered "Connect again".
-    /// An unreachable or busy node, a full pool, a closed session, a spent
-    /// budget, and a change of node, are asked again at the next read. Red
-    /// edits: in `remedy`, answer `None` for `RpcError::Service` or for
+    /// An unreachable or busy node, a full pool, a closed session, a silent
+    /// node, a spent budget, and a change of node, are asked again at the
+    /// next read. Red edits: in `remedy`, answer `None` for `RpcError::Service` or for
     /// `RpcError::PeerCheck`; drop the
     /// `RuntimeGone` arm (a restart is said as "Connect again"); answer
     /// `Some` for every channel fault.
@@ -509,6 +513,7 @@ mod tests {
             WalletChannelFault::PoolFull,
             WalletChannelFault::SessionCap,
             WalletChannelFault::Closed,
+            WalletChannelFault::Silent,
             WalletChannelFault::Budget,
         ] {
             assert_eq!(remedy(&channel(passing)), None, "{passing:?}");
@@ -599,6 +604,7 @@ mod tests {
             WalletChannelFault::PoolFull,
             WalletChannelFault::SessionCap,
             WalletChannelFault::Closed,
+            WalletChannelFault::Silent,
             WalletChannelFault::Budget,
             WalletChannelFault::RuntimeGone,
             WalletChannelFault::Local,
@@ -606,6 +612,27 @@ mod tests {
             let words = channel_words(fault);
             assert!(!words.contains("daemon-"), "{fault:?}: {words}");
             assert!(!words.contains("bundle-file"), "{fault:?}: {words}");
+        }
+    }
+
+    /// **A call cut off with no answer never reads as one that did not
+    /// happen.** The node may have acted on it, so each such fault says to
+    /// check before sending again. Red edit: drop that sentence from any of
+    /// the three.
+    #[test]
+    fn a_call_cut_off_says_to_check_before_sending_again() {
+        for fault in [
+            WalletChannelFault::Closed,
+            WalletChannelFault::Silent,
+            WalletChannelFault::Budget,
+        ] {
+            let words = channel_words(fault);
+            assert!(
+                words
+                    .to_lowercase()
+                    .ends_with("check its status before sending again."),
+                "{fault:?}: {words}"
+            );
         }
     }
 }
