@@ -2,6 +2,9 @@
 
 ## [Unreleased]
 
+- The lock follows shekyl-core #2004, in which `shekyl-mempool` takes
+  `futures-channel` and `shekyl-daemon-rpc` takes `shekyl-thread-ledger`. Both
+  are already in the wallet's graph; nothing in the wallet changes.
 - **A shard card says when your node is still syncing.** A node behind the
   chain cannot fetch a shard, and the card would have shown only that it
   could not draw it. It now says to try again once the node has caught up,

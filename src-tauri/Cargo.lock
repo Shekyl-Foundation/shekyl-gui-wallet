@@ -4850,6 +4850,7 @@ dependencies = [
  "shekyl-rpc-types",
  "shekyl-runtime",
  "shekyl-store-image",
+ "shekyl-thread-ledger",
  "shekyl-tor-status",
  "shekyl-types",
  "shekyl-units",
@@ -5173,6 +5174,7 @@ name = "shekyl-mempool"
 version = "3.1.0"
 dependencies = [
  "crossbeam-channel",
+ "futures-channel",
  "shekyl-chain-rules",
  "shekyl-chain-store",
  "shekyl-difficulty",
