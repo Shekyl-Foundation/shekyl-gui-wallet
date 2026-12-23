@@ -364,8 +364,10 @@ Each entry shows:
 - The fee on outgoing sends.
 - The block height it was confirmed in (omitted until the send is on chain).
 - Whether it is confirmed, still pending, spent (a receive you later spent),
-  failed (refused by the network and never mined), or dropped (the wallet
-  stopped waiting and your funds are spendable again).
+  failed (the network refused it, so it never reached the chain), or dropped
+  (it never reached the chain and now never will). The recipient of a failed
+  or dropped send was not paid by it; its row says so, and to send again if
+  you still mean to pay.
 
 Outgoing history comes from the wallet's own send journal — records written
 when you dispatch a payment — so failed and dropped sends stay visible
@@ -828,8 +830,9 @@ If this fails:
 
 - The daemon might not be fully synced. Wait for synchronisation to complete.
 - Check your network connection.
-- If the transaction has been pending for a very long time, it may eventually
-  expire from the mempool. Your funds will become spendable again.
+- If the transaction has been pending for a very long time, it may end
+  without reaching the chain. Its row then reads Dropped: the recipient was
+  not paid by it, and you can send again if you still mean to pay.
 
 ### General advice
 

@@ -1,18 +1,25 @@
 import type { TransferState, UnspendableReason } from "../types/transfers";
 
-/** How each contract `Transfer.state` reads on the Transactions page (rule 82: no arm collapsed). */
+/**
+ * How each contract `Transfer.state` reads on the Transactions page (rule 82: no arm collapsed).
+ * FAILED and DROPPED are the CLI's words (shekyl-core #2002): a send that ended unpaid says so,
+ * and never claims what its coins are now. A DROPPED send may have ended because another send
+ * spent one of its coins.
+ */
 const STATE_META: Record<TransferState, { label: string; className: string; title?: string }> = {
   CONFIRMED: { label: "Confirmed", className: "text-purple-400" },
   PENDING: { label: "Pending", className: "text-amber-400" },
   FAILED: {
     label: "Failed",
     className: "text-red-400",
-    title: "The network refused this send. It was never mined — you can try again.",
+    title:
+      "The network refused this send, so it never reached the chain. The recipient was not paid by it, and the wallet holds nothing for it. Send it again if you still mean to pay.",
   },
   DROPPED: {
     label: "Dropped",
     className: "text-orange-400",
-    title: "The wallet stopped waiting for this send. Your funds are spendable again.",
+    title:
+      "This send never reached the chain and now never will. The recipient was not paid by it, and the wallet holds nothing for it any more. Send it again if you still mean to pay.",
   },
   ABANDONED: {
     label: "Abandoned",
@@ -70,4 +77,12 @@ export function statusTitle(state: TransferState, reason?: UnspendableReason): s
     return UNSPENDABLE_TITLE[reason];
   }
   return STATE_META[state].title;
+}
+
+/**
+ * The sentence a row shows under itself, for a send that ended without reaching the chain:
+ * the user has to act on it, so it is not left to a hover. `undefined` for every other state.
+ */
+export function endedNotice(state: TransferState): string | undefined {
+  return state === "FAILED" || state === "DROPPED" ? STATE_META[state].title : undefined;
 }

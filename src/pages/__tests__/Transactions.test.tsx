@@ -83,8 +83,9 @@ describe("state helpers", () => {
   });
 
   it("gives failed, dropped, abandoned and unspendable actionable titles (rule 82)", () => {
-    expect(statusTitle("FAILED")).toMatch(/never mined/i);
-    expect(statusTitle("DROPPED")).toMatch(/spendable again/i);
+    expect(statusTitle("FAILED")).toMatch(/network refused this send.*recipient was not paid.*Send it again/i);
+    expect(statusTitle("DROPPED")).toMatch(/never reached the chain and now never will.*recipient was not paid.*Send it again/i);
+    expect(statusTitle("DROPPED")).not.toMatch(/spendable|stopped waiting/i);
     expect(statusTitle("ABANDONED")).toMatch(/stop tracking/i);
     expect(statusTitle("UNSPENDABLE", "PQC_LEAF_MISMATCH")).toMatch(/not created for this wallet/i);
     expect(statusTitle("UNSPENDABLE", "PQC_LEAF_ENTRY_ABSENT")).toMatch(/missing what a spend needs/i);
@@ -139,8 +140,8 @@ describe("Transactions", () => {
     expect(rows().getByText("Confirmed")).toBeInTheDocument();
     expect(rows().getByText("Spent")).toBeInTheDocument();
     expect(rows().getByText("Block 42")).toBeInTheDocument();
-    expect(screen.getByTitle(/never mined/i)).toBeInTheDocument();
-    expect(screen.getByTitle(/spendable again/i)).toBeInTheDocument();
+    expect(screen.getByTitle(/network refused this send/i)).toBeInTheDocument();
+    expect(screen.getByTitle(/never reached the chain and now never will/i)).toBeInTheDocument();
     expect(vi.mocked(invoke)).toHaveBeenCalledWith("get_transfers", {
       direction: undefined,
       state: undefined,

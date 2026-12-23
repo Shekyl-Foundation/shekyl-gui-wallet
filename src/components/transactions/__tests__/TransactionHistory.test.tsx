@@ -21,6 +21,35 @@ afterEach(() => {
 
 describe("TransactionHistory", () => {
   /**
+   * A send that ended without reaching the chain says so on its row, in the
+   * CLI's words, not only on hover: the user has to act on it. A pending send
+   * shows no such line. Red edits: drop the row's line, and both ended rows
+   * fail; restore the old DROPPED words ("spendable again"), and it fails.
+   */
+  it("says on the row that a failed or dropped send is over and unpaid", async () => {
+    const send = (id: string, state: "FAILED" | "DROPPED" | "PENDING") => ({
+      id,
+      tx_hash: id.repeat(64).slice(0, 64),
+      amount: "1000000000",
+      fee: "10000",
+      direction: "OUTGOING" as const,
+      state,
+    });
+    vi.mocked(invoke).mockImplementation((cmd: string) =>
+      cmd === "get_transfers"
+        ? Promise.resolve({ transfers: [send("a", "FAILED"), send("b", "DROPPED"), send("c", "PENDING")] })
+        : Promise.resolve(null),
+    );
+    render(<TransactionHistory query={ALL} onLookup={() => {}} />);
+    const lines = await screen.findAllByTestId("ended");
+    expect(lines.map((line) => line.textContent)).toEqual([
+      "The network refused this send, so it never reached the chain. The recipient was not paid by it, and the wallet holds nothing for it. Send it again if you still mean to pay.",
+      "This send never reached the chain and now never will. The recipient was not paid by it, and the wallet holds nothing for it any more. Send it again if you still mean to pay.",
+    ]);
+    expect(screen.queryByText(/spendable again/i)).not.toBeInTheDocument();
+  });
+
+  /**
    * A read slower than the beat is still shown, and no read is asked for
    * while one is in flight (Copilot on GUI #130). Red edit: read on a fixed
    * `setInterval` with the numbering kept: each slow answer is numbered out

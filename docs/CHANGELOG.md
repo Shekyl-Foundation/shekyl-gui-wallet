@@ -2,6 +2,12 @@
 
 ## [Unreleased]
 
+- **A send that never reached the chain says that it is over and unpaid.**
+  A dropped send read "Your funds are spendable again", which was false when
+  it ended because another send spent one of its coins. A failed or dropped
+  send now says, under its row as well as on hover, that it never reached the
+  chain, that the recipient was not paid by it, and to send again if you
+  still mean to pay: the words shekyl-cli uses (shekyl-core #2002).
 - **A shard card says when your node is still syncing.** A node behind the
   chain cannot fetch a shard, and the card would have shown only that it
   could not draw it. It now says to try again once the node has caught up,
