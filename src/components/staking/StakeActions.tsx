@@ -20,7 +20,7 @@ function fault(err: unknown): MoveNotice {
 }
 
 /**
- * A Collect the node has and has not checked yet (`QUEUED`). It is never
+ * A Collect the node has and has not checked yet (`queued`). It is never
  * called sent. The wallet offers it again only while it is open, so the
  * text promises no more than that.
  */
@@ -57,31 +57,31 @@ function walletReleases(lead: "The wallet" | "the wallet"): string {
  * was sent. Neither sends a transaction.
  */
 type UnstakeReceipt =
-  | { verdict: "STOPPED"; onion_down: boolean }
-  | { verdict: "WITHDRAWN" };
+  | { verdict: "stopped"; onion_down: boolean }
+  | { verdict: "withdrawn" };
 
 /** What an unstake says, by its verdict. */
 function unstakeNote(result: UnstakeReceipt): string {
   switch (result.verdict) {
-    case "STOPPED": {
+    case "stopped": {
       const stopped = result.onion_down
         ? "Your stake stopped and will not be served again."
         : "Your stake stopped and will not be served again, though it had not finished going offline when this answer came.";
       return `${stopped} ${walletReleases("The wallet")}`;
     }
-    case "WITHDRAWN":
+    case "withdrawn":
       return "Your stake's bond had not been posted yet, so it was withdrawn. Nothing was posted, and its funds come back to this wallet by themselves.";
   }
 }
 
 type CollectReceipt =
   | {
-      status: "SWEPT" | "QUEUED";
+      status: "swept" | "queued";
       tx_hash: string;
       swept: string;
       another_pool_remains: boolean;
     }
-  | { status: "NOTHING_LEFT" };
+  | { status: "nothing-left" };
 
 /** The contract's refusal of a collect while the stake's last claims are unsettled. */
 const COLLECT_CLAIMS_OWED = "COLLECT_CLAIMS_OWED";
@@ -116,16 +116,16 @@ function whatRemains(anotherPool: boolean): string | null {
 }
 
 function collectNotice(result: CollectReceipt): MoveNotice {
-  if (result.status === "NOTHING_LEFT") return done("Nothing left to collect.");
+  if (result.status === "nothing-left") return done("Nothing left to collect.");
   const remains = whatRemains(result.another_pool_remains);
   switch (result.status) {
-    case "SWEPT":
+    case "swept":
       return done(
         remains === null
           ? "Collection sent. Once it confirms, nothing further remains."
           : `This pass was sent. ${remains}`,
       );
-    case "QUEUED": {
+    case "queued": {
       const text = queued(result.tx_hash);
       return { kind: "wait", text: remains === null ? text : `${text} ${remains}` };
     }

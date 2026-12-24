@@ -82,10 +82,10 @@ pub mod contract {
     // `FeePriority` (`economy`, `standard`, `high`; IG-Q52).
 
     /// Submit verdicts (`SubmitVerdictView`).
-    pub const VERDICT_ACCEPTED: &str = "ACCEPTED";
-    pub const VERDICT_ALREADY_IN_POOL: &str = "ALREADY_IN_POOL";
-    pub const VERDICT_ALREADY_IN_CHAIN: &str = "ALREADY_IN_CHAIN";
-    pub const VERDICT_QUEUED: &str = "QUEUED";
+    pub const VERDICT_ACCEPTED: &str = "accepted";
+    pub const VERDICT_ALREADY_IN_POOL: &str = "already-in-pool";
+    pub const VERDICT_ALREADY_IN_CHAIN: &str = "already-in-chain";
+    pub const VERDICT_QUEUED: &str = "queued";
 
     // Error names are not listed here: every one comes from
     // `shekyl_wallet_contract`, which owns the code table and the mapping of
@@ -144,7 +144,7 @@ pub struct SubmitResult {
     /// save what the node's verdict changed (shekyl-core A19). The send is
     /// not undone; the next save writes it.
     pub verdict_saved: bool,
-    /// Present iff `verdict` is `ALREADY_IN_CHAIN`: the daemon-claimed height,
+    /// Present iff `verdict` is `already-in-chain`: the daemon-claimed height,
     /// display metadata only — refresh remains the settlement authority.
     pub confirmed_height: Option<u64>,
 }

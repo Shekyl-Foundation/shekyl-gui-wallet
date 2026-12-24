@@ -21,7 +21,7 @@ const BUILT: BuiltPendingTx = { pending_tx_id: "42", fee: "250000000", content_g
 const REBUILT: BuiltPendingTx = { pending_tx_id: "43", fee: "250000001", content_gen: 0 };
 const ACCEPTED: SubmitResult = {
   tx_hash: "ab".repeat(32),
-  verdict: "ACCEPTED",
+  verdict: "accepted",
   verdict_saved: true,
   confirmed_height: null,
 };
@@ -528,11 +528,11 @@ describe("Send — what the node's Tor state meant for an accepted send", () => 
   /**
    * A send the node has taken but not checked yet (core #1944) reads as
    * delivered, not as a failure, and says what the node's Tor state meant
-   * for it as an accepted send does. Red edit: drop `QUEUED` from
+   * for it as an accepted send does. Red edit: drop `queued` from
    * `tookIt` in `verdictLine` (the Tor sentence goes).
    */
   it("a send the node holds to check later reads as delivered, with the Tor reading", async () => {
-    const queued: SubmitResult = { ...ACCEPTED, verdict: "QUEUED" };
+    const queued: SubmitResult = { ...ACCEPTED, verdict: "queued" };
     route({ get_default_fee_priority: () => QUOTE, build_pending_tx: () => BUILT, submit_pending_tx: () => queued });
     const u = user();
     render(
