@@ -1,0 +1,30 @@
+---
+description: "shekyl-gui-wallet's part of the documentation lifecycle (95): a pull request's CHANGELOG entry is a file under docs/changelog.d/ until the release cut."
+alwaysApply: true
+scope: gui
+---
+
+# Documentation lifecycle: shekyl-gui-wallet's part
+
+Estate rule [`95-documentation-lifecycle`](95-documentation-lifecycle.mdc)
+says what a CHANGELOG entry is for. This rule holds the part only
+shekyl-gui-wallet has: the form its entries take. It is the same form as
+shekyl-core's (its rule 195).
+
+## CHANGELOG mechanics
+
+A pull request writes its entry as a new file under `docs/changelog.d/`,
+named after its branch. It never edits `docs/CHANGELOG.md`. Only the
+release cut (`CONTRIBUTING.md`, release flow step 1) moves entries into
+the CHANGELOG. An edit at the top of `[Unreleased]` conflicts with every
+other open pull request that makes one, and each conflict costs a merge
+of `dev` and a full CI run. The release pull request merges a `dev` whose
+`docs/changelog.d/` holds the README and no entry file.
+
+`docs/changelog.d/README.md` says how to write an entry.
+
+## Related rules
+
+- **`95-documentation-lifecycle.mdc`** — what the CHANGELOG records.
+- **`91-documentation-after-plans.mdc`** — the doc-update task, which
+  writes the entry in this form.
