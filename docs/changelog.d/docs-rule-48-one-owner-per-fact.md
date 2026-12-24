@@ -1,0 +1,1 @@
+- The estate rule 48, one owner per fact, is copied verbatim from shekyl-core. Every persisted field is the chain, a view of the chain, a record of the program's own, or a secret, and no fact is stored as authority in two programs. No behaviour changes. Paired with shekyl-core #2050.
