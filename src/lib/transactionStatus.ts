@@ -1,24 +1,39 @@
 import type { TransferState, UnspendableReason } from "../types/transfers";
 
-/** How each contract `Transfer.state` reads on the Transactions page (rule 82: no arm collapsed). */
+/**
+ * How each contract `Transfer.state` reads on the Transactions page (rule 82: no arm collapsed).
+ * FAILED, DROPPED and UNWATCHED are the CLI's words (shekyl-core #2002): a send that ended unpaid
+ * says so, and never claims what its coins are now. A DROPPED send may have ended because another
+ * send spent one of its coins. An UNWATCHED send is not known to have ended: the wallet can no
+ * longer see the coins it spent, so its words never say the recipient was not paid or to send
+ * again, which could make a user pay twice.
+ */
 const STATE_META: Record<TransferState, { label: string; className: string; title?: string }> = {
   CONFIRMED: { label: "Confirmed", className: "text-purple-400" },
   PENDING: { label: "Pending", className: "text-amber-400" },
   FAILED: {
     label: "Failed",
     className: "text-red-400",
-    title: "The network refused this send. It was never mined — you can try again.",
+    title:
+      "The network refused this send, so it never reached the chain. The recipient was not paid by it, and none of your balance is held for it. Send it again if you still mean to pay.",
   },
   DROPPED: {
     label: "Dropped",
     className: "text-orange-400",
-    title: "The wallet stopped waiting for this send. Your funds are spendable again.",
+    title:
+      "This send never reached the chain and now never will. The recipient was not paid by it, and none of your balance is held for it any more. Send it again if you still mean to pay.",
   },
   ABANDONED: {
     label: "Abandoned",
     className: "text-orange-300",
     title:
       "You told the wallet to stop tracking this send. If the network confirms it later, it will show as Confirmed.",
+  },
+  UNWATCHED: {
+    label: "Unwatched",
+    className: "text-yellow-300",
+    title:
+      "This wallet can no longer see the coins this send spent, so it cannot tell whether the send reached the chain. It may have paid the recipient. Ask the recipient before you pay again. None of your balance is held for it.",
   },
   SPENT: { label: "Spent", className: "text-purple-500" },
   UNSPENDABLE: {
@@ -70,4 +85,16 @@ export function statusTitle(state: TransferState, reason?: UnspendableReason): s
     return UNSPENDABLE_TITLE[reason];
   }
   return STATE_META[state].title;
+}
+
+/** The states whose sentence the user has to act on: a send that ended unpaid, or one the wallet cannot judge. */
+const NOTICE_STATES: ReadonlySet<TransferState> = new Set(["FAILED", "DROPPED", "UNWATCHED"]);
+
+/**
+ * The sentence a row shows under itself, for a send the user has to act on: one that ended
+ * without reaching the chain, or one the wallet can no longer see. It is not left to a hover.
+ * `undefined` for every other state.
+ */
+export function rowNotice(state: TransferState): string | undefined {
+  return NOTICE_STATES.has(state) ? STATE_META[state].title : undefined;
 }

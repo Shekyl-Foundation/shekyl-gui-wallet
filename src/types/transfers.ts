@@ -14,7 +14,8 @@ export type TransferState =
   | "UNSPENDABLE"
   | "FAILED"
   | "DROPPED"
-  | "ABANDONED";
+  | "ABANDONED"
+  | "UNWATCHED";
 
 /** `Transfer.unspendable_reason`. Present exactly when `state` is `UNSPENDABLE`. */
 export type UnspendableReason =

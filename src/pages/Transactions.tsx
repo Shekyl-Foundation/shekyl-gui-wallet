@@ -20,6 +20,7 @@ const STATES: readonly TransferState[] = [
   "FAILED",
   "DROPPED",
   "ABANDONED",
+  "UNWATCHED",
 ];
 
 /** The contract's `attribution` filter: how a receive matched your payment requests. */
