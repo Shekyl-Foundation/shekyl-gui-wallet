@@ -240,6 +240,7 @@ shekyl-gui-wallet/
   docs/
     USER_GUIDE.md           # Beginner-friendly walkthrough of every feature
     CHANGELOG.md            # Wallet-specific changelog
+    changelog.d/            # Each open change's CHANGELOG entry, until the release cut
     INSTALLATION.md         # End-user installation guide
 ```
 
