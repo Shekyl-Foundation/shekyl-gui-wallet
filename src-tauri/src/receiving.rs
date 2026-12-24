@@ -9,12 +9,13 @@
 //! the same Engine calls as wallet-rpc.
 //!
 //! The contract also names `make_uri`, the freeform composer wallet-rpc and
-//! the CLI use. This GUI has no such screen. Create and the list both
-//! return the URI `Engine::format_request_uri` builds from the stored row,
-//! so the link a person shows is the stored request and not a second
-//! assembly of its fields. Registering `make_uri` with no page would fail
-//! the command-surface consumer leg; it is in flight on the contract, not
-//! a command here.
+//! the CLI use. This GUI has no such screen. Create saves a request and
+//! gets back only its id, so it reads that stored row with
+//! `Engine::format_request_uri` and returns the link. The list already
+//! holds each row, so each link is [`request_uri`] of that row: the same
+//! composition, from the read that produced the fields. Registering
+//! `make_uri` with no page would fail the command-surface consumer leg; it
+//! is in flight on the contract, not a command here.
 //!
 //! Shekyl has no subaddresses and no accounts. A request is local
 //! bookkeeping; its opaque `rid` rides the `shekyl:` URI. The scan matches
@@ -26,11 +27,15 @@
 //! `wire::AtomicUnitsString`.
 
 use serde::Serialize;
-use shekyl_engine_core::{parse_payment_uri, NewPaymentRequest, PaymentRequestFilter};
+use shekyl_engine_core::{
+    parse_payment_uri, request_uri, CreatePaymentRequestError, LedgerStopped, NewPaymentRequest,
+    PaymentRequestFilter, PersistenceError,
+};
 use shekyl_engine_state::{PaymentRequest, PaymentRequestState};
 use shekyl_types::Timestamp;
 use tauri::State;
 
+use crate::engine_errors::map_ledger_stopped;
 use crate::state::AppState;
 use shekyl_units::{AtomicUnits, AtomicUnitsString};
 
@@ -67,11 +72,10 @@ impl From<PaymentRequestState> for PaymentRequestStateView {
 /// The contract's `PaymentRequest`, plus the link composed from that same
 /// row. Bookkeeping facts only; no key material.
 ///
-/// `uri` is not a field of the contract's `PaymentRequest`. It is the
-/// string `Engine::format_request_uri` returns for this id, the same
-/// string `create_payment_request` returns, so the client shows the stored
-/// link instead of passing the row's fields back through a freeform
-/// composer.
+/// `uri` is not a field of the contract's `PaymentRequest`. It is
+/// [`request_uri`] of this row, the string `create_payment_request` reads
+/// back through `format_request_uri`. [`Self::from_stored`] builds it from
+/// the row the list holds, so the link and the fields are one read.
 #[derive(Debug, Serialize)]
 pub struct PaymentRequestView {
     /// Opaque request id (`rid`; non-zero u48, decimal string).
@@ -93,17 +97,19 @@ pub struct PaymentRequestView {
 }
 
 impl PaymentRequestView {
-    fn from_stored(r: &PaymentRequest, uri: String) -> Self {
+    /// The list row. The link is [`request_uri`] of `request`, so a caller
+    /// that already holds the row cannot attach a link from another read.
+    fn from_stored(address: &str, request: &PaymentRequest) -> Self {
         Self {
-            id: r.id.as_u64().to_string(),
-            label: r.label.expose().as_str().to_owned(),
-            amount: r.amount_atomic.into(),
-            created_at: r.created_at.to_raw(),
-            expiry: r.expiry.map(Timestamp::to_raw),
-            state: r.state.into(),
-            matched_tx_hash: r.matched_tx_hash.map(|h| h.to_string()),
-            matched_output_index: r.matched_output_index.map(|i| i.to_raw()),
-            uri,
+            id: request.id.as_u64().to_string(),
+            label: request.label.expose().as_str().to_owned(),
+            amount: request.amount_atomic.into(),
+            created_at: request.created_at.to_raw(),
+            expiry: request.expiry.map(Timestamp::to_raw),
+            state: request.state.into(),
+            matched_tx_hash: request.matched_tx_hash.map(|h| h.to_string()),
+            matched_output_index: request.matched_output_index.map(|i| i.to_raw()),
+            uri: request_uri(address, request),
         }
     }
 }
@@ -221,20 +227,30 @@ pub async fn create_payment_request(
             created_at: unix_now(),
             expiry,
         })
-        .map_err(|e| {
-            // Persistence errors can carry filesystem paths; keep them in
-            // the log and return a stable, detail-free message.
-            tracing::warn!(error = %e, "create_payment_request: persist failed");
-            "failed to save the payment request".to_string()
+        .await
+        .map_err(|e| match e {
+            // The wallet closed before the request was saved: the session
+            // ended, which is not a failed save.
+            CreatePaymentRequestError::Persistence(PersistenceError::LedgerStopped) => {
+                map_ledger_stopped(LedgerStopped)
+            }
+            other => {
+                // Persistence errors can carry filesystem paths; keep them
+                // in the log and return a stable, detail-free message.
+                tracing::warn!(error = %other, "create_payment_request: persist failed");
+                "failed to save the payment request".to_string()
+            }
         })?;
     let address = engine
         .primary_address()
         .encode()
         .map_err(|e| format!("encode address: {e}"))?;
-    // Composed from the stored request so the on-wire rid/amount/label
-    // cannot drift from bookkeeping.
+    // The save returned the id. Read that stored row back and compose its
+    // link. `None` means the row just saved is gone.
     let uri = engine
         .format_request_uri(&address, id)
+        .await
+        .map_err(map_ledger_stopped)?
         .ok_or_else(|| "created payment request not found".to_string())?;
     Ok(CreatedPaymentRequest {
         id: id.as_u64().to_string(),
@@ -254,18 +270,17 @@ pub async fn list_payment_requests(
         .primary_address()
         .encode()
         .map_err(|e| format!("encode address: {e}"))?;
-    // Same composer as create, under this read guard: the id came from the
-    // list just read, so a missing URI is an engine invariant break.
-    let payment_requests = engine
+    let requests = engine
         .list_payment_requests(filter)
+        .await
+        .map_err(map_ledger_stopped)?;
+    // Each link is composed from the row this read returned. Asking the
+    // ledger again could pair a link with a later row, or miss a row this
+    // list just returned.
+    let payment_requests = requests
         .iter()
-        .map(|request| {
-            let uri = engine
-                .format_request_uri(&address, request.id)
-                .ok_or_else(|| "payment request not found".to_string())?;
-            Ok(PaymentRequestView::from_stored(request, uri))
-        })
-        .collect::<Result<Vec<_>, String>>()?;
+        .map(|request| PaymentRequestView::from_stored(&address, request))
+        .collect();
     Ok(PaymentRequests { payment_requests })
 }
 
@@ -359,6 +374,38 @@ mod tests {
         assert_eq!(parsed.rid.as_deref(), Some("42"));
         assert_eq!(parsed.expiry, Some(1_700_000_000));
         assert!(parse_uri("http://example.com".into()).is_err());
+    }
+
+    /// A listed row's link is [`request_uri`] of that row, and the fields
+    /// beside it are the same row. Red edit: compose the link from anything
+    /// other than the row [`PaymentRequestView::from_stored`] was given.
+    #[test]
+    fn a_listed_row_carries_the_link_composed_from_it() {
+        use shekyl_engine_state::{LocalLabel, PaymentRequestId};
+
+        let request = PaymentRequest {
+            id: PaymentRequestId::from_wire_rid(42).expect("42 fits the rid"),
+            label: LocalLabel::from_owned("rent".to_owned()),
+            amount_atomic: AtomicUnits::from_raw((1u64 << 53) + 1),
+            created_at: Timestamp::from_raw(1_700_000_000),
+            expiry: Some(Timestamp::from_raw(1_800_000_000)),
+            state: PaymentRequestState::Pending,
+            matched_tx_hash: None,
+            matched_output_index: None,
+        };
+        let view = PaymentRequestView::from_stored("shekyl1abc", &request);
+        assert_eq!(
+            view.uri,
+            request_uri("shekyl1abc", &request),
+            "the link is the row's"
+        );
+        assert_eq!(view.id, "42");
+        assert_eq!(view.label, "rent");
+        assert_eq!(view.amount.to_atomic_units(), request.amount_atomic);
+        assert_eq!(view.created_at, 1_700_000_000);
+        assert_eq!(view.expiry, Some(1_800_000_000));
+        assert_eq!(view.state, PaymentRequestStateView::Pending);
+        assert!(view.matched_tx_hash.is_none() && view.matched_output_index.is_none());
     }
 
     #[test]

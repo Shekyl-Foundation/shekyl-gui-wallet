@@ -2,6 +2,11 @@
 
 ## [Unreleased]
 
+- **A wallet that closes during a read says the session ended.** Core's
+  wallet now keeps its records in one owner that answers questions in turn.
+  A balance, staking view, history, lookup, note or payment request read
+  while the wallet closes says the session ended, as the wallet RPC does,
+  instead of a failed read. Paired with shekyl-core #2013.
 - **A node that stops responding during a call is said as that.** The wallet
   waited up to an hour and then said the node had closed the connection. It
   now ends the connection itself once the node has sent nothing for a while,
