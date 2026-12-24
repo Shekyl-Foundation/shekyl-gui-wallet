@@ -51,16 +51,12 @@ impl EngineSession {
         match Arc::try_unwrap(shared) {
             Ok(lock) => {
                 let engine = lock.into_inner();
-                log_shutdown_save(tokio::task::block_in_place(|| {
-                    engine.persist_for_shutdown()
-                }));
+                log_shutdown_save(engine.persist_for_shutdown().await);
                 engine.release().await;
             }
             Err(shared) => {
                 let engine = shared.read().await;
-                log_shutdown_save(tokio::task::block_in_place(|| {
-                    engine.persist_for_shutdown()
-                }));
+                log_shutdown_save(engine.persist_for_shutdown().await);
                 warn!("stopping: a task still held the wallet, so its stores close with the app");
             }
         }
@@ -104,7 +100,7 @@ impl EngineSession {
             }
         };
         let engine = lock.into_inner();
-        if let Err(e) = tokio::task::block_in_place(|| engine.persist_for_close()) {
+        if let Err(e) = engine.persist_for_close().await {
             // A raw wrap, not `into_shared`: the reinstate starts the
             // cadence driver for both refusals alike, and a second wrap
             // here would start a second one.

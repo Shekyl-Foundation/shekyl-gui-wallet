@@ -15,7 +15,7 @@
 use serde::Serialize;
 use shekyl_crypto_pq::wallet_envelope::WalletEnvelopeError;
 use shekyl_engine_core::engine::sync::TipRefusal;
-use shekyl_engine_core::{IoError, OpenError, RefreshError};
+use shekyl_engine_core::{IoError, LedgerStopped, OpenError, RefreshError};
 use shekyl_engine_file::WalletFileError;
 use shekyl_rpc_client::DaemonFault;
 use shekyl_wallet_contract::error::WalletRpcError;
@@ -149,6 +149,13 @@ pub(crate) fn map_tip_refusal(e: TipRefusal) -> String {
     WalletRpcError::from(e).message()
 }
 
+/// The wallet closed while a read waited on its ledger: the session ended,
+/// in the contract's sentence (`WALLET_SESSION_ENDED`), for a command whose
+/// error is a sentence. A command that sends a code sends that code.
+pub(crate) fn map_ledger_stopped(e: LedgerStopped) -> String {
+    WalletRpcError::from(e).message()
+}
+
 /// Whether the tip gate refused because the daemon is not one this wallet
 /// can use (`VC-4`). Read from the typed verdict the engine carries, never
 /// from text. The gate reads the node itself first, so the refusal is
@@ -268,13 +275,15 @@ mod tests {
 
     /// Only an identity verdict is a refusal: a daemon that did not answer,
     /// or answered badly, is not a reason to close the wallet, and neither
-    /// is a node still syncing, a wallet behind it, or a leg that stopped.
+    /// is a node still syncing, a wallet behind it, a leg that stopped, or
+    /// a wallet already closing.
     #[test]
     fn an_outage_or_bad_reply_is_not_an_identity_refusal() {
         for other in [
             TipRefusal::NodeSyncing,
             TipRefusal::Stopped,
             TipRefusal::NotFollowing,
+            TipRefusal::LedgerStopped,
         ] {
             assert!(!is_identity_refusal(&other), "{other:?}");
         }

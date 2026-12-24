@@ -53,7 +53,7 @@ pub async fn refresh(state: State<'_, AppState>) -> Result<RefreshOut, ContractE
     Ok(RefreshOut {
         blocks_processed: summary.blocks_processed,
         transfers_detected: count_as_u64(summary.transfers_detected),
-        synced_height: synced_height(&shared).await,
+        synced_height: synced_height(&shared).await?,
         reorg_fork_height: summary
             .reorg
             .as_ref()
@@ -70,7 +70,7 @@ pub async fn rescan_blockchain(state: State<'_, AppState>) -> Result<RescanOut, 
     Ok(RescanOut {
         blocks_processed: summary.blocks_processed,
         transfers_detected: count_as_u64(summary.transfers_detected),
-        synced_height: synced_height(&shared).await,
+        synced_height: synced_height(&shared).await?,
     })
 }
 
@@ -106,10 +106,16 @@ fn accept_passwords(old_password: &str, new_password: &str) -> Result<(), Contra
 /// scanned, or the wallet's birthday floor while that is higher. The page
 /// shows it as the block number it reaches (`blockNumberOfCount`), so a
 /// synced wallet shows its node's block.
-pub(crate) async fn synced_height(shared: &SharedEngine) -> u64 {
+///
+/// A wallet that closed during the read has no height: the session ended
+/// (`WALLET_SESSION_ENDED`), never a height of 0.
+pub(crate) async fn synced_height(shared: &SharedEngine) -> Result<u64, ContractError> {
     let engine = shared.read().await;
-    let ledger = engine.ledger();
-    engine.wallet_position(&ledger.ledger).to_raw()
+    let position = engine
+        .wallet_position()
+        .await
+        .map_err(ContractError::from_engine)?;
+    Ok(position.to_raw())
 }
 
 #[cfg(test)]

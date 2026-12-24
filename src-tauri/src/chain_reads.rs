@@ -40,5 +40,5 @@ pub async fn get_balance(state: State<'_, AppState>) -> Result<Balance, GatedErr
 pub async fn get_staking_view(state: State<'_, AppState>) -> Result<StakingView, GatedError> {
     let open = crate::at_tip::open_at_tip(&state).await?;
     let engine = open.read().await?;
-    Ok(EngineSession::staking_view(&engine)?)
+    EngineSession::staking_view(&engine)
 }
