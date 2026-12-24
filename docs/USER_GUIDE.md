@@ -364,10 +364,13 @@ Each entry shows:
 - The fee on outgoing sends.
 - The block height it was confirmed in (omitted until the send is on chain).
 - Whether it is confirmed, still pending, spent (a receive you later spent),
-  failed (the network refused it, so it never reached the chain), or dropped
-  (it never reached the chain and now never will). The recipient of a failed
-  or dropped send was not paid by it; its row says so, and to send again if
-  you still mean to pay.
+  failed (the network refused it, so it never reached the chain), dropped
+  (it never reached the chain and now never will), or unwatched (the wallet
+  can no longer see the coins the send spent, so it cannot tell whether the
+  send reached the chain). The recipient of a failed or dropped send was not
+  paid by it; its row says so, and to send again if you still mean to pay. An
+  unwatched send may have paid the recipient: its row says to ask the
+  recipient before you pay again.
 
 Outgoing history comes from the wallet's own send journal — records written
 when you dispatch a payment — so failed and dropped sends stay visible

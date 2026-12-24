@@ -7,7 +7,11 @@
   it ended because another send spent one of its coins. A failed or dropped
   send now says, under its row as well as on hover, that it never reached the
   chain, that the recipient was not paid by it, and to send again if you
-  still mean to pay: the words shekyl-cli uses (shekyl-core #2002).
+  still mean to pay: the words shekyl-cli uses. A send whose coins the wallet
+  can no longer see (after a rescan from above them, or a reorg) used to read
+  Dropped, though it may have paid the recipient. It now reads Unwatched, and
+  says to ask the recipient before you pay again. Paired with shekyl-core
+  #2002.
 - **A node that stops responding during a call is said as that.** The wallet
   waited up to an hour and then said the node had closed the connection. It
   now ends the connection itself once the node has sent nothing for a while,

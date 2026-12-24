@@ -22,12 +22,15 @@ afterEach(() => {
 describe("TransactionHistory", () => {
   /**
    * A send that ended without reaching the chain says so on its row, in the
-   * CLI's words, not only on hover: the user has to act on it. A pending send
-   * shows no such line. Red edits: drop the row's line, and both ended rows
-   * fail; restore the old DROPPED words ("spendable again"), and it fails.
+   * CLI's words, not only on hover: the user has to act on it. So does a send
+   * the wallet can no longer see, and its line never says the recipient was
+   * not paid or to send again. A pending send shows no such line. Red edits:
+   * drop the row's line, and every notice row fails; restore the old DROPPED
+   * words ("spendable again"), and it fails; give UNWATCHED the DROPPED words,
+   * and it fails.
    */
-  it("says on the row that a failed or dropped send is over and unpaid", async () => {
-    const send = (id: string, state: "FAILED" | "DROPPED" | "PENDING") => ({
+  it("says on the row that a failed or dropped send is over and unpaid, and that an unwatched one may have paid", async () => {
+    const send = (id: string, state: "FAILED" | "DROPPED" | "UNWATCHED" | "PENDING") => ({
       id,
       tx_hash: id.repeat(64).slice(0, 64),
       amount: "1000000000",
@@ -37,15 +40,19 @@ describe("TransactionHistory", () => {
     });
     vi.mocked(invoke).mockImplementation((cmd: string) =>
       cmd === "get_transfers"
-        ? Promise.resolve({ transfers: [send("a", "FAILED"), send("b", "DROPPED"), send("c", "PENDING")] })
+        ? Promise.resolve({
+            transfers: [send("a", "FAILED"), send("b", "DROPPED"), send("d", "UNWATCHED"), send("c", "PENDING")],
+          })
         : Promise.resolve(null),
     );
     render(<TransactionHistory query={ALL} onLookup={() => {}} />);
-    const lines = await screen.findAllByTestId("ended");
+    const lines = await screen.findAllByTestId("row-notice");
     expect(lines.map((line) => line.textContent)).toEqual([
       "The network refused this send, so it never reached the chain. The recipient was not paid by it, and none of your balance is held for it. Send it again if you still mean to pay.",
       "This send never reached the chain and now never will. The recipient was not paid by it, and none of your balance is held for it any more. Send it again if you still mean to pay.",
+      "This wallet can no longer see the coins this send spent, so it cannot tell whether the send reached the chain. It may have paid the recipient. Ask the recipient before you pay again. None of your balance is held for it.",
     ]);
+    expect(lines[2].textContent).not.toMatch(/never reached the chain|was not paid|Send it again/);
     expect(screen.queryByText(/spendable again/i)).not.toBeInTheDocument();
   });
 

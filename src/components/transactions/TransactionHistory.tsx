@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { useLatestRead } from "../../hooks/useLatestRead";
 import { ArrowUpRight, ArrowDownLeft, Tag } from "lucide-react";
-import { endedNotice, statusClass, statusLabel, statusTitle } from "../../lib/transactionStatus";
+import { rowNotice, statusClass, statusLabel, statusTitle } from "../../lib/transactionStatus";
 import { atomicAmount, formatSkl } from "../../lib/format";
 import { HELD_LABEL, HELD_TITLE, pendingIsHeld, sendsNow } from "../../lib/sendWords";
 import { useTor } from "../../context/useTor";
@@ -240,9 +240,9 @@ export default function TransactionHistory({
                       </span>
                     )}
                   </div>
-                  {endedNotice(tx.state) && (
-                    <p className="mt-1 text-xs text-orange-200" data-testid="ended">
-                      {endedNotice(tx.state)}
+                  {rowNotice(tx.state) && (
+                    <p className="mt-1 text-xs text-orange-200" data-testid="row-notice">
+                      {rowNotice(tx.state)}
                     </p>
                   )}
                 </div>

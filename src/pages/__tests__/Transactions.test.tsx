@@ -78,14 +78,17 @@ describe("state helpers", () => {
     expect(statusLabel("FAILED")).toBe("Failed");
     expect(statusLabel("DROPPED")).toBe("Dropped");
     expect(statusLabel("ABANDONED")).toBe("Abandoned");
+    expect(statusLabel("UNWATCHED")).toBe("Unwatched");
     expect(statusLabel("SPENT")).toBe("Spent");
     expect(statusLabel("UNSPENDABLE")).toBe("Unspendable");
   });
 
-  it("gives failed, dropped, abandoned and unspendable actionable titles (rule 82)", () => {
+  it("gives failed, dropped, unwatched, abandoned and unspendable actionable titles (rule 82)", () => {
     expect(statusTitle("FAILED")).toMatch(/network refused this send.*recipient was not paid.*Send it again/i);
     expect(statusTitle("DROPPED")).toMatch(/never reached the chain and now never will.*recipient was not paid.*Send it again/i);
     expect(statusTitle("DROPPED")).not.toMatch(/spendable|stopped waiting/i);
+    expect(statusTitle("UNWATCHED")).toMatch(/cannot tell whether the send reached the chain.*may have paid the recipient.*Ask the recipient before you pay again/i);
+    expect(statusTitle("UNWATCHED")).not.toMatch(/never reached the chain|was not paid|Send it again/i);
     expect(statusTitle("ABANDONED")).toMatch(/stop tracking/i);
     expect(statusTitle("UNSPENDABLE", "PQC_LEAF_MISMATCH")).toMatch(/not created for this wallet/i);
     expect(statusTitle("UNSPENDABLE", "PQC_LEAF_ENTRY_ABSENT")).toMatch(/missing what a spend needs/i);
