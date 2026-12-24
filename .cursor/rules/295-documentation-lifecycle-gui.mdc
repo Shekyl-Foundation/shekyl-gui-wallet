@@ -15,12 +15,11 @@ shekyl-core's (its rule 195).
 
 A pull request writes its entry as a new file under `docs/changelog.d/`,
 named after its branch. It never edits `docs/CHANGELOG.md`. Only the
-release cut (`CONTRIBUTING.md`, release flow step 2) moves entries into
+release cut (`CONTRIBUTING.md`, release flow step 1) moves entries into
 the CHANGELOG. An edit at the top of `[Unreleased]` conflicts with every
 other open pull request that makes one, and each conflict costs a merge
-of `dev` and a full CI run. A GUI half paired with a shekyl-core pull
-request conflicted with every other open half this way, and each core
-merge then held its GUI half back.
+of `dev` and a full CI run. The release pull request merges a `dev` whose
+`docs/changelog.d/` holds the README and no entry file.
 
 `docs/changelog.d/README.md` says how to write an entry.
 
@@ -29,4 +28,3 @@ merge then held its GUI half back.
 - **`95-documentation-lifecycle.mdc`** — what the CHANGELOG records.
 - **`91-documentation-after-plans.mdc`** — the doc-update task, which
   writes the entry in this form.
-- **`206-branching-gui.mdc`** — the release flow in `CONTRIBUTING.md`.

@@ -25,6 +25,7 @@ per pull request conflicts with nothing.
 
 ## At the release
 
-`CONTRIBUTING.md`'s release flow, step 2, moves every entry here into the
+`CONTRIBUTING.md`'s release flow, step 1, moves every entry here into the
 release's section of `docs/CHANGELOG.md`, newest merge first, and deletes
-the files in the same commit. This README stays.
+the files in the same commit. The release pull request merges a `dev` on
+which this directory holds only this README. This README stays.

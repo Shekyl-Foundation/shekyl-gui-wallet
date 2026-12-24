@@ -51,10 +51,13 @@ Rules that apply to everything:
   a host is a `quiet` claim nobody else disturbs
 - [`83-input-grammar`](.cursor/rules/83-input-grammar.mdc) — the input grammar
 - [`90-commits`](.cursor/rules/90-commits.mdc) — commit and PR discipline
-- [`95-documentation-lifecycle`](.cursor/rules/95-documentation-lifecycle.mdc) and
-  [`295-documentation-lifecycle-gui`](.cursor/rules/295-documentation-lifecycle-gui.mdc)
-  — a pull request's CHANGELOG entry is a new file under `docs/changelog.d/`,
-  never an edit of `docs/CHANGELOG.md`; the release cut moves entries in
+- [`95-documentation-lifecycle`](.cursor/rules/95-documentation-lifecycle.mdc)
+  — document classes, status banners, archive-or-contract, FOLLOWUPS
+  one-liners, CHANGELOG scope
+  - GUI part:
+    [`295-documentation-lifecycle-gui`](.cursor/rules/295-documentation-lifecycle-gui.mdc)
+    — a pull request's CHANGELOG entry is a new file under
+    `docs/changelog.d/`; the release cut moves it
 
 Wallet-specific: [`225-rust-architecture`](.cursor/rules/225-rust-architecture.mdc),
 [`227-composition-decomposition`](.cursor/rules/227-composition-decomposition.mdc),
