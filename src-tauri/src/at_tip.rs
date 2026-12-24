@@ -32,7 +32,7 @@ use std::sync::Arc;
 
 use serde::Serialize;
 use shekyl_engine_core::engine::sync::{TipPass, TipPosition, TipRefusal};
-use shekyl_engine_core::{Engine, SoloSigner};
+use shekyl_engine_core::{Engine, LedgerStopped, SoloSigner};
 use shekyl_types::BlockCount;
 use shekyl_wallet_contract::error::WalletRpcError;
 use tokio::sync::{MutexGuard, RwLockReadGuard};
@@ -80,7 +80,10 @@ impl Gated {
         &self,
     ) -> Result<RwLockReadGuard<'_, Engine<SoloSigner>>, WalletRpcError> {
         let engine = self.engine.read().await;
-        self.pass.check(&engine).map_err(WalletRpcError::from)?;
+        self.pass
+            .check(&engine)
+            .await
+            .map_err(WalletRpcError::from)?;
         Ok(engine)
     }
 }
@@ -112,6 +115,12 @@ impl GatedError {
             message: "No wallet is open".to_owned(),
             data: None,
         }
+    }
+
+    /// The wallet closed while a read waited on its ledger: the session
+    /// ended (`WALLET_SESSION_ENDED`), the wallet RPC's code for it.
+    pub(crate) fn ended(stopped: LedgerStopped) -> Self {
+        Self::from_rpc(WalletRpcError::from(stopped))
     }
 
     /// Whether this is the refusal for no wallet open.
@@ -187,6 +196,7 @@ impl<'a> OpenAtTip<'a> {
         let engine = engine.read().await;
         self.pass
             .check(&engine)
+            .await
             .map_err(|refusal| GatedError::from_rpc(refusal.into()))?;
         Ok(engine)
     }

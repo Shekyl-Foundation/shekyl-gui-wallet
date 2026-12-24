@@ -34,7 +34,7 @@ use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
 use shekyl_engine_state::{
-    DisputeReason, InFlightSpendLocks, ReceiveAttribution, SendRecord, SendState, TransferDetails,
+    DisputeReason, InFlightSpendLocks, ReceiveAttribution, ReceivedOutput, SendRecord, SendState,
     UnspendableReason as LedgerUnspendableReason,
 };
 use shekyl_types::{BlockHeight, OutputIndexInTx, TxHash};
@@ -232,7 +232,8 @@ pub async fn get_transfers(
         Err(refusal) => return Err(refusal),
     };
     let engine = open.read().await?;
-    let transfers = crate::engine_session::EngineSession::list_transfers(&engine)?
+    let transfers = crate::engine_session::EngineSession::list_transfers(&engine)
+        .await?
         .into_iter()
         .filter(|row| filter.keeps(row))
         .collect();
@@ -295,9 +296,10 @@ impl ReceiveAttributionView {
     }
 }
 
-/// Narrow receive facts so projection tests need no full `TransferDetails`
-/// crypto fixtures. Domain-typed on purpose: this is still Rust, not the
-/// Tauri JSON edge — that unwrap happens in [`project_incoming_row`].
+/// A receipt's facts as the history projects them: a received output's
+/// public facts and whether a send in flight spends it. Domain-typed on
+/// purpose: this is still Rust, not the Tauri JSON edge — that unwrap
+/// happens in [`project_incoming_row`].
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct IncomingFact {
     pub tx_hash: TxHash,
@@ -314,22 +316,23 @@ pub struct IncomingFact {
 }
 
 impl IncomingFact {
-    /// Extract the projection facts from a ledger row.
+    /// Extract the projection facts from a received output, as core's
+    /// ledger owner hands it out (`Engine::transfer_records`).
     ///
     /// PR-SJ-1b retired the persisted `awaiting_confirmation` field: the
-    /// F14 lock is journal-derived on demand, so the caller derives
-    /// `spend_locks` once (under its ledger guard) and threads it here —
-    /// same shape as wallet-rpc's `transfer_state(td, spend_locks)`.
-    pub fn from_details(td: &TransferDetails, spend_locks: &InFlightSpendLocks) -> Self {
+    /// F14 lock is journal-derived on demand, so the spend locks come in the
+    /// same read as the rows and are threaded here — same shape as
+    /// wallet-rpc's `transfer_state(row, spend_locks)`.
+    pub fn from_received(row: &ReceivedOutput, spend_locks: &InFlightSpendLocks) -> Self {
         Self {
-            tx_hash: td.tx_hash,
-            output_index: td.internal_output_index,
-            amount: td.amount(),
-            block_height: td.block_height,
-            spent: td.spent,
-            awaiting_confirmation: spend_locks.contains(td.global_output_index),
-            unspendable: td.unspendable,
-            attribution: td.receive_attribution.clone(),
+            tx_hash: row.tx_hash,
+            output_index: row.internal_output_index,
+            amount: row.amount,
+            block_height: row.block_height,
+            spent: row.spent,
+            awaiting_confirmation: spend_locks.contains(row.global_output_index),
+            unspendable: row.unspendable,
+            attribution: row.receive_attribution.clone(),
         }
     }
 }

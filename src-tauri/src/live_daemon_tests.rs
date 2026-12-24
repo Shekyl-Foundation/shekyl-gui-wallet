@@ -493,7 +493,9 @@ async fn a_wallet_on_a_genesis_only_chain_has_scanned_genesis() {
     let summary = shekyl_engine_core::Engine::refresh_to_tip(&shared)
         .await
         .expect("the wallet refreshes against the bundled node");
-    let synced = crate::wallet_care::synced_height(&shared).await;
+    let synced = crate::wallet_care::synced_height(&shared)
+        .await
+        .expect("a height");
     let status = d.on_owner_leg::<DaemonStatus>(NoParams).await;
     assert_eq!(status.height.0, 0, "no traffic: the chain is genesis alone");
     // The leg may have scanned genesis before the refresh asked: then the

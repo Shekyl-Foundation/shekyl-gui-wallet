@@ -42,6 +42,7 @@ pub async fn set_tx_note(
     let engine = shared.read().await;
     let stored = engine
         .set_tx_note(txid, note)
+        .await
         .map_err(ContractError::from_engine)?;
     Ok(NoteOut {
         tx_hash: txid.to_string(),
@@ -57,9 +58,13 @@ pub async fn get_tx_note(
     let txid = contract_error::require_tx_hash(&tx_hash, TX_HASH_FIELD)?;
     let shared = open_engine(&state).await?;
     let engine = shared.read().await;
+    let note = engine
+        .tx_note(txid)
+        .await
+        .map_err(ContractError::from_engine)?;
     Ok(NoteOut {
         tx_hash: txid.to_string(),
-        note: engine.tx_note(txid),
+        note,
     })
 }
 
@@ -73,6 +78,7 @@ pub async fn abandon_tx(
     let engine = shared.read().await;
     engine
         .abandon_tx_persisted(txid)
+        .await
         .map_err(ContractError::from_engine)?;
     Ok(AbandonOut {
         state: TransferState::Abandoned,

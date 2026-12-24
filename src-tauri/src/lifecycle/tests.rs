@@ -504,9 +504,20 @@ async fn a_restored_wallet_s_height_is_its_birthday_until_a_scan_passes_it() {
     .await
     .expect("the same words restored at a height");
     let shared = eng.shared_engine().expect("the wallet is open");
-    let scanned = shared.read().await.ledger().ledger.synced_count();
-    assert_eq!(scanned.expect("a chain count").to_raw(), 0);
-    assert_eq!(crate::wallet_care::synced_height(&shared).await, 500);
+    // Nothing scanned: the ledger has no tip yet.
+    let facts = shared
+        .read()
+        .await
+        .staking_facts()
+        .await
+        .expect("the ledger answers");
+    assert_eq!(facts.ledger_tip, None);
+    assert_eq!(
+        crate::wallet_care::synced_height(&shared)
+            .await
+            .expect("a height"),
+        500
+    );
     drop(shared);
     eng.close().await.expect("it closes");
 }
@@ -554,7 +565,9 @@ async fn a_new_wallet_starts_near_the_tip_and_a_restored_one_does_not() {
     assert_eq!(created.restore_height, floor);
     let shared = eng.shared_engine().expect("the wallet is open");
     assert_eq!(
-        crate::wallet_care::synced_height(&shared).await,
+        crate::wallet_care::synced_height(&shared)
+            .await
+            .expect("a height"),
         u64::from(floor),
         "the wallet keeps the height it reported"
     );
@@ -576,7 +589,12 @@ async fn a_new_wallet_starts_near_the_tip_and_a_restored_one_does_not() {
         .expect("the same words restored with no height");
     assert_eq!(restored.restore_height_hint, None, "from genesis");
     let shared = eng.shared_engine().expect("the wallet is open");
-    assert_eq!(crate::wallet_care::synced_height(&shared).await, 0);
+    assert_eq!(
+        crate::wallet_care::synced_height(&shared)
+            .await
+            .expect("a height"),
+        0
+    );
     drop(shared);
     eng.close().await.expect("it closes");
 
