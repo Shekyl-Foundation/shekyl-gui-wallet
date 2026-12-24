@@ -6,7 +6,7 @@
 //! Unit tests for [`super`]: the history projection and its filters.
 
 use super::*;
-use shekyl_engine_state::{SendDestination, SendRecipient};
+use shekyl_engine_state::{SendDestination, SendRecipient, SendState, WatchOrigin};
 
 fn row(direction: TransferDirection, state: TransferState) -> TransferRow {
     TransferRow {
@@ -299,14 +299,21 @@ fn outgoing_abandoned_keeps_its_own_arm() {
 /// been. Red edit: map `OutOfView` to `Dropped`.
 #[test]
 fn outgoing_out_of_view_is_unwatched_not_dropped() {
-    let row = project_outgoing_row(&[5u8; 32], &sample_record(SendState::OutOfView, 1, &[9]))
+    // Either origin is unwatched. Red edit: map an abandoned origin to
+    // `Abandoned`, which would say the wallet can still judge the send.
+    for origin in [WatchOrigin::Dispatched, WatchOrigin::Abandoned] {
+        let row = project_outgoing_row(
+            &[5u8; 32],
+            &sample_record(SendState::OutOfView { origin }, 1, &[9]),
+        )
         .expect("out of view");
-    assert_eq!(row.state, TransferState::Unwatched);
-    assert_eq!(row.block_height, None);
-    assert_eq!(
-        serde_json::to_value(row.state).expect("serialize"),
-        serde_json::json!("UNWATCHED")
-    );
+        assert_eq!(row.state, TransferState::Unwatched, "{origin:?}");
+        assert_eq!(row.block_height, None);
+        assert_eq!(
+            serde_json::to_value(row.state).expect("serialize"),
+            serde_json::json!("UNWATCHED")
+        );
+    }
 }
 
 #[test]

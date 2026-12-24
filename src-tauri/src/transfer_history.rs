@@ -5,10 +5,12 @@
 
 //! Project Engine receive-ledger + send-journal rows for the Transactions list.
 //!
-//! Mirrors the wallet-rpc merge (`collect_transfers` / `outgoing_transfer_view`
-//! / `transfer_state`) without depending on the RPC crate. This module is the
-//! GUI's projection and the `get_transfers` command that serves it; the
-//! session reads the ledger and does not own the DTO.
+//! Mirrors the wallet-rpc merge (`collect_transfers` / `outgoing_transfer_view`)
+//! without depending on the RPC crate. The journal's wire state and its
+//! inclusion height are the contract's ([`outgoing_transfer_state_of`],
+//! [`outgoing_block_height`]). This module is the GUI's projection and the
+//! `get_transfers` command that serves it; the session reads the ledger and
+//! does not own the DTO.
 //!
 //! Divergences from the contract's `Transfer` / `get_transfers`:
 //!
@@ -34,11 +36,12 @@ use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
 use shekyl_engine_state::{
-    DisputeReason, InFlightSpendLocks, ReceiveAttribution, ReceivedOutput, SendRecord, SendState,
+    DisputeReason, InFlightSpendLocks, ReceiveAttribution, ReceivedOutput, SendRecord,
     UnspendableReason as LedgerUnspendableReason,
 };
 use shekyl_types::{BlockHeight, OutputIndexInTx, TxHash};
 use shekyl_units::AtomicUnits;
+use shekyl_wallet_contract::{outgoing_block_height, outgoing_transfer_state_of};
 
 use shekyl_units::AtomicUnitsString;
 use tauri::State;
@@ -46,37 +49,11 @@ use tauri::State;
 use crate::at_tip::GatedError;
 use crate::state::AppState;
 
-/// Lifecycle state on a projected history row (rule 82 — never collapse arms),
-/// spelled as the contract's `Transfer.state` enum.
-///
-/// Outgoing arms map 1:1 from [`SendState`]. Incoming arms follow wallet-rpc
-/// `transfer_state`: spent, then received-but-unspendable, then awaiting
-/// confirmation, then confirmed.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
-pub enum TransferState {
-    Confirmed,
-    Pending,
-    Failed,
-    Dropped,
-    /// User-abandoned send (`abandon_tx`; outgoing only). Distinct from
-    /// [`Self::Dropped`]: the release came from user intent, not
-    /// confirmed-absent evidence, and a late confirmation still flips the
-    /// row to [`Self::Confirmed`].
-    Abandoned,
-    /// The wallet can no longer see the coins the send spent, so it holds
-    /// no evidence whether the send was mined (outgoing only; journal
-    /// `OutOfView`). Distinct from [`Self::Dropped`], which is evidence the
-    /// send did not reach the chain: read as dropped, a user who sends again
-    /// may pay twice. A confirmation the scan later sees flips the row to
-    /// [`Self::Confirmed`].
-    Unwatched,
-    /// Receive-side output already spent on chain (incoming only).
-    Spent,
-    /// Receive-side output whose chain leaf can never be spent (incoming only).
-    /// [`TransferRow::unspendable_reason`] names which check failed.
-    Unspendable,
-}
+/// The contract's `Transfer.state`. Outgoing arms are
+/// [`outgoing_transfer_state_of`]. Incoming arms are [`incoming_settlement`]:
+/// spent, then received-but-unspendable, then awaiting confirmation, then
+/// confirmed.
+pub use shekyl_wallet_contract::TransferState;
 
 /// Why an incoming row can never be spent. Spelled as the contract's
 /// `Transfer.unspendable_reason`. The ledger enum stays on [`IncomingFact`];
@@ -140,8 +117,8 @@ pub struct TransferRow {
     pub tx_hash: String,
     pub amount: AtomicUnitsString,
     pub fee: AtomicUnitsString,
-    /// Inclusion height; absent exactly when the tx is not on chain (pending /
-    /// failed / dropped / abandoned sends), as the contract specifies.
+    /// Inclusion height; absent exactly when the tx is not on chain (a pending,
+    /// failed, dropped, abandoned, or unwatched send), as the contract specifies.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub block_height: Option<u64>,
     pub direction: TransferDirection,
@@ -370,7 +347,7 @@ pub fn merge_transfer_history(
         let row = project_outgoing_row(txid, record)?;
         keyed.push((
             HistoryOrder {
-                block_height: outgoing_block_height(record),
+                block_height: row.block_height.map(BlockHeight::from_raw),
                 outgoing: true,
                 tx_hash: TxHash::from_bytes(*txid),
                 output_index: OutputIndexInTx::ZERO,
@@ -435,41 +412,20 @@ pub(crate) fn project_outgoing_row(
             hex::encode(txid)
         )
     })?;
-    let (state, block_height) = match record.state {
-        SendState::Dispatched => (TransferState::Pending, None),
-        SendState::Confirmed { height } => (TransferState::Confirmed, Some(height.to_raw())),
-        SendState::TerminalRejected => (TransferState::Failed, None),
-        SendState::PresumedDead => (TransferState::Dropped, None),
-        SendState::Abandoned => (TransferState::Abandoned, None),
-        SendState::OutOfView => (TransferState::Unwatched, None),
-    };
+    let state = outgoing_transfer_state_of(record.state);
+    let block_height = outgoing_block_height(record.state);
     let tx_hash = hex::encode(txid);
     Ok(TransferRow {
         id: tx_hash.clone(),
         tx_hash,
         amount: AtomicUnits::from_raw(sent).into(),
         fee: AtomicUnits::from_raw(record.fee).into(),
-        block_height,
+        block_height: block_height.map(BlockHeight::to_raw),
         direction: TransferDirection::Outgoing,
         state,
         unspendable_reason: None,
         attribution: None,
     })
-}
-
-/// Inclusion height of a send, or `None` when it is not on chain.
-///
-/// Only refresh-observed `Confirmed { height }` yields a height — never
-/// `dispatched_at_height` (rule 82; same rationale as wallet-rpc).
-fn outgoing_block_height(record: &SendRecord) -> Option<BlockHeight> {
-    match record.state {
-        SendState::Confirmed { height } => Some(height),
-        SendState::Dispatched
-        | SendState::TerminalRejected
-        | SendState::PresumedDead
-        | SendState::Abandoned
-        | SendState::OutOfView => None,
-    }
 }
 
 /// Deterministic merge order (wallet-rpc `TransferOrder`).
