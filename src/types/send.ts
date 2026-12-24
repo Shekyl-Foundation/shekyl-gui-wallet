@@ -35,11 +35,11 @@ export interface BuiltPendingTx {
 }
 
 /**
- * `QUEUED`: the node has the transaction and has not checked it yet (it is
+ * `queued`: the node has the transaction and has not checked it yet (it is
  * behind the chain, or busy). The wallet holds it as an accepted send and
  * collects the node's answer itself.
  */
-export type SubmitVerdict = "ACCEPTED" | "ALREADY_IN_POOL" | "ALREADY_IN_CHAIN" | "QUEUED";
+export type SubmitVerdict = "accepted" | "already-in-pool" | "already-in-chain" | "queued";
 
 /** `submit_pending_tx` success. */
 export interface SubmitResult {

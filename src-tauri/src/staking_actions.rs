@@ -7,8 +7,8 @@
 //!
 //! A persona's one drain is the automatic one at its exit
 //! (`MARKET_STAKE_ENTRY.md` SL-D13), so nothing here times one.
-//! `unstake` returns [`UnstakeReceipt`]: `STOPPED` when the stake was serving
-//! (its exit is sent later, on its own), or `WITHDRAWN` when the stake was
+//! `unstake` returns [`UnstakeReceipt`]: `stopped` when the stake was serving
+//! (its exit is sent later, on its own), or `withdrawn` when the stake was
 //! still a plan and nothing was sent (`SINGLE_STAKE_ENTRY.md` SV-Q5).
 //! `collect_unstaked` is a different fact — a pass, swept or queued, carries
 //! its amounts, and an empty pool carries none. Staking itself is
@@ -26,7 +26,7 @@ use crate::state::AppState;
 /// wallet RPC's `UnstakeResult`. Neither arm carries a transaction:
 /// `unstake` sends none.
 #[derive(Debug, PartialEq, Eq, Serialize)]
-#[serde(tag = "verdict", rename_all = "SCREAMING_SNAKE_CASE")]
+#[serde(tag = "verdict", rename_all = "kebab-case")]
 pub enum UnstakeReceipt {
     /// The stake was stopped and is not served again. Its exit is sent on
     /// its own once its cooldown ends; `collect_unstaked` then returns the
@@ -59,7 +59,7 @@ impl From<SweepPass> for CollectPass {
 
 /// `collect_unstaked`. An empty pool cannot invent amounts.
 #[derive(Debug, PartialEq, Eq, Serialize)]
-#[serde(tag = "status", rename_all = "SCREAMING_SNAKE_CASE")]
+#[serde(tag = "status", rename_all = "kebab-case")]
 pub enum CollectReceipt {
     Swept(CollectPass),
     /// The node has the pass and has not judged it yet. Never shown as sent.
@@ -125,7 +125,7 @@ mod tests {
     #[test]
     fn a_withdrawn_stake_receipt_carries_no_transaction() {
         let json = serde_json::to_value(seal_unstake(UnstakeOutcome::Withdrawn)).unwrap();
-        assert_eq!(json, serde_json::json!({ "verdict": "WITHDRAWN" }));
+        assert_eq!(json, serde_json::json!({ "verdict": "withdrawn" }));
         assert!(json.get("tx_hash").is_none());
     }
 
@@ -135,7 +135,7 @@ mod tests {
             .unwrap();
         assert_eq!(
             json,
-            serde_json::json!({ "verdict": "STOPPED", "onion_down": true })
+            serde_json::json!({ "verdict": "stopped", "onion_down": true })
         );
         assert!(json.get("tx_hash").is_none());
     }
@@ -158,7 +158,7 @@ mod tests {
     #[test]
     fn collect_nothing_left_has_no_amounts() {
         let json = serde_json::to_value(collect_receipt(CollectOutcome::NothingLeft)).unwrap();
-        assert_eq!(json, serde_json::json!({ "status": "NOTHING_LEFT" }));
+        assert_eq!(json, serde_json::json!({ "status": "nothing-left" }));
     }
 
     /// A pass carries both completion facts whether the node took it or only
@@ -172,8 +172,8 @@ mod tests {
             another_pool_remains: true,
         };
         for (outcome, status) in [
-            (CollectOutcome::Swept(pass), "SWEPT"),
-            (CollectOutcome::Queued(pass), "QUEUED"),
+            (CollectOutcome::Swept(pass), "swept"),
+            (CollectOutcome::Queued(pass), "queued"),
         ] {
             let json = serde_json::to_value(collect_receipt(outcome)).unwrap();
             assert_eq!(

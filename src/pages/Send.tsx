@@ -72,7 +72,7 @@ function paymentLinkNotice(link: ParsedPaymentUri): string {
  */
 function verdictLine(r: SubmitResult, atConfirm: SendsNow): string {
   const line = verdictWords(r);
-  const tookIt = r.verdict === "ACCEPTED" || r.verdict === "QUEUED";
+  const tookIt = r.verdict === "accepted" || r.verdict === "queued";
   const after = tookIt ? acceptedStatement(atConfirm) : null;
   return after ? `${line} ${after}` : line;
 }
@@ -81,15 +81,15 @@ function verdictWords(r: SubmitResult): string {
   const notSaved = verdictNotSaved(r);
   const unsaved = notSaved === null ? "" : ` ${notSaved}`;
   switch (r.verdict) {
-    case "ACCEPTED":
+    case "accepted":
       return `Transaction accepted by your node.${unsaved}`;
-    case "ALREADY_IN_POOL":
+    case "already-in-pool":
       return `Transaction already in the network's mempool.${unsaved}`;
-    case "ALREADY_IN_CHAIN":
+    case "already-in-chain":
       return r.confirmed_height !== null
         ? `Transaction already confirmed on chain (reported height ${r.confirmed_height}).${unsaved}`
         : `Transaction already confirmed on chain.${unsaved}`;
-    case "QUEUED":
+    case "queued":
       return `Transaction delivered to your node. It will check it once it has caught up or is free; you don't need to send it again.${unsaved}`;
   }
 }

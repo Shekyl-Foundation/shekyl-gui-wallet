@@ -28,10 +28,10 @@ describe("StakeActions collect", () => {
   it("says nothing remains only when the pass finished the lane", async () => {
     const user = userEvent.setup();
     const cases: Array<{ result: unknown; text: string }> = [
-      { result: { status: "NOTHING_LEFT" }, text: "Nothing left to collect." },
+      { result: { status: "nothing-left" }, text: "Nothing left to collect." },
       {
         result: {
-          status: "SWEPT",
+          status: "swept",
           tx_hash: "ab",
           swept: "1",
           another_pool_remains: true,
@@ -40,7 +40,7 @@ describe("StakeActions collect", () => {
       },
       {
         result: {
-          status: "SWEPT",
+          status: "swept",
           tx_hash: "ab",
           swept: "1",
           another_pool_remains: false,
@@ -103,7 +103,7 @@ describe("StakeActions collect", () => {
 /**
  * A Collect the node has only queued is never called sent
  * (core #1944). It shows as a wait, and says what the wallet does and only
- * while it is open. Red edit: give `QUEUED` the sent text, or the finished tone.
+ * while it is open. Red edit: give `queued` the sent text, or the finished tone.
  */
 describe("StakeActions queued by the node", () => {
   const expectQueued = (note: HTMLElement) => {
@@ -119,7 +119,7 @@ describe("StakeActions queued by the node", () => {
     let another = false;
     route({
       collect_unstaked: () => ({
-        status: "QUEUED",
+        status: "queued",
         tx_hash: "ab",
         swept: "1",
         another_pool_remains: another,
@@ -142,7 +142,7 @@ describe("StakeActions queued by the node", () => {
 describe("StakeActions unstake", () => {
   it("says a stake not yet sent was withdrawn, with no transaction", async () => {
     const user = userEvent.setup();
-    route({ unstake: () => ({ verdict: "WITHDRAWN" }) });
+    route({ unstake: () => ({ verdict: "withdrawn" }) });
     render(<StakeActions />);
     await user.click(screen.getByRole("button", { name: "Unstake" }));
     await user.click(screen.getByRole("button", { name: "Unstake permanently" }));
@@ -155,7 +155,7 @@ describe("StakeActions unstake", () => {
    */
   it("says a stopped stake is released by the wallet when its cooldown ends", async () => {
     const user = userEvent.setup();
-    route({ unstake: () => ({ verdict: "STOPPED", onion_down: true }) });
+    route({ unstake: () => ({ verdict: "stopped", onion_down: true }) });
     render(<StakeActions />);
     await user.click(screen.getByRole("button", { name: "Unstake" }));
     await user.click(screen.getByRole("button", { name: "Unstake permanently" }));
@@ -181,7 +181,7 @@ describe("StakeActions unstake", () => {
 
   it("says when a stopped stake had not finished going offline", async () => {
     const user = userEvent.setup();
-    route({ unstake: () => ({ verdict: "STOPPED", onion_down: false }) });
+    route({ unstake: () => ({ verdict: "stopped", onion_down: false }) });
     render(<StakeActions />);
     await user.click(screen.getByRole("button", { name: "Unstake" }));
     await user.click(screen.getByRole("button", { name: "Unstake permanently" }));
@@ -235,7 +235,7 @@ describe("StakeActions unstake", () => {
   /** Unstaking is permanent, so keeping the stake asks the wallet nothing. */
   it("sends nothing when the user keeps the stake", async () => {
     const user = userEvent.setup();
-    route({ unstake: () => ({ verdict: "WITHDRAWN" }) });
+    route({ unstake: () => ({ verdict: "withdrawn" }) });
     render(<StakeActions />);
     await user.click(screen.getByRole("button", { name: "Unstake" }));
     await user.click(screen.getByRole("button", { name: "Keep stake" }));
