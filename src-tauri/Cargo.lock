@@ -4842,6 +4842,7 @@ dependencies = [
  "shekyl-noise",
  "shekyl-options",
  "shekyl-os-account",
+ "shekyl-owner-socket",
  "shekyl-peerlist",
  "shekyl-pow-randomx",
  "shekyl-rpc-channel",
@@ -5275,6 +5276,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "shekyl-owner-socket"
+version = "3.1.0"
+dependencies = [
+ "rustix",
+ "shekyl-os-account",
+ "socket2",
+ "tokio",
+]
+
+[[package]]
 name = "shekyl-p-host"
 version = "3.1.0"
 dependencies = [
@@ -5470,12 +5481,12 @@ dependencies = [
  "hyper",
  "hyper-util",
  "rand_core 0.6.4",
- "rustix",
  "serde",
  "serde_json",
  "shekyl-network",
  "shekyl-options",
  "shekyl-os-account",
+ "shekyl-owner-socket",
  "shekyl-rpc-channel",
  "shekyl-rpc-client",
  "shekyl-rpc-grants",
