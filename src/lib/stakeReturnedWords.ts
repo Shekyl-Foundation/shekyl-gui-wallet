@@ -10,8 +10,14 @@ export const STAKE_RETURNED_TITLE = "Stake returned";
 
 type StakeReturnedState = StakeReturnedTransfer["state"];
 
-/** The sentence under the title. `fee` is already formatted, with its unit. */
-export function stakeReturnedDetail(state: StakeReturnedState, fee: string): string {
+/**
+ * The sentence under the title. `fee` is already formatted, with its unit. `held`: the node is
+ * holding its own transactions until Tor carries them, so a pending return waits there.
+ */
+export function stakeReturnedDetail(state: StakeReturnedState, fee: string, held: boolean): string {
+  if (state === "PENDING" && held) {
+    return `Your node is holding this return until Tor carries it. It will not go out over the open network. Network fee: ${fee}.`;
+  }
   switch (state) {
     case "CONFIRMED":
       return `Your stake came back to this wallet. Network fee: ${fee}.`;

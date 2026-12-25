@@ -4,6 +4,8 @@ import { invoke } from "@tauri-apps/api/core";
 import TransactionHistory, { type HistoryQuery } from "../TransactionHistory";
 import { rejected } from "../../../test/tauri";
 import { formatSkl } from "../../../lib/format";
+import { TorContext } from "../../../context/torState";
+import type { TorRead } from "../../../types/tor";
 
 const ALL: HistoryQuery = {
   direction: undefined,
@@ -88,6 +90,41 @@ describe("TransactionHistory", () => {
     expect(screen.getAllByText(`+${formatSkl("970000000")} SKL`)).toHaveLength(2);
     expect(screen.queryByTestId("row-notice")).not.toBeInTheDocument();
     expect(container.textContent).not.toMatch(/Send it again|recipient|exit|slot|drain/i);
+  });
+
+  /**
+   * A pending return waits on the node while the node holds its own transactions, and its row
+   * says so, as a pending send's does. Red edit: count only sends as held, and the row says the
+   * stake is on its way (Bugbot on GUI #166).
+   */
+  it("shows a pending return as held on the node while Tor cannot carry it", async () => {
+    const heldRead: TorRead = { shown: true, text: "", names_clock: false, sends: "held", fixes: [] };
+    vi.mocked(invoke).mockImplementation((cmd: string) =>
+      cmd === "get_transfers"
+        ? Promise.resolve({
+            transfers: [
+              {
+                id: "g",
+                tx_hash: "g".repeat(64),
+                amount: "970000000",
+                fee: "30000",
+                direction: "STAKE_RETURNED" as const,
+                state: "PENDING" as const,
+              },
+            ],
+          })
+        : Promise.resolve(null),
+    );
+    render(
+      <TorContext.Provider value={{ read: heldRead, error: null, refresh: () => {} }}>
+        <TransactionHistory query={ALL} onLookup={() => {}} />
+      </TorContext.Provider>,
+    );
+    const detail = await screen.findByTestId("stake-returned-detail");
+    expect(detail.textContent).toBe(
+      `Your node is holding this return until Tor carries it. It will not go out over the open network. Network fee: ${formatSkl("30000")} SKL.`,
+    );
+    expect(screen.getByText("Held on your node")).toBeInTheDocument();
   });
 
   /**

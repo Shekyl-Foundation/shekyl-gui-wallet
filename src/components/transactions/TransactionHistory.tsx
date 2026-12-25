@@ -108,12 +108,12 @@ export default function TransactionHistory({
   /** Puts this row's id into the lookup field. A receive id includes its output. */
   onLookup: (id: string) => void;
 }) {
-  // Every pending send of this wallet's is shown as held for as long as
-  // the node holds its own transactions, so a Tor that drops after the
-  // send was accepted is still told (GS-F2).
+  // Every pending send of this wallet's, a returned stake's included, is
+  // shown as held for as long as the node holds its own transactions, so a
+  // Tor that drops after the send was accepted is still told (GS-F2).
   const { read: torRead } = useTor();
   const held = pendingIsHeld(sendsNow(torRead));
-  const heldNow = (tx: Transfer) => held && tx.direction === "OUTGOING" && tx.state === "PENDING";
+  const heldNow = (tx: Transfer) => held && tx.direction !== "INCOMING" && tx.state === "PENDING";
   const { direction, state, sinceHeight, attribution } = query;
   const [view, setView] = useState<HistoryView>({ kind: "loading", query });
   /**
@@ -210,7 +210,7 @@ export default function TransactionHistory({
             const arriving = tx.direction !== "OUTGOING";
             const returned =
               tx.direction === "STAKE_RETURNED"
-                ? stakeReturnedDetail(tx.state, `${formatSkl(tx.fee)} SKL`)
+                ? stakeReturnedDetail(tx.state, `${formatSkl(tx.fee)} SKL`, heldNow(tx))
                 : null;
             return (
               <div key={tx.id} className="card flex items-center gap-4 py-3">
@@ -277,10 +277,10 @@ export default function TransactionHistory({
                   <span
                     className={`text-[10px] ${statusClass(tx.state)}`}
                     title={
-                      heldNow(tx)
-                        ? HELD_TITLE
-                        : returned
-                          ? undefined
+                      returned
+                        ? undefined
+                        : heldNow(tx)
+                          ? HELD_TITLE
                           : statusTitle(
                             tx.state,
                             tx.state === "UNSPENDABLE" ? tx.unspendable_reason : undefined,
