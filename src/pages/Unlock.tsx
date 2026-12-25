@@ -180,6 +180,7 @@ export default function Unlock() {
                 onChange={(e) => setPassword(e.target.value)}
                 onKeyDown={handleKeyDown}
                 placeholder="Enter your password"
+                autoComplete="current-password"
                 autoFocus
               />
               <button

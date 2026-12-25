@@ -5766,6 +5766,7 @@ dependencies = [
  "base64 0.22.1",
  "hex",
  "libc",
+ "png",
  "proptest",
  "rand 0.8.8",
  "serde",

@@ -160,6 +160,7 @@ export default function ImportWallet() {
                     value={password}
                     onChange={(e) => setPassword(e.target.value)}
                     placeholder={`At least ${MIN_PASSWORD_LENGTH} characters`}
+                    autoComplete="new-password"
                   />
                   <button
                     type="button"

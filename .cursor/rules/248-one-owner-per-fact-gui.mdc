@@ -1,0 +1,103 @@
+---
+description: "shekyl-gui-wallet's part of one-owner-per-fact (48): the inventory of every file the GUI wallet keeps, with its kind and owner, the gate that holds it to the code, and the test that rebuilds its view."
+globs:
+  - src-tauri/src/**
+  - scripts/ci/check_fact_inventory.py
+scope: gui
+---
+
+# One owner per fact: shekyl-gui-wallet's part
+
+Estate rule [`48-one-owner-per-fact`](48-one-owner-per-fact.mdc) holds in
+every Shekyl repository that persists anything. This rule holds the part
+of it that only shekyl-gui-wallet has: the inventory of what the GUI
+wallet keeps, its gate, and the test that rebuilds its view.
+
+## What is not here
+
+The GUI wallet runs the wallet engine in its own process, so it is the
+program shekyl-core's inventory calls `wallet`. The wallet's own files
+(the `.wallet` ledger and its sibling files, the keys file, the curve
+tree, the persona scan, the serving store) and this account's channel key
+are kept by shekyl-core crates the GUI links, and their rows are in core
+rule
+[`148-one-owner-per-fact-core`](https://github.com/Shekyl-Foundation/shekyl-core/blob/dev/.cursor/rules/148-one-owner-per-fact-core.mdc).
+A second row here would be the same fact kept in two places. The node the
+GUI starts is the daemon, and its data directory is core's too.
+
+## How to read the inventory
+
+One row for each file or folder the GUI wallet's own code keeps, all of
+them in the GUI's settings directory, `shekyl-gui-wallet` in the
+per-account root (`account_root.rs`). **Kind** is one of the rule's five
+(`chain`, `view`, `record`, `secret`, `cache`) or one of the three that
+shekyl-core's inventory adds, with the same meaning:
+
+- `mixed`: the file holds more than one kind;
+- `foreign`: the store of another program that ours runs. Its owner is
+  that program; the row says what its loss costs and, in a sentence that
+  starts `Secrets of ours:`, whether any secret of ours is in it;
+- `unclassified`: none of the kinds names it as the rule is worded. The
+  last column says who decides.
+
+**Owner** is the one program that stores it. The fourth column gives a
+view's stamp; a record's reason the chain cannot supply it and what its
+loss costs (`Lost: ...`); or what fetching a cache again costs
+(`Fetching it again: ...`). The fifth lists a breach of rule 48 and the
+lane that owns its fix. **Written
+by** names the source files under `src-tauri/src` whose code writes it.
+
+Read at GUI `dev` `0295e4f`.
+
+| Subject | Kind | Owner | Stamp, or why the chain cannot supply it and what its loss costs | Breach, and the lane that owns it | Written by |
+| --- | --- | --- | --- | --- | --- |
+| `settings/gui-config.json` | record | gui | The person's choices: the wallet folder, the network, and the node on another computer (its endpoint, proxy and network). The chain holds none of them. Lost: the next start is on mainnet, with the default wallet folder and this computer's node, until the person chooses again |  | `gui_config.rs` |
+| `settings/daemon.json` | record | gui | The person's choices for the node the GUI starts: its data folder, the Tor fix they took, and whether it takes inbound clearnet connections. Lost: the node starts with its defaults until the person chooses again |  | `daemon_manager/config.rs` |
+| `settings/node-bundle-<network>.txt` | record | gui | The bundle of the node on another computer, as the person imported it, one file per network. The node's own bundle is the daemon's (core `file/daemon/rpc-channel-key`); this is the person's choice to trust that node, the copy the wallet reads that node's channel from. Lost: the wallet cannot reach that node until the person imports its bundle again |  | `remote_node.rs` |
+| `settings/shekyld.stderr` | record | gui | The error output of the node the GUI started, made anew at each start and read when the node stops, to say why. Lost: the last start's errors cannot be shown; the next start writes a new one |  | `node_launch.rs`, `daemon_manager.rs` |
+| `settings/shard-visual` | cache | gui | One PNG per shard, size and render revision, drawn from the shard's aggregate, whose authority is the chain. Checked when used, both its name and its bytes: a picture is read only under a name that is a digest of the shard's hash, its id, the size and `RENDER_REVISION`, so a changed shard or a new render reads a new name and never a stale picture; and the file leads with the picture's SHA-256, so a file too short or too long, a digest that does not match, or a picture that does not decode is a miss, drawn again over the file. The digest catches damage, not a hostile writer on the same account, who can write a matching one. Fetching it again: one render from the aggregate the page already fetched, the cost the cache spares the floor device on each view |  | `shard_visual.rs` |
+| `settings/webview` | foreign | web engine | The web view's own data folder, which the GUI makes and its window's web engine fills (`main_window.rs`): WebKitGTK (Linux, FreeBSD) keeps its cache, HSTS and storage there, and WebView2 (Windows) its browser process's data, though its view is InPrivate; on macOS the view is incognito and nothing is kept. Run by the GUI wallet. Lost: nothing of ours; the web engine starts afresh. Secrets of ours: none that our code puts there. The page stores nothing itself (no `localStorage`, `sessionStorage` or IndexedDB), the seed entry fields set `autoComplete="off"`, and the password fields name themselves as a new or current password. On Windows this holds only while WebView2 runs InPrivate: without it, WebView2's autofill could keep what is typed into a text field, seed words included, and nothing tests that InPrivate stays on |  | `main_window.rs` |
+
+## Writes that keep nothing of the GUI's
+
+Each of these writes to disk and keeps no file the GUI reads back as its
+own state.
+
+| Written by | Why it keeps nothing of the GUI's |
+| --- | --- |
+| `wallet_name.rs` | Makes the wallet folder. What goes in it is the wallet engine's, in core rule 148's rows |
+| `engine_session/mod.rs` | Makes the wallet folder before a new wallet is made in it, as `wallet_name.rs` does |
+| `multisig.rs` | Writes a signing request or a signature response to a file the person names, to carry to another signer. The GUI never reads it back as state; importing one is the person handing it in |
+| `proof_file.rs` | Writes a proof to a file the person names, to give to whoever asked for it. The GUI never reads it back as state |
+
+`gui_config.rs` also makes the wallet folder the person chose, to check it
+can be used; that write keeps nothing of the GUI's either.
+
+## The gate
+
+[`scripts/ci/check_fact_inventory.py`](../../scripts/ci/check_fact_inventory.py)
+finds every source file under `src-tauri/src` whose production code
+writes to disk (`fs::write`, `File::create`, `File::options`,
+`OpenOptions::new`, `fs::rename`, `fs::copy`, `create_dir_all`,
+`fs::create_dir`, `write_private`, and the `tokio::fs` forms; test files and `#[cfg(test)]` items are not read). It
+fails when such a file is named by no row of either table above, when a
+row names a file that writes nothing, when two rows have one subject,
+when a kind is not one this rule defines, when a record has no loss
+statement, and when a `mixed` or `unclassified` row names no lane. It
+asserts its subject (rule
+[`47-gate-subject-assertion`](47-gate-subject-assertion.mdc)): a missing
+source tree, a missing table, or fewer writing files or rows than its
+floor is a failure, not an empty pass. Its self-test plants each of those
+and requires the failure.
+
+The gate works by source file, not by file kept: a new file written from
+a source file that already has a row gets no red. Its row lands in the
+same change, and review holds that (rule 48's checklist).
+
+## The test that rebuilds a view
+
+The GUI's own code holds no view. The wallet's views (the ledger, the
+persona scan) are kept by the engine and rebuilt by core rule 148's
+tests. The shard render cache is held to the same test all the same:
+`the_render_cache_rebuilds_when_deleted` in `src-tauri/src/shard_visual.rs`
+deletes it, draws again, and gets the same picture under the same name.
