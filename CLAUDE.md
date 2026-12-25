@@ -66,7 +66,11 @@ Wallet-specific: [`225-rust-architecture`](.cursor/rules/225-rust-architecture.m
 [`252-typescript-and-react`](.cursor/rules/252-typescript-and-react.mdc),
 [`80-usability`](.cursor/rules/80-usability.mdc),
 [`81-no-protocol-knowledge`](.cursor/rules/81-no-protocol-knowledge.mdc),
-[`82-failure-mode-ux`](.cursor/rules/82-failure-mode-ux.mdc). Security:
+[`82-failure-mode-ux`](.cursor/rules/82-failure-mode-ux.mdc),
+[`48-one-owner-per-fact`](.cursor/rules/48-one-owner-per-fact.mdc) and its
+GUI part [`248-one-owner-per-fact-gui`](.cursor/rules/248-one-owner-per-fact-gui.mdc)
+(every file the wallet keeps has a kind and one owner, in an inventory the
+gate `scripts/ci/check_fact_inventory.py` holds to the code). Security:
 [`30-cryptography`](.cursor/rules/30-cryptography.mdc),
 [`35-secure-memory`](.cursor/rules/35-secure-memory.mdc),
 [`36-secret-locality`](.cursor/rules/36-secret-locality.mdc),

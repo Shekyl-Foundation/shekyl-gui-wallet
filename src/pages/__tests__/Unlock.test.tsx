@@ -58,6 +58,16 @@ function unlock(password = "fixture-password") {
 }
 
 describe("Unlock", () => {
+  // The web view's autofill is told this is the wallet's password (rule
+  // 248's web view row). Red edit: drop the attribute.
+  it("marks the password field as the current password", async () => {
+    renderGate();
+    expect(await screen.findByPlaceholderText(/enter your password/i)).toHaveAttribute(
+      "autocomplete",
+      "current-password",
+    );
+  });
+
   it("says an earlier release's file cannot open and offers a new wallet in one step", async () => {
     openWallet.mockRejectedValue({ kind: "earlier_release", message: EARLIER });
     renderGate();

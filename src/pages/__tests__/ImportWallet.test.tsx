@@ -45,6 +45,21 @@ describe("ImportWallet", () => {
     expect(screen.queryByText(/passphrase/i)).not.toBeInTheDocument();
   });
 
+  // Nothing typed here may be kept by the web view's autofill (rule 248's
+  // web view row): the phrase is off, the password is a new password.
+  // Red edit: drop either attribute.
+  it("asks the web view's autofill to keep neither the phrase nor the password", () => {
+    renderPage();
+    expect(screen.getByPlaceholderText(/24-word recovery phrase/i)).toHaveAttribute(
+      "autocomplete",
+      "off",
+    );
+    expect(screen.getByPlaceholderText(/at least 8 characters/i)).toHaveAttribute(
+      "autocomplete",
+      "new-password",
+    );
+  });
+
   it("sends the name, phrase, password, and restore height it collected", async () => {
     renderPage();
     fill({ height: "1200" });

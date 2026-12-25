@@ -224,6 +224,7 @@ export default function CreateWallet() {
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
                   placeholder="At least 8 characters"
+                  autoComplete="new-password"
                 />
                 <button
                   type="button"
@@ -254,6 +255,7 @@ export default function CreateWallet() {
                 value={confirmPassword}
                 onChange={(e) => setConfirmPassword(e.target.value)}
                 placeholder="Re-enter your password"
+                autoComplete="new-password"
               />
               {confirmPassword.length > 0 && password !== confirmPassword && (
                 <p className="text-xs text-red-400">Passwords do not match</p>

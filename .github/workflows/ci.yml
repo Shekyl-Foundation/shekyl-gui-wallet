@@ -71,6 +71,14 @@ jobs:
       - name: Rules — no vacated rule number cited or reused
         run: python3 scripts/ci/check_vacated_rule_numbers.py --repo gui
 
+      # Rule 248: every source file that writes to disk has an inventory
+      # row. It reads source text only; it builds nothing.
+      - name: Rules — fact inventory gate self-test
+        run: python3 scripts/ci/check_fact_inventory.py --selftest
+
+      - name: Rules — every writing source file has an inventory row
+        run: python3 scripts/ci/check_fact_inventory.py
+
   lint-and-test:
     name: Lint & Test
     runs-on: ubuntu-latest
