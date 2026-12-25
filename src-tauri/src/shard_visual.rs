@@ -47,6 +47,17 @@ pub(crate) const MIN_SIZE: u32 = 64;
 pub(crate) const MAX_SIZE: u32 = 512;
 pub(crate) const DEFAULT_SIZE: u32 = 192;
 
+/// Bytes of the SHA-256 that leads each kept picture: a kept file is the
+/// picture's digest, then the picture.
+const PICTURE_DIGEST_LEN: usize = 32;
+
+/// The longest kept file read back: the digest, then a picture of at most
+/// [`MAX_SIZE`] on a side at 3 bytes a pixel (8-bit RGB, as the renderer
+/// encodes it), allowed twice over for the PNG's filter bytes, chunks and
+/// stored-block overhead. A longer file is damaged and is drawn again, never
+/// read whole (rule 44).
+const MAX_KEPT_LEN: u64 = PICTURE_DIGEST_LEN as u64 + 2 * 3 * (MAX_SIZE as u64) * (MAX_SIZE as u64);
+
 /// Return the cached PNG for `cache_key` in `cache`, rendering and
 /// persisting it on miss. With no cache directory (no per-account root:
 /// [`cache_dir_in`]) the PNG is rendered and nothing is kept.
@@ -157,17 +168,58 @@ fn cache_path(dir: &Path, key: &str, size: u32) -> PathBuf {
     dir.join(format!("{key}_{size}.png"))
 }
 
+/// The kept picture for `key` at `size`, or `None` for a miss. The holder
+/// of a cache checks it when it uses it (rule 248): the name already holds
+/// the shard's hash, and the bytes are checked here. No file, a file too
+/// long or too short, a digest that does not match, or a picture that does
+/// not decode is a miss, and [`render_cached`] draws it again over the file.
+/// The digest catches damage, not a hostile writer on the same account, who
+/// can write a matching one.
 fn read_cache(dir: &Path, key: &str, size: u32) -> Result<Option<Vec<u8>>, String> {
     let path = cache_path(dir, key, size);
-    if !path.is_file() {
+    let Ok(meta) = fs::metadata(&path) else {
+        return Ok(None);
+    };
+    if !meta.is_file() || meta.len() > MAX_KEPT_LEN {
         return Ok(None);
     }
-    fs::read(&path).map(Some).map_err(|e| e.to_string())
+    let kept = fs::read(&path).map_err(|e| e.to_string())?;
+    Ok(checked_picture(&kept).map(<[u8]>::to_vec))
+}
+
+/// The picture in a kept file, when its digest matches and it decodes.
+fn checked_picture(kept: &[u8]) -> Option<&[u8]> {
+    let (digest, png) = kept.split_at_checked(PICTURE_DIGEST_LEN)?;
+    if png.is_empty() || Sha256::digest(png).as_slice() != digest {
+        return None;
+    }
+    decodes(png).then_some(png)
+}
+
+/// Whether `png` decodes as a picture no larger than [`MAX_SIZE`] on a side.
+/// The size is read from the header and bounded before the frame's buffer
+/// is made (rule 44).
+fn decodes(png: &[u8]) -> bool {
+    let Ok(mut reader) = png::Decoder::new(std::io::Cursor::new(png)).read_info() else {
+        return false;
+    };
+    let info = reader.info();
+    if info.width > MAX_SIZE || info.height > MAX_SIZE {
+        return false;
+    }
+    let Some(len) = reader.output_buffer_size() else {
+        return false;
+    };
+    let mut frame = vec![0; len];
+    reader.next_frame(&mut frame).is_ok()
 }
 
 fn write_cache(dir: &Path, key: &str, size: u32, png: &[u8]) -> Result<(), String> {
     fs::create_dir_all(dir).map_err(|e| e.to_string())?;
-    atomic_write(&cache_path(dir, key, size), png)
+    let mut kept = Vec::with_capacity(PICTURE_DIGEST_LEN + png.len());
+    kept.extend_from_slice(&Sha256::digest(png));
+    kept.extend_from_slice(png);
+    atomic_write(&cache_path(dir, key, size), &kept)
 }
 
 fn atomic_write(path: &Path, bytes: &[u8]) -> Result<(), String> {
@@ -218,13 +270,50 @@ mod tests {
             .expect("drawn and kept");
         assert_eq!(kept, drawn);
         let path = cache_path(&dir, &key, MIN_SIZE);
-        assert_eq!(fs::read(&path).expect("kept"), drawn);
-        // A second view reads the kept file, not a fresh render.
-        fs::write(&path, b"kept").unwrap();
+        assert_eq!(fs::read(&path).expect("kept"), kept_file(&drawn));
+        // A second view reads the kept file, not a fresh render: another
+        // good picture kept under this name is the one served.
+        let other = render_png(&fixture.aggregate, None, MIN_SIZE + 1).expect("another picture");
+        assert_ne!(other, drawn);
+        fs::write(&path, kept_file(&other)).unwrap();
         assert_eq!(
             render_cached(Some(&dir), &key, &fixture.aggregate, None, MIN_SIZE).unwrap(),
-            b"kept"
+            other
         );
+        fs::remove_dir_all(&base).unwrap();
+    }
+
+    /// A kept file is the picture's digest, then the picture.
+    fn kept_file(png: &[u8]) -> Vec<u8> {
+        [Sha256::digest(png).as_slice(), png].concat()
+    }
+
+    /// A damaged kept file is a miss (rule 248: a cache is checked when it
+    /// is used): junk, a picture under the wrong digest, and junk under its
+    /// own digest each return the real picture and are written over. Red
+    /// edit: return `Some(&kept[PICTURE_DIGEST_LEN..])` from
+    /// `checked_picture` without the checks: the first case serves junk.
+    #[test]
+    fn a_damaged_kept_picture_is_drawn_again() {
+        let fixture = fixtures::all().into_iter().next().expect("a fixture");
+        let key = cache_digest(&fixture.id, fixture.aggregate.shard_hash, None, MIN_SIZE);
+        let base =
+            std::env::temp_dir().join(format!("shekyl-gui-shard-damage-{}", std::process::id()));
+        let dir = base.join(CACHE_DIR_NAME);
+        let path = cache_path(&dir, &key, MIN_SIZE);
+        let real = render_png(&fixture.aggregate, None, MIN_SIZE).expect("drawn");
+        let mut wrong_digest = kept_file(&real);
+        wrong_digest[0] ^= 1;
+        let junk = vec![7u8; 40];
+
+        for damaged in [junk.clone(), wrong_digest, kept_file(&junk)] {
+            fs::create_dir_all(&dir).unwrap();
+            fs::write(&path, &damaged).unwrap();
+            let served = render_cached(Some(&dir), &key, &fixture.aggregate, None, MIN_SIZE)
+                .expect("drawn again");
+            assert_eq!(served, real);
+            assert_eq!(fs::read(&path).expect("written over"), kept_file(&real));
+        }
         fs::remove_dir_all(&base).unwrap();
     }
 

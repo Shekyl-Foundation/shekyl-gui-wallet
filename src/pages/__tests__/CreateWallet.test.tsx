@@ -174,6 +174,33 @@ describe("CreateWallet seed quiz", () => {
   });
 });
 
+describe("CreateWallet autofill", () => {
+  // Nothing typed here may be kept by the web view's autofill (rule 248's
+  // web view row): the passwords are new passwords and the quiz's words are
+  // off. Red edit: drop any one attribute.
+  it("asks the web view's autofill to keep neither the passwords nor the words", async () => {
+    await reachSeedStep();
+    fireEvent.click(screen.getByRole("button", { name: /saved my seed phrase/i }));
+    for (const input of screen.getAllByPlaceholderText(/enter word #/i)) {
+      expect(input).toHaveAttribute("autocomplete", "off");
+    }
+  });
+
+  it("marks both password fields as a new password", () => {
+    render(
+      <MemoryRouter>
+        <CreateWallet />
+      </MemoryRouter>,
+    );
+    for (const placeholder of ["At least 8 characters", "Re-enter your password"]) {
+      expect(screen.getByPlaceholderText(placeholder)).toHaveAttribute(
+        "autocomplete",
+        "new-password",
+      );
+    }
+  });
+});
+
 describe("CreateWallet testnet backup and address", () => {
   it("shows the 24 words on testnet and confirms them as words", async () => {
     await reachDoneOnTestnet();

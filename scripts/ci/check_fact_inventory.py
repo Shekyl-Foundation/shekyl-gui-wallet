@@ -11,9 +11,9 @@ its code persists. Rule 248 holds the GUI wallet's inventory. This gate holds
 it to the code, in both directions.
 
 The subjects are the source files under src-tauri/src that call a
-filesystem write: `fs::write`, `File::create`, `OpenOptions::new`,
-`fs::rename`, `fs::copy`, `create_dir_all`, `fs::create_dir` or
-`write_private`. Test code is not read: a file named `tests.rs` or
+filesystem write: `fs::write`, `File::create`, `File::options`,
+`OpenOptions::new`, `fs::rename`, `fs::copy`, `create_dir_all`,
+`fs::create_dir` or `write_private`; the `tokio::fs` forms match too. Test code is not read: a file named `tests.rs` or
 `*_tests.rs`, a file under a `tests/` directory, and every item marked
 `#[cfg(test)]`.
 
@@ -65,7 +65,7 @@ FLOOR_ROWS = 4
 
 KINDS = {"chain", "view", "record", "secret", "cache", "mixed", "foreign", "unclassified"}
 WRITE = re.compile(
-    r"\bfs::write\s*\(|\bFile::create\s*\(|\bOpenOptions::new\s*\(|\bfs::rename\s*\("
+    r"\bfs::write\s*\(|\bFile::create\s*\(|\bFile::options\s*\(|\bOpenOptions::new\s*\(|\bfs::rename\s*\("
     r"|\bfs::copy\s*\(|\bcreate_dir_all\s*\(|\bfs::create_dir\s*\(|\bwrite_private\s*\("
 )
 CFG_TEST = re.compile(r"^\s*#\[cfg\(test\)\]\s*$")
@@ -276,6 +276,8 @@ def selftest() -> int:
     cases = {
         "a writing file no row names": (
             GOOD_RULE, {**GOOD_SOURCES, "g.rs": "fn g() { fs::copy(a, b); }"}, "g.rs writes to disk"),
+        "a file opened for writing with File::options": (
+            GOOD_RULE, {**GOOD_SOURCES, "o.rs": "fn o() { File::options().write(true).open(p); }"}, "o.rs writes to disk"),
         "a test item's write is still read": (
             GOOD_RULE, {**GOOD_SOURCES, "quiet.rs": "fn q() { std::fs::write(p, b); }"}, "quiet.rs writes to disk"),
         "a row names a file that writes nothing": (
