@@ -5,6 +5,7 @@ import { ArrowUpRight, ArrowDownLeft, Tag } from "lucide-react";
 import { rowNotice, statusClass, statusLabel, statusTitle } from "../../lib/transactionStatus";
 import { atomicAmount, formatSkl } from "../../lib/format";
 import { HELD_LABEL, HELD_TITLE, pendingIsHeld, sendsNow } from "../../lib/sendWords";
+import { STAKE_RETURNED_TITLE, stakeReturnedDetail } from "../../lib/stakeReturnedWords";
 import { useTor } from "../../context/useTor";
 import { catchingUp, catchingUpWords, type CatchingUp } from "../../lib/catchingUp";
 import type {
@@ -205,22 +206,31 @@ export default function TransactionHistory({
           {transfers.map((tx) => {
             const attribution =
               tx.direction === "INCOMING" ? attributionLabel(tx.attribution) : null;
+            // A returned stake is money arriving: it reads as a receive, never as a send.
+            const arriving = tx.direction !== "OUTGOING";
+            const returned =
+              tx.direction === "STAKE_RETURNED"
+                ? stakeReturnedDetail(tx.state, `${formatSkl(tx.fee)} SKL`)
+                : null;
             return (
               <div key={tx.id} className="card flex items-center gap-4 py-3">
                 <div
                   className={`flex h-8 w-8 items-center justify-center rounded-full ${
-                    tx.direction === "INCOMING"
+                    arriving
                       ? "bg-emerald-500/20 text-emerald-400"
                       : "bg-red-500/20 text-red-400"
                   }`}
                 >
-                  {tx.direction === "INCOMING" ? (
+                  {arriving ? (
                     <ArrowDownLeft className="h-4 w-4" />
                   ) : (
                     <ArrowUpRight className="h-4 w-4" />
                   )}
                 </div>
                 <div className="flex-1">
+                  {returned && (
+                    <p className="text-sm font-medium text-purple-100">{STAKE_RETURNED_TITLE}</p>
+                  )}
                   <p className="font-mono text-xs text-purple-300">
                     {tx.tx_hash.slice(0, 16)}...
                   </p>
@@ -240,19 +250,28 @@ export default function TransactionHistory({
                       </span>
                     )}
                   </div>
-                  {rowNotice(tx.state) && (
-                    <p className="mt-1 text-xs text-orange-200" data-testid="row-notice">
-                      {rowNotice(tx.state)}
+                  {returned ? (
+                    <p
+                      className={`mt-1 text-xs ${rowNotice(tx.state) ? "text-orange-200" : "text-purple-300"}`}
+                      data-testid="stake-returned-detail"
+                    >
+                      {returned}
                     </p>
+                  ) : (
+                    rowNotice(tx.state) && (
+                      <p className="mt-1 text-xs text-orange-200" data-testid="row-notice">
+                        {rowNotice(tx.state)}
+                      </p>
+                    )
                   )}
                 </div>
                 <div className="text-right">
                   <p
                     className={`text-sm font-semibold ${
-                      tx.direction === "INCOMING" ? "text-emerald-400" : "text-red-400"
+                      arriving ? "text-emerald-400" : "text-red-400"
                     }`}
                   >
-                    {tx.direction === "INCOMING" ? "+" : "-"}
+                    {arriving ? "+" : "-"}
                     {formatSkl(tx.amount)} SKL
                   </p>
                   <span
@@ -260,7 +279,9 @@ export default function TransactionHistory({
                     title={
                       heldNow(tx)
                         ? HELD_TITLE
-                        : statusTitle(
+                        : returned
+                          ? undefined
+                          : statusTitle(
                             tx.state,
                             tx.state === "UNSPENDABLE" ? tx.unspendable_reason : undefined,
                           )

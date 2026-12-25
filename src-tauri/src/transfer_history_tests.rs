@@ -464,6 +464,100 @@ fn no_fold_keeps_one_row_per_output() {
     assert_ne!(rows[0].id, rows[1].id);
 }
 
+/// A stake coming back: the send the wallet makes on its own from a stake's
+/// keys (slot 3) to its own address, confirmed at `height`.
+fn stake_return(height: u64, fee: u64, payments: &[u64]) -> SendRecord {
+    SendRecord {
+        signer: KeySet::ExitSlot(3),
+        ..sample_record(
+            SendState::Confirmed {
+                height: BlockHeight::from_raw(height),
+            },
+            fee,
+            payments,
+        )
+    }
+}
+
+#[test]
+fn a_returned_stake_is_one_row_of_what_arrived() {
+    let returned = [0xD0; 32];
+    let paid = [0x11; 32];
+    let mut journal = BTreeMap::new();
+    // Two payments to the wallet's own address and no change, as a return
+    // is built: 470 + 500 arrive, 30 went to the network.
+    journal.insert(returned, stake_return(60, 30, &[470, 500]));
+    journal.insert(
+        paid,
+        sample_record(
+            SendState::Confirmed {
+                height: BlockHeight::from_raw(60),
+            },
+            5,
+            &[100],
+        ),
+    );
+    let facts = vec![
+        incoming(0xD0, 470, 60, 0, false, false),
+        incoming(0xD0, 500, 60, 1, false, false),
+        // An ordinary send's change stays a receive of its own.
+        incoming(0x11, 40, 60, 1, false, false),
+        incoming(0x33, 9, 61, 0, false, false),
+    ];
+
+    let rows = merge_transfer_history(facts, &journal).expect("merge");
+    let returned_hex = hex::encode(returned);
+    let of_return: Vec<&TransferRow> = rows.iter().filter(|r| r.tx_hash == returned_hex).collect();
+    assert_eq!(
+        of_return.len(),
+        1,
+        "the return's own outputs are not shown again: {rows:?}"
+    );
+    let stake = of_return[0];
+    assert_eq!(stake.direction, TransferDirection::StakeReturned);
+    assert_eq!(stake.amount.to_atomic_units().to_raw(), 970, "what arrived");
+    assert_eq!(stake.fee.to_atomic_units().to_raw(), 30);
+    assert_eq!(stake.state, TransferState::Confirmed);
+    assert_eq!(stake.block_height, Some(60));
+    assert_eq!(stake.id, returned_hex);
+    assert_eq!(stake.attribution, None);
+    assert_eq!(
+        rows.len(),
+        4,
+        "the send, its change and the other receive stay"
+    );
+    assert_eq!(
+        rows.iter()
+            .filter(|r| r.direction == TransferDirection::Outgoing)
+            .count(),
+        1
+    );
+}
+
+#[test]
+fn the_received_filter_keeps_a_returned_stake_and_no_send_filter_does() {
+    let stake = row(TransferDirection::StakeReturned, TransferState::Confirmed);
+    let sent = row(TransferDirection::Outgoing, TransferState::Confirmed);
+    let filter = |direction| TransferFilter {
+        direction: Some(direction),
+        ..TransferFilter::default()
+    };
+    assert!(filter(TransferDirection::Incoming).keeps(&stake));
+    assert!(filter(TransferDirection::StakeReturned).keeps(&stake));
+    assert!(!filter(TransferDirection::Outgoing).keeps(&stake));
+    assert!(!filter(TransferDirection::Incoming).keeps(&sent));
+    assert!(!filter(TransferDirection::StakeReturned).keeps(&sent));
+    let by_request = TransferFilter {
+        attribution: Some(ReceiveAttributionKind::Unattributed),
+        ..TransferFilter::default()
+    };
+    assert!(!by_request.keeps(&stake));
+    assert_eq!(
+        serde_json::to_value(TransferDirection::StakeReturned).unwrap(),
+        "STAKE_RETURNED"
+    );
+}
+
 #[test]
 fn newest_first_is_reverse_of_wallet_rpc_order() {
     let mut journal = BTreeMap::new();

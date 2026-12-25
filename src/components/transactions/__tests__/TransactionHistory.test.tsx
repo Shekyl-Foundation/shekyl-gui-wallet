@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { invoke } from "@tauri-apps/api/core";
 import TransactionHistory, { type HistoryQuery } from "../TransactionHistory";
 import { rejected } from "../../../test/tauri";
+import { formatSkl } from "../../../lib/format";
 
 const ALL: HistoryQuery = {
   direction: undefined,
@@ -54,6 +55,39 @@ describe("TransactionHistory", () => {
     ]);
     expect(lines[2].textContent).not.toMatch(/never reached the chain|was not paid|Send it again/);
     expect(screen.queryByText(/spendable again/i)).not.toBeInTheDocument();
+  });
+
+  /**
+   * A stake that came back reads as money arriving, under its own title, with what arrived and
+   * the fee: never as a send, and never with a send's "send it again". A return that did not
+   * reach the chain says the stake is still the user's. Nothing on the page names how the return
+   * is made. Red edits: show the row as a send (the "-" sign and the send's notice come back);
+   * give a failed return the send's notice, and it fails.
+   */
+  it("shows a returned stake as money arriving, in its own words, and a failed one as still the user's", async () => {
+    const stake = (id: string, state: "CONFIRMED" | "FAILED") => ({
+      id,
+      tx_hash: id.repeat(64).slice(0, 64),
+      amount: "970000000",
+      fee: "30000",
+      direction: "STAKE_RETURNED" as const,
+      state,
+    });
+    vi.mocked(invoke).mockImplementation((cmd: string) =>
+      cmd === "get_transfers"
+        ? Promise.resolve({ transfers: [stake("e", "CONFIRMED"), stake("f", "FAILED")] })
+        : Promise.resolve(null),
+    );
+    const { container } = render(<TransactionHistory query={ALL} onLookup={() => {}} />);
+    const details = await screen.findAllByTestId("stake-returned-detail");
+    expect(screen.getAllByText("Stake returned")).toHaveLength(2);
+    expect(details.map((line) => line.textContent)).toEqual([
+      `Your stake came back to this wallet. Network fee: ${formatSkl("30000")} SKL.`,
+      "This return did not reach the chain. Your stake is still yours, and the wallet sends it back again on its own.",
+    ]);
+    expect(screen.getAllByText(`+${formatSkl("970000000")} SKL`)).toHaveLength(2);
+    expect(screen.queryByTestId("row-notice")).not.toBeInTheDocument();
+    expect(container.textContent).not.toMatch(/Send it again|recipient|exit|slot|drain/i);
   });
 
   /**

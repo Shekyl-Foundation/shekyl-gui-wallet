@@ -4,7 +4,12 @@
  * decimal strings; format with `formatSkl`.
  */
 
-export type TransferDirection = "INCOMING" | "OUTGOING";
+/**
+ * The contract's `Transfer.direction`, and `STAKE_RETURNED`, which it does not have yet: a stake
+ * coming back to this wallet, the send the wallet makes on its own from the stake's keys to its
+ * own address. As a filter, `INCOMING` keeps it too.
+ */
+export type TransferDirection = "INCOMING" | "OUTGOING" | "STAKE_RETURNED";
 
 /** `Transfer.state`. Every arm the projection emits has its own label. */
 export type TransferState =
@@ -70,8 +75,17 @@ export type OutgoingTransfer = TransferShared & {
   state: Exclude<TransferState, "UNSPENDABLE">;
 };
 
+/**
+ * A stake that came back. `amount` is what arrived, after `fee`; its outputs are not listed again
+ * as receives. Its states are a send's: it is on its way, landed, or did not reach the chain.
+ */
+export type StakeReturnedTransfer = TransferShared & {
+  direction: "STAKE_RETURNED";
+  state: Exclude<TransferState, "UNSPENDABLE" | "SPENT">;
+};
+
 /** A row the projection can emit. */
-export type Transfer = IncomingTransfer | OutgoingTransfer;
+export type Transfer = IncomingTransfer | OutgoingTransfer | StakeReturnedTransfer;
 
 /** `get_transfers` result. */
 export interface Transfers {
