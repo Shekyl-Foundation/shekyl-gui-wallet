@@ -188,6 +188,27 @@ describe("Settings → Network", () => {
     expect(vi.mocked(invoke)).not.toHaveBeenCalled();
   });
 
+  // A fix taken outside the wallet (shekyl-core #2056) is core's sentence
+  // alone: the wallet cannot install a system package or upgrade itself.
+  // Red edit: render the act button for every fix: the button count fails.
+  it("shows a fix taken outside the wallet in core's words, with no act", () => {
+    const outside: OfferedFix[] = [
+      {
+        keyword: "system-package",
+        sentence: "Install or upgrade this system's Tor package, or name a Tor that passes its check.",
+      },
+      { keyword: "upgrade-shekyl", sentence: "Upgrade Shekyl when a release updates the bundled Tor." },
+      { keyword: "clearnet-only", sentence: "Or turn Tor off and send over the open network." },
+    ];
+    withTor(read("held", { fixes: outside }), <TorSettings inForce={null} onChanged={() => {}} />);
+    const items = screen.getAllByRole("listitem");
+    expect(items.map((li) => li.querySelector("p")?.textContent)).toEqual(
+      outside.map((f) => f.sentence),
+    );
+    expect(items.map((li) => li.querySelectorAll("button").length)).toEqual([0, 0, 1]);
+    expect(screen.getByRole("button", { name: "Turn Tor off" })).toBeInTheDocument();
+  });
+
   it("offers no fix the read does not", () => {
     withTor(read("held"), <TorSettings inForce={null} onChanged={() => {}} />);
     expect(screen.queryByTestId("tor-fixes")).toBeNull();

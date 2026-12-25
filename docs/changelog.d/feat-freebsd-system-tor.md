@@ -1,0 +1,1 @@
+- **Two Tor fixes the person takes outside the wallet.** A node's Tor read can now offer installing or upgrading the system's Tor package (FreeBSD) and upgrading Shekyl when a release updates the bundled Tor. Settings → Network shows each in the node's own words, with no button: the wallet cannot install a package or upgrade itself. Paired with shekyl-core #2056.

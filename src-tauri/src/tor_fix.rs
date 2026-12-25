@@ -153,7 +153,11 @@ mod tests {
     }
 
     /// The settings file keeps a fix by core's keyword, and a file written
-    /// before fixes existed reads as none.
+    /// before fixes existed reads as none. Every fix core knows is either
+    /// kept here or one the person takes outside the wallet, which the page
+    /// shows in core's words with no act (Rick, 2026-12-24, shekyl-core
+    /// #2056). Red edit: add a keyword to core's `Fix`: the last assertion
+    /// fails until the wallet says which it is.
     #[test]
     fn a_fix_is_kept_by_core_s_keyword() {
         for fix in [
@@ -176,10 +180,25 @@ mod tests {
                 fix.keyword()
             );
         }
+        // Taken outside the wallet: install or upgrade the system's Tor
+        // package, or upgrade Shekyl. `src/types/tor.ts` names the same two.
+        let outside = ["system-package", "upgrade-shekyl"];
+        let core_fixes = shekyl_tor_status::Fix::known();
+        let mut known: Vec<&str> = core_fixes.iter().map(|k| k.keyword()).collect();
+        known.sort_unstable();
+        let mut sorted: Vec<&str> = [
+            "restore-managed",
+            "operator",
+            "clearnet-on",
+            "clearnet-only",
+        ]
+        .into_iter()
+        .chain(outside)
+        .collect();
+        sorted.sort_unstable();
         assert_eq!(
-            shekyl_tor_status::Fix::known().len(),
-            4,
-            "core's fixes changed: the wallet's settings keep each by name"
+            known, sorted,
+            "core's fixes changed: say whether the wallet keeps each or shows its words only"
         );
     }
 }
