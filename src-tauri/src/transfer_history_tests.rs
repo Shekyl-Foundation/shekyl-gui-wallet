@@ -6,7 +6,7 @@
 //! Unit tests for [`super`]: the history projection and its filters.
 
 use super::*;
-use shekyl_engine_state::{SendDestination, SendRecipient, SendState, WatchOrigin};
+use shekyl_engine_state::{KeySet, SendDestination, SendRecipient, SendState, WatchOrigin};
 
 fn row(direction: TransferDirection, state: TransferState) -> TransferRow {
     TransferRow {
@@ -195,6 +195,7 @@ fn outgoing_rows_carry_no_attribution_key_and_incoming_rows_do() {
 
 fn sample_record(state: SendState, fee: u64, amounts: &[u64]) -> SendRecord {
     SendRecord {
+        signer: KeySet::Principal,
         dispatched_at_height: BlockHeight::from_raw(10),
         reference_height: BlockHeight::from_raw(10),
         fee,
@@ -319,6 +320,7 @@ fn outgoing_out_of_view_is_unwatched_not_dropped() {
 #[test]
 fn outgoing_rejects_overflowing_recipient_sum() {
     let bad = SendRecord {
+        signer: KeySet::Principal,
         dispatched_at_height: BlockHeight::from_raw(1),
         reference_height: BlockHeight::from_raw(1),
         fee: 0,
@@ -497,6 +499,7 @@ fn merge_fails_when_any_journal_row_overflows() {
     journal.insert(
         [0x01; 32],
         SendRecord {
+            signer: KeySet::Principal,
             dispatched_at_height: BlockHeight::from_raw(1),
             reference_height: BlockHeight::from_raw(1),
             fee: 0,
