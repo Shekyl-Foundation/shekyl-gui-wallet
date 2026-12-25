@@ -228,7 +228,7 @@ mod tests {
         fs::remove_dir_all(&base).unwrap();
     }
 
-    /// The render cache is a view (rule 248): deleting it loses nothing,
+    /// The render cache is a cache (rule 248): deleting it loses nothing,
     /// and the next view keeps the same picture under the same name. Red
     /// edit: put the time in `cache_digest`, so a deleted
     /// cache comes back under another name: the path assertion fails.

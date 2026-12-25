@@ -5,7 +5,7 @@
 # BSD-3-Clause
 """Every source file that writes to disk has an inventory row.
 
-Rule 48 (one owner per fact) says every persisted field is one of four kinds
+Rule 48 (one owner per fact) says every persisted field is one of five kinds
 and has one owner, and that each repository keeps an inventory held to what
 its code persists. Rule 248 holds the GUI wallet's inventory. This gate holds
 it to the code, in both directions.
@@ -24,8 +24,11 @@ The gate fails when:
   - a source file writes to disk and no row names it;
   - a row names a source file that does not exist or writes nothing;
   - two inventory rows have one subject;
-  - a row's kind is not one of the rule's four, `mixed` or `unclassified`;
-  - a `record` row has no loss statement;
+  - a row's kind is not one of the rule's five, `mixed`, `foreign` or
+    `unclassified`;
+  - a `record` row has no loss statement, a `cache` row does not say what
+    fetching it again costs, or a `foreign` row does not say whether a
+    secret of ours is in it;
   - a `mixed` or `unclassified` row names no lane that owns it;
   - src-tauri/src is missing, either table is missing, or the read finds
     fewer writing files or rows than its floor: an inventory held to
@@ -60,7 +63,7 @@ SOURCE = "src-tauri/src"
 FLOOR_WRITERS = 6
 FLOOR_ROWS = 4
 
-KINDS = {"chain", "view", "record", "secret", "mixed", "unclassified"}
+KINDS = {"chain", "view", "record", "secret", "cache", "mixed", "foreign", "unclassified"}
 WRITE = re.compile(
     r"\bfs::write\s*\(|\bFile::create\s*\(|\bOpenOptions::new\s*\(|\bfs::rename\s*\("
     r"|\bfs::copy\s*\(|\bcreate_dir_all\s*\(|\bfs::create_dir\s*\(|\bwrite_private\s*\("
@@ -186,6 +189,10 @@ def check(root: str) -> list[str]:
             errors.append(f"{subject}: kind `{kind}` is not one of {sorted(KINDS)}")
         if kind == "record" and "Lost" not in stamp:
             errors.append(f"{subject}: a record states what its loss costs (`Lost: ...`)")
+        if kind == "cache" and "Fetching it again:" not in stamp:
+            errors.append(f"{subject}: a cache states what fetching it again costs (`Fetching it again: ...`)")
+        if kind == "foreign" and "Secrets of ours:" not in stamp:
+            errors.append(f"{subject}: a foreign store says whether a secret of ours is in it (`Secrets of ours: ...`)")
         if kind in {"mixed", "unclassified"} and "lane" not in breach.lower():
             errors.append(f"{subject}: a `{kind}` row names the lane that owns it")
         files = named_files(written)
@@ -226,6 +233,8 @@ GOOD_RULE = f"""# planted
 | `b` | view | gui | stamp | | `b.rs` |
 | `c` | unclassified | gui | x | Rick's ruling, then the GUI lane | `c.rs` |
 | `d` | record | gui | Lost: again | | `d.rs`, `e.rs` |
+| `g` | cache | gui | Fetching it again: one read | | `a.rs` |
+| `h` | foreign | web engine | Lost: its own state. Secrets of ours: none | | `b.rs` |
 
 {NOTHING_HEADER}
 | --- | --- |
@@ -274,9 +283,13 @@ def selftest() -> int:
         "two rows, one subject": (
             GOOD_RULE.replace("| `b` | view", "| `a` | view"), GOOD_SOURCES, "two inventory rows"),
         "a kind the rule does not define": (
-            GOOD_RULE.replace("| view |", "| cache |"), GOOD_SOURCES, "kind `cache`"),
+            GOOD_RULE.replace("| view |", "| scratch |"), GOOD_SOURCES, "kind `scratch`"),
         "a record with no loss statement": (
             GOOD_RULE.replace("Lost: nothing", "kept"), GOOD_SOURCES, "loss costs"),
+        "a cache with no fetch cost": (
+            GOOD_RULE.replace("Fetching it again: one read", "kept"), GOOD_SOURCES, "fetching it again costs"),
+        "a foreign store with no word on our secrets": (
+            GOOD_RULE.replace(". Secrets of ours: none", ""), GOOD_SOURCES, "a secret of ours"),
         "an unclassified row with no lane": (
             GOOD_RULE.replace("Rick's ruling, then the GUI lane", "open"), GOOD_SOURCES, "names the lane"),
         "no inventory table": (
