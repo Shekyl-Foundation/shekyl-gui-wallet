@@ -6,10 +6,25 @@
 /** What happens to a transaction this wallet sends through the node now. */
 export type Sends = "hidden" | "held" | "open-network" | "offline" | "unknown" | "withheld";
 
+/** A fix the person takes in the wallet: its act is a button beside core's words. */
+export type ActFixKeyword = "restore-managed" | "operator" | "clearnet-on" | "clearnet-only";
+
+/**
+ * A fix the person takes outside the wallet (shekyl-core #2056): install or
+ * upgrade the system's Tor package, or upgrade Shekyl. Core's words say
+ * what to do, and the wallet shows them with no act.
+ */
+export type OutsideFixKeyword = "system-package" | "upgrade-shekyl";
+
 /** A fix the node's read offers, by core's keyword and in core's words. */
 export interface OfferedFix {
-  keyword: "restore-managed" | "operator" | "clearnet-on" | "clearnet-only";
+  keyword: ActFixKeyword | OutsideFixKeyword;
   sentence: string;
+}
+
+/** Whether the wallet has an act for this fix. */
+export function isActFix(keyword: OfferedFix["keyword"]): keyword is ActFixKeyword {
+  return keyword !== "system-package" && keyword !== "upgrade-shekyl";
 }
 
 export interface TorRead {

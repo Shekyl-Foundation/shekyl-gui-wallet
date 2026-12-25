@@ -2,7 +2,7 @@ import { useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { open as openDialog } from "@tauri-apps/plugin-dialog";
 import { useTor } from "../context/useTor";
-import type { OfferedFix, TorFix } from "../types/tor";
+import { isActFix, type ActFixKeyword, type TorFix } from "../types/tor";
 
 interface TorSettingsProps {
   /** The fix in force, from the wallet's settings; `null` is the bundled Tor. */
@@ -26,7 +26,7 @@ function inForceWords(fix: TorFix): string {
 }
 
 /** What the act for each offered fix is called. The consequence beside it is core's sentence. */
-const ACT: Record<OfferedFix["keyword"], string> = {
+const ACT: Record<ActFixKeyword, string> = {
   "restore-managed": "Choose a Tor program…",
   operator: "Use my own Tor",
   "clearnet-on": "Turn clearnet on",
@@ -39,7 +39,9 @@ const ACT: Record<OfferedFix["keyword"], string> = {
  * GS-F7).
  *
  * The fixes are the person's acts: exactly the ones in the read, in its
- * order, each beside core's sentence for it, none pre-selected. Taking one
+ * order, each beside core's sentence for it, none pre-selected. A fix
+ * taken outside the wallet (the system's Tor package, a Shekyl upgrade) is
+ * core's sentence alone, with no button. Taking one
  * is kept in the wallet's settings and the node is started again with it.
  * The wallet does not judge a value; the node's refusal is shown in its own
  * words.
@@ -70,7 +72,7 @@ export default function TorSettings({ inForce, onChanged }: TorSettingsProps) {
     }
   }
 
-  async function take(keyword: OfferedFix["keyword"]) {
+  async function take(keyword: ActFixKeyword) {
     switch (keyword) {
       case "restore-managed": {
         let chosen: string | string[] | null;
@@ -124,13 +126,13 @@ export default function TorSettings({ inForce, onChanged }: TorSettingsProps) {
 
       {fixes.length > 0 && (
         <ul className="space-y-2" data-testid="tor-fixes">
-          {fixes.map((fix) => (
+          {fixes.map(({ keyword, sentence }) => (
             <li
-              key={fix.keyword}
+              key={keyword}
               className="space-y-1 rounded border border-purple-600/40 p-2 text-xs text-purple-200"
             >
-              <p>{fix.sentence}</p>
-              {fix.keyword === "operator" && (
+              <p>{sentence}</p>
+              {keyword === "operator" && (
                 <label className="block space-y-1">
                   <span className="text-purple-300">Your Tor’s SOCKS address</span>
                   <input
@@ -142,14 +144,16 @@ export default function TorSettings({ inForce, onChanged }: TorSettingsProps) {
                   />
                 </label>
               )}
-              <button
-                type="button"
-                className="btn btn-ghost text-xs"
-                disabled={working}
-                onClick={() => void take(fix.keyword)}
-              >
-                {ACT[fix.keyword]}
-              </button>
+              {isActFix(keyword) && (
+                <button
+                  type="button"
+                  className="btn btn-ghost text-xs"
+                  disabled={working}
+                  onClick={() => void take(keyword)}
+                >
+                  {ACT[keyword]}
+                </button>
+              )}
             </li>
           ))}
         </ul>
