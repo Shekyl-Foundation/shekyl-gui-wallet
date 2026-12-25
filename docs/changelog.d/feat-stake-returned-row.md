@@ -5,5 +5,5 @@
   row, "Stake returned", showing what arrived and the network fee. The
   Received filter keeps it, and the Sent filter does not. A return that
   did not reach the chain says the stake is still the user's and that the
-  wallet sends it back again on its own; it never asks the user to send
-  anything again. Builds on shekyl-core #2060.
+  wallet sends it back again on its own while it is open; it never asks
+  the user to send anything again. Builds on shekyl-core #2060.

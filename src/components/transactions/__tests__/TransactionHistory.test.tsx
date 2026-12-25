@@ -85,7 +85,7 @@ describe("TransactionHistory", () => {
     expect(screen.getAllByText("Stake returned")).toHaveLength(2);
     expect(details.map((line) => line.textContent)).toEqual([
       `Your stake came back to this wallet. Network fee: ${formatSkl("30000")} SKL.`,
-      "This return did not reach the chain. Your stake is still yours, and the wallet sends it back again on its own.",
+      "This return did not reach the chain. Your stake is still yours, and the wallet sends it back again on its own while it is open.",
     ]);
     expect(screen.getAllByText(`+${formatSkl("970000000")} SKL`)).toHaveLength(2);
     expect(screen.queryByTestId("row-notice")).not.toBeInTheDocument();
