@@ -330,7 +330,8 @@ mod tests {
         let dir = base.join(CACHE_DIR_NAME);
         let path = cache_path(&dir, &key, MIN_SIZE);
 
-        render_cached(Some(&dir), &key, &fixture.aggregate, None, MIN_SIZE).expect("kept");
+        let first =
+            render_cached(Some(&dir), &key, &fixture.aggregate, None, MIN_SIZE).expect("kept");
         let before = fs::read(&path).expect("kept");
         fs::remove_dir_all(&dir).unwrap();
 
@@ -338,7 +339,7 @@ mod tests {
         assert_eq!(cache_path(&dir, &key_again, MIN_SIZE), path);
         let drawn = render_cached(Some(&dir), &key_again, &fixture.aggregate, None, MIN_SIZE)
             .expect("drawn again");
-        assert_eq!(drawn, before);
+        assert_eq!(drawn, first);
         assert_eq!(fs::read(&path).expect("kept again"), before);
         fs::remove_dir_all(&base).unwrap();
     }
