@@ -227,4 +227,30 @@ mod tests {
         );
         fs::remove_dir_all(&base).unwrap();
     }
+
+    /// The render cache is a view (rule 248): deleting it loses nothing,
+    /// and the next view keeps the same picture under the same name. Red
+    /// edit: put the time in `cache_digest`, so a deleted
+    /// cache comes back under another name: the path assertion fails.
+    #[test]
+    fn the_render_cache_rebuilds_when_deleted() {
+        let fixture = fixtures::all().into_iter().next().expect("a fixture");
+        let key = cache_digest(&fixture.id, fixture.aggregate.shard_hash, None, MIN_SIZE);
+        let base =
+            std::env::temp_dir().join(format!("shekyl-gui-shard-rebuild-{}", std::process::id()));
+        let dir = base.join(CACHE_DIR_NAME);
+        let path = cache_path(&dir, &key, MIN_SIZE);
+
+        render_cached(Some(&dir), &key, &fixture.aggregate, None, MIN_SIZE).expect("kept");
+        let before = fs::read(&path).expect("kept");
+        fs::remove_dir_all(&dir).unwrap();
+
+        let key_again = cache_digest(&fixture.id, fixture.aggregate.shard_hash, None, MIN_SIZE);
+        assert_eq!(cache_path(&dir, &key_again, MIN_SIZE), path);
+        let drawn = render_cached(Some(&dir), &key_again, &fixture.aggregate, None, MIN_SIZE)
+            .expect("drawn again");
+        assert_eq!(drawn, before);
+        assert_eq!(fs::read(&path).expect("kept again"), before);
+        fs::remove_dir_all(&base).unwrap();
+    }
 }
