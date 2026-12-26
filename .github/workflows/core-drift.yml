@@ -166,7 +166,7 @@ jobs:
           git -C shekyl-core show FETCH_HEAD:.cursor/rules/ESTATE_MANIFEST > "$RUNNER_TEMP/core-dev-estate-manifest"
           echo "shekyl-core dev at $(git -C shekyl-core rev-parse FETCH_HEAD)"
           cd gui
-          python3 scripts/ci/check_estate_manifest.py --against "$RUNNER_TEMP/core-dev-estate-manifest"
+          python3 scripts/ci/check_estate_manifest.py --repo gui --against "$RUNNER_TEMP/core-dev-estate-manifest"
 
       - name: Install Linux system dependencies
         run: |
