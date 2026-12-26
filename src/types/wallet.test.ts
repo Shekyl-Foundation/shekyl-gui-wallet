@@ -10,12 +10,12 @@ import {
 } from "./wallet";
 
 function handle(network: WalletNetwork): WalletHandle {
-  return { name: "alice", capability: "FULL", network };
+  return { name: "alice", capability: "full", network };
 }
 
 const phrase = Array.from({ length: 24 }, (_, i) => `word${i + 1}`).join(" ");
 const raw = "ab".repeat(32);
-const NETWORKS = ["MAINNET", "TESTNET", "STAGENET"] as const;
+const NETWORKS = ["mainnet", "testnet", "stagenet"] as const;
 
 function wire(network: WalletNetwork, partial: Partial<CreatedWalletWire>): CreatedWalletWire {
   return { wallet: handle(network), restore_height: 0, ...partial };
@@ -64,7 +64,7 @@ describe("createdWalletFromWire", () => {
   it("refuses a phrase that is not 24 words", () => {
     const twelve = phrase.split(" ").slice(0, 12).join(" ");
     for (const mnemonic of ["only one", twelve, `${phrase} extra`]) {
-      expect(() => createdWalletFromWire(wire("MAINNET", { mnemonic }))).toThrow(
+      expect(() => createdWalletFromWire(wire("mainnet", { mnemonic }))).toThrow(
         CREATED_WALLET_BACKUP_UNUSABLE,
       );
     }

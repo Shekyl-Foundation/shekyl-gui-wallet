@@ -36,7 +36,7 @@ use crate::{engine_session, gui_config};
 use shekyl_engine_core::Network;
 
 /// The networks a wallet can be on: the wallet contract's three
-/// (`wallet_rpc.yaml`, `MAINNET` / `TESTNET` / `STAGENET`). Core's
+/// (`wallet_rpc.yaml`, `mainnet` / `testnet` / `stagenet`). Core's
 /// [`Network`] also has regtest, whose row alone serves the test levers
 /// (NI-R6) and which no wallet contract names, so this type stays the
 /// contract's and maps to core's in [`NetworkType::network`], the one

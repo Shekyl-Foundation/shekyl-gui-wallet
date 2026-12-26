@@ -123,15 +123,15 @@ const HELD_ADVICE = "Nothing was sent. Confirm to try again, or cancel to releas
  */
 const HELD_ADVICE_BY_CAUSE = new Map<unknown, string>([
   [
-    "stale_root",
+    "stale-root",
     "Nothing was sent. Wait until the top of the wallet says Synced, then confirm again, or cancel to release the funds.",
   ],
   [
-    "reference_too_recent",
+    "reference-too-recent",
     "Nothing was sent. Wait a few minutes, then confirm again, or cancel to release the funds.",
   ],
   [
-    "reference_not_found",
+    "reference-unknown",
     "Nothing was sent. Your node may be behind: wait until it has caught up, then confirm again, or cancel to release the funds.",
   ],
 ]);
@@ -164,7 +164,7 @@ export function submitFailureWords(e: unknown): string {
       return `${sentence(e.message)} ${IN_FLIGHT_ADVICE}`;
     case "gone":
       if (e.code !== "SUBMIT_REJECTED") return sendErrorMessage(e);
-      return `${sentence(e.message)} ${cause === "double_spend_conflict" ? SPENT_ELSEWHERE_ADVICE : REFUSED_ADVICE}`;
+      return `${sentence(e.message)} ${cause === "double-spend-conflict" ? SPENT_ELSEWHERE_ADVICE : REFUSED_ADVICE}`;
   }
 }
 

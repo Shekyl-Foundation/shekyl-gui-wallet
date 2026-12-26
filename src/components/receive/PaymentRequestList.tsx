@@ -12,17 +12,17 @@ import type {
 } from "../../types/receiving";
 
 const FILTERS: readonly { filter: PaymentRequestFilter; label: string }[] = [
-  { filter: "ALL", label: "All" },
-  { filter: "PENDING", label: "Pending" },
-  { filter: "MATCHED", label: "Paid" },
+  { filter: "all", label: "All" },
+  { filter: "pending", label: "Pending" },
+  { filter: "matched", label: "Paid" },
 ];
 
 /** How each contract state reads; every arm distinct (rule 82). */
 const STATE_META: Record<PaymentRequestState, { label: string; className: string }> = {
-  PENDING: { label: "Awaiting payment", className: "text-amber-300" },
-  MATCHED: { label: "Paid", className: "text-emerald-300" },
-  EXPIRED: { label: "Expired", className: "text-purple-400" },
-  CANCELLED: { label: "Cancelled", className: "text-purple-400" },
+  "pending": { label: "Awaiting payment", className: "text-amber-300" },
+  "matched": { label: "Paid", className: "text-emerald-300" },
+  "expired": { label: "Expired", className: "text-purple-400" },
+  "cancelled": { label: "Cancelled", className: "text-purple-400" },
 };
 
 /**
@@ -54,7 +54,7 @@ function whenLabel(unixSeconds: number): string {
 }
 
 export default function PaymentRequestList({ version, onShowLink }: PaymentRequestListProps) {
-  const [filter, setFilter] = useState<PaymentRequestFilter>("ALL");
+  const [filter, setFilter] = useState<PaymentRequestFilter>("all");
   const [load, setLoad] = useState<RequestsLoad>({ kind: "loading" });
 
   function chooseFilter(next: PaymentRequestFilter) {
@@ -140,13 +140,13 @@ export default function PaymentRequestList({ version, onShowLink }: PaymentReque
                   <p className="text-[10px] text-purple-400">
                     {whenLabel(request.created_at)}
                     {request.expiry !== undefined &&
-                      request.state === "PENDING" &&
+                      request.state === "pending" &&
                       ` · expires ${whenLabel(request.expiry)}`}
                   </p>
                 </div>
                 <span className="font-mono text-gold-400">{formatSkl(request.amount, SKL_DECIMALS)} SKL</span>
                 <span className={`w-28 text-right ${meta.className}`}>{meta.label}</span>
-                {request.state === "PENDING" && (
+                {request.state === "pending" && (
                   <button
                     type="button"
                     onClick={() => onShowLink(request)}

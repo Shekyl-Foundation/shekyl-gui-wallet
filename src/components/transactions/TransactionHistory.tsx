@@ -51,18 +51,18 @@ function sameQuery(left: HistoryQuery, right: HistoryQuery): boolean {
   );
 }
 
-/** How a receive's attribution reads on its row. `UNATTRIBUTED` shows nothing. */
+/** How a receive's attribution reads on its row. `unattributed` shows nothing. */
 function attributionLabel(attribution: ReceiveAttribution): string | null {
   switch (attribution.kind) {
-    case "MATCHED":
+    case "matched":
       return `Request ${attribution.request_id}`;
-    case "MANUAL_MATCH":
+    case "manual-match":
       return `Request ${attribution.request_id} (matched by you)`;
-    case "LABEL_UNKNOWN":
+    case "label-unknown":
       return "Unrecognised payment reference";
-    case "DISPUTED":
+    case "disputed":
       return "Disputed";
-    case "UNATTRIBUTED":
+    case "unattributed":
       return null;
   }
 }
@@ -113,7 +113,7 @@ export default function TransactionHistory({
   // Tor that drops after the send was accepted is still told (GS-F2).
   const { read: torRead } = useTor();
   const held = pendingIsHeld(sendsNow(torRead));
-  const heldNow = (tx: Transfer) => held && tx.direction !== "INCOMING" && tx.state === "PENDING";
+  const heldNow = (tx: Transfer) => held && tx.direction !== "incoming" && tx.state === "pending";
   const { direction, state, sinceHeight, attribution } = query;
   const [view, setView] = useState<HistoryView>({ kind: "loading", query });
   /**
@@ -205,11 +205,11 @@ export default function TransactionHistory({
         <div className="space-y-2" data-testid="transfers">
           {transfers.map((tx) => {
             const attribution =
-              tx.direction === "INCOMING" ? attributionLabel(tx.attribution) : null;
+              tx.direction === "incoming" ? attributionLabel(tx.attribution) : null;
             // A returned stake is money arriving: it reads as a receive, never as a send.
-            const arriving = tx.direction !== "OUTGOING";
+            const arriving = tx.direction !== "outgoing";
             const returned =
-              tx.direction === "STAKE_RETURNED"
+              tx.direction === "stake-returned"
                 ? stakeReturnedDetail(tx.state, `${formatSkl(tx.fee)} SKL`, heldNow(tx))
                 : null;
             return (
@@ -244,7 +244,7 @@ export default function TransactionHistory({
                         {attribution}
                       </span>
                     )}
-                    {atomicAmount(tx.fee) > 0n && tx.direction === "OUTGOING" && (
+                    {atomicAmount(tx.fee) > 0n && tx.direction === "outgoing" && (
                       <span className="text-purple-500">
                         Fee: {formatSkl(tx.fee)}
                       </span>
@@ -283,7 +283,7 @@ export default function TransactionHistory({
                           ? HELD_TITLE
                           : statusTitle(
                             tx.state,
-                            tx.state === "UNSPENDABLE" ? tx.unspendable_reason : undefined,
+                            tx.state === "unspendable" ? tx.unspendable_reason : undefined,
                           )
                     }
                   >

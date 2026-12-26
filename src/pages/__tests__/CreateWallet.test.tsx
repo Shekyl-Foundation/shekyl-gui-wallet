@@ -29,7 +29,7 @@ beforeEach(() => {
   });
   createWallet.mockReset();
   createWallet.mockResolvedValue({
-    wallet: { name: "My_Wallet", capability: "FULL", network: "MAINNET" },
+    wallet: { name: "My_Wallet", capability: "full", network: "mainnet" },
     mnemonic: SEED,
   });
 });
@@ -117,7 +117,7 @@ describe("CreateWallet seed clipboard mitigation", () => {
  */
 async function reachDoneOnTestnet() {
   createWallet.mockResolvedValue({
-    wallet: { name: "My_Wallet", capability: "FULL", network: "TESTNET" },
+    wallet: { name: "My_Wallet", capability: "full", network: "testnet" },
     mnemonic: SEED,
   });
   render(

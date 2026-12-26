@@ -24,18 +24,18 @@
 //!   Outgoing rows omit the field.
 //! - Newest-first display — same order key as wallet-rpc (ascending inclusion
 //!   height, incoming before outgoing, never-mined last), then reversed.
-//! - A returned stake is a row of its own, `STAKE_RETURNED`, which the
+//! - A returned stake is a row of its own, `stake-returned`, which the
 //!   contract's `Transfer.direction` does not have yet. The wallet sends it
 //!   on its own: a send whose inputs the stake's keys signed
 //!   ([`KeySet::ExitSlot`]), paid to the wallet's own address. Its row
 //!   shows what arrived, which is what the send paid, and its fee. The
 //!   outputs it paid are folded into that row rather than shown again as
-//!   receives. The `INCOMING` filter keeps it, because it is money arriving;
-//!   the `OUTGOING` filter and every attribution filter leave it out.
+//!   receives. The `incoming` filter keeps it, because it is money arriving;
+//!   the `outgoing` filter and every attribution filter leave it out.
 //!
 //! The JSON edge is [`TransferRow`]: amounts are [`AtomicUnitsString`]
 //! (decimal strings), and `direction` / `state` / `unspendable_reason` use the
-//! contract's `SCREAMING_SNAKE_CASE` spelling. Receive facts and the merge key
+//! contract's lower-case, hyphenated spelling. Receive facts and the merge key
 //! stay domain-typed (`TxHash`, `OutputIndexInTx`, `AtomicUnits`, `BlockHeight`,
 //! the ledger's unspendable reason) until [`project_incoming_row`].
 
@@ -67,7 +67,7 @@ pub use shekyl_wallet_contract::TransferState;
 /// `Transfer.unspendable_reason`. The ledger enum stays on [`IncomingFact`];
 /// this is the wire spelling.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
-#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+#[serde(rename_all = "kebab-case")]
 pub enum UnspendableReason {
     /// The published leaf does not open to this wallet's derivation.
     PqcLeafMismatch,
@@ -110,7 +110,7 @@ impl From<LedgerUnspendableReason> for UnspendableReason {
 /// Direction of a projected history row, spelled as the contract's
 /// `Transfer.direction` enum, with one arm the contract does not have yet.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+#[serde(rename_all = "kebab-case")]
 pub enum TransferDirection {
     Incoming,
     Outgoing,
@@ -157,7 +157,7 @@ pub struct TransferRow {
     pub unspendable_reason: Option<UnspendableReason>,
     /// Present on incoming rows only: which payment request this receive
     /// arrived against (the contract's `Transfer.attribution`). An outgoing
-    /// row omits it rather than carrying an invented `UNATTRIBUTED`.
+    /// row omits it rather than carrying an invented `unattributed`.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub attribution: Option<ReceiveAttributionView>,
 }
@@ -166,7 +166,7 @@ pub struct TransferRow {
 /// cannot omit `request_id` and an unattributed row cannot carry one.
 /// Serde's internal tag is the contract's `kind` field.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-#[serde(tag = "kind", rename_all = "SCREAMING_SNAKE_CASE")]
+#[serde(tag = "kind", rename_all = "kebab-case")]
 pub enum ReceiveAttributionView {
     Unattributed,
     /// Decimal `rid`.
@@ -287,7 +287,7 @@ impl TransferFilter {
 /// The contract's `GetTransfersParams.attribution`: a `ReceiveAttribution`
 /// kind without its payload, spelled as the contract's enum.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+#[serde(rename_all = "kebab-case")]
 pub enum ReceiveAttributionKind {
     Unattributed,
     Matched,
@@ -409,7 +409,7 @@ pub fn merge_transfer_history(
 /// Incoming settlement, in wallet-rpc order.
 ///
 /// Spent wins, then the scan-time unspendable verdict (it outranks a lock
-/// and `CONFIRMED`, which promises spendability), then awaiting confirmation.
+/// and `confirmed`, which promises spendability), then awaiting confirmation.
 /// The reason is returned only for [`TransferState::Unspendable`]: the
 /// contract field is present exactly then, so a spent row omits it.
 fn incoming_settlement(fact: &IncomingFact) -> (TransferState, Option<UnspendableReason>) {
