@@ -24,6 +24,14 @@
 //!   Outgoing rows omit the field.
 //! - Newest-first display — same order key as wallet-rpc (ascending inclusion
 //!   height, incoming before outgoing, never-mined last), then reversed.
+//! - A returned stake is a row of its own, `STAKE_RETURNED`, which the
+//!   contract's `Transfer.direction` does not have yet. The wallet sends it
+//!   on its own: a send whose inputs the stake's keys signed
+//!   ([`KeySet::ExitSlot`]), paid to the wallet's own address. Its row
+//!   shows what arrived, which is what the send paid, and its fee. The
+//!   outputs it paid are folded into that row rather than shown again as
+//!   receives. The `INCOMING` filter keeps it, because it is money arriving;
+//!   the `OUTGOING` filter and every attribution filter leave it out.
 //!
 //! The JSON edge is [`TransferRow`]: amounts are [`AtomicUnitsString`]
 //! (decimal strings), and `direction` / `state` / `unspendable_reason` use the
@@ -32,11 +40,11 @@
 //! the ledger's unspendable reason) until [`project_incoming_row`].
 
 use std::cmp::Ordering;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use serde::{Deserialize, Serialize};
 use shekyl_engine_state::{
-    DisputeReason, InFlightSpendLocks, ReceiveAttribution, ReceivedOutput, SendRecord,
+    DisputeReason, InFlightSpendLocks, KeySet, ReceiveAttribution, ReceivedOutput, SendRecord,
     UnspendableReason as LedgerUnspendableReason,
 };
 use shekyl_types::{BlockHeight, OutputIndexInTx, TxHash};
@@ -100,12 +108,33 @@ impl From<LedgerUnspendableReason> for UnspendableReason {
 }
 
 /// Direction of a projected history row, spelled as the contract's
-/// `Transfer.direction` enum.
+/// `Transfer.direction` enum, with one arm the contract does not have yet.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "SCREAMING_SNAKE_CASE")]
 pub enum TransferDirection {
     Incoming,
     Outgoing,
+    /// A stake coming back to this wallet: the send the wallet makes on its
+    /// own from a stake's keys to its own address. The user never asked for
+    /// it, so it is never shown as money sent.
+    StakeReturned,
+}
+
+impl TransferDirection {
+    /// The row kind of a send-journal record: the key set that signed it
+    /// says whether it was the user's payment or a stake coming back.
+    fn of_send(record: &SendRecord) -> Self {
+        match record.signer {
+            KeySet::Principal => Self::Outgoing,
+            KeySet::ExitSlot(_) => Self::StakeReturned,
+        }
+    }
+
+    /// Whether a `direction` filter of `self` keeps a row of `row`. A
+    /// returned stake is money arriving, so the incoming filter keeps it.
+    fn keeps(self, row: Self) -> bool {
+        self == row || (self == Self::Incoming && row == Self::StakeReturned)
+    }
 }
 
 /// One row in the Transactions list: the contract fields the page renders.
@@ -240,7 +269,7 @@ pub struct TransferFilter {
 
 impl TransferFilter {
     pub fn keeps(&self, row: &TransferRow) -> bool {
-        self.direction.is_none_or(|d| d == row.direction)
+        self.direction.is_none_or(|d| d.keeps(row.direction))
             && self.state.is_none_or(|s| s == row.state)
             && !self.below_since(row)
             && self
@@ -330,7 +359,20 @@ pub fn merge_transfer_history(
 ) -> Result<Vec<TransferRow>, String> {
     let mut keyed: Vec<(HistoryOrder, TransferRow)> = Vec::new();
 
-    for fact in incoming {
+    // A returned stake pays the wallet's own address. Its row shows what
+    // arrived, so the outputs it paid are not shown again as receives.
+    let returned: BTreeSet<TxHash> = journal_rows
+        .iter()
+        .filter(|(_, record)| {
+            TransferDirection::of_send(record) == TransferDirection::StakeReturned
+        })
+        .map(|(txid, _)| TxHash::from_bytes(*txid))
+        .collect();
+
+    for fact in incoming
+        .into_iter()
+        .filter(|fact| !returned.contains(&fact.tx_hash))
+    {
         let row = project_incoming_row(&fact);
         keyed.push((
             HistoryOrder {
@@ -401,7 +443,9 @@ pub(crate) fn project_incoming_row(fact: &IncomingFact) -> TransferRow {
     }
 }
 
-/// Project one send-journal record as an outgoing [`TransferRow`].
+/// Project one send-journal record as an outgoing [`TransferRow`], or as a
+/// returned stake when the stake's keys signed it: its amount, what the
+/// send paid, is then what arrived.
 pub(crate) fn project_outgoing_row(
     txid: &[u8; 32],
     record: &SendRecord,
@@ -421,7 +465,7 @@ pub(crate) fn project_outgoing_row(
         amount: AtomicUnits::from_raw(sent).into(),
         fee: AtomicUnits::from_raw(record.fee).into(),
         block_height: block_height.map(BlockHeight::to_raw),
-        direction: TransferDirection::Outgoing,
+        direction: TransferDirection::of_send(record),
         state,
         unspendable_reason: None,
         attribution: None,

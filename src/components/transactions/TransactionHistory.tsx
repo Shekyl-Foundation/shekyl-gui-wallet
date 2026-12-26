@@ -5,6 +5,7 @@ import { ArrowUpRight, ArrowDownLeft, Tag } from "lucide-react";
 import { rowNotice, statusClass, statusLabel, statusTitle } from "../../lib/transactionStatus";
 import { atomicAmount, formatSkl } from "../../lib/format";
 import { HELD_LABEL, HELD_TITLE, pendingIsHeld, sendsNow } from "../../lib/sendWords";
+import { STAKE_RETURNED_TITLE, stakeReturnedDetail } from "../../lib/stakeReturnedWords";
 import { useTor } from "../../context/useTor";
 import { catchingUp, catchingUpWords, type CatchingUp } from "../../lib/catchingUp";
 import type {
@@ -107,12 +108,12 @@ export default function TransactionHistory({
   /** Puts this row's id into the lookup field. A receive id includes its output. */
   onLookup: (id: string) => void;
 }) {
-  // Every pending send of this wallet's is shown as held for as long as
-  // the node holds its own transactions, so a Tor that drops after the
-  // send was accepted is still told (GS-F2).
+  // Every pending send of this wallet's, a returned stake's included, is
+  // shown as held for as long as the node holds its own transactions, so a
+  // Tor that drops after the send was accepted is still told (GS-F2).
   const { read: torRead } = useTor();
   const held = pendingIsHeld(sendsNow(torRead));
-  const heldNow = (tx: Transfer) => held && tx.direction === "OUTGOING" && tx.state === "PENDING";
+  const heldNow = (tx: Transfer) => held && tx.direction !== "INCOMING" && tx.state === "PENDING";
   const { direction, state, sinceHeight, attribution } = query;
   const [view, setView] = useState<HistoryView>({ kind: "loading", query });
   /**
@@ -205,22 +206,31 @@ export default function TransactionHistory({
           {transfers.map((tx) => {
             const attribution =
               tx.direction === "INCOMING" ? attributionLabel(tx.attribution) : null;
+            // A returned stake is money arriving: it reads as a receive, never as a send.
+            const arriving = tx.direction !== "OUTGOING";
+            const returned =
+              tx.direction === "STAKE_RETURNED"
+                ? stakeReturnedDetail(tx.state, `${formatSkl(tx.fee)} SKL`, heldNow(tx))
+                : null;
             return (
               <div key={tx.id} className="card flex items-center gap-4 py-3">
                 <div
                   className={`flex h-8 w-8 items-center justify-center rounded-full ${
-                    tx.direction === "INCOMING"
+                    arriving
                       ? "bg-emerald-500/20 text-emerald-400"
                       : "bg-red-500/20 text-red-400"
                   }`}
                 >
-                  {tx.direction === "INCOMING" ? (
+                  {arriving ? (
                     <ArrowDownLeft className="h-4 w-4" />
                   ) : (
                     <ArrowUpRight className="h-4 w-4" />
                   )}
                 </div>
                 <div className="flex-1">
+                  {returned && (
+                    <p className="text-sm font-medium text-purple-100">{STAKE_RETURNED_TITLE}</p>
+                  )}
                   <p className="font-mono text-xs text-purple-300">
                     {tx.tx_hash.slice(0, 16)}...
                   </p>
@@ -240,27 +250,38 @@ export default function TransactionHistory({
                       </span>
                     )}
                   </div>
-                  {rowNotice(tx.state) && (
-                    <p className="mt-1 text-xs text-orange-200" data-testid="row-notice">
-                      {rowNotice(tx.state)}
+                  {returned ? (
+                    <p
+                      className={`mt-1 text-xs ${rowNotice(tx.state) ? "text-orange-200" : "text-purple-300"}`}
+                      data-testid="stake-returned-detail"
+                    >
+                      {returned}
                     </p>
+                  ) : (
+                    rowNotice(tx.state) && (
+                      <p className="mt-1 text-xs text-orange-200" data-testid="row-notice">
+                        {rowNotice(tx.state)}
+                      </p>
+                    )
                   )}
                 </div>
                 <div className="text-right">
                   <p
                     className={`text-sm font-semibold ${
-                      tx.direction === "INCOMING" ? "text-emerald-400" : "text-red-400"
+                      arriving ? "text-emerald-400" : "text-red-400"
                     }`}
                   >
-                    {tx.direction === "INCOMING" ? "+" : "-"}
+                    {arriving ? "+" : "-"}
                     {formatSkl(tx.amount)} SKL
                   </p>
                   <span
                     className={`text-[10px] ${statusClass(tx.state)}`}
                     title={
-                      heldNow(tx)
-                        ? HELD_TITLE
-                        : statusTitle(
+                      returned
+                        ? undefined
+                        : heldNow(tx)
+                          ? HELD_TITLE
+                          : statusTitle(
                             tx.state,
                             tx.state === "UNSPENDABLE" ? tx.unspendable_reason : undefined,
                           )
