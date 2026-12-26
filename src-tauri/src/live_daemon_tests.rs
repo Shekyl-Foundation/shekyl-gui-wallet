@@ -367,6 +367,7 @@ async fn a_node_on_another_computer_is_read_over_its_channel_once_enrolled() {
         select: Selector::Tip,
         pow: false,
         prune: None,
+        section: None,
     });
     let header = crate::node_link::call::<BlockHeaderShow>(&link, &door, tip, "the last block")
         .await

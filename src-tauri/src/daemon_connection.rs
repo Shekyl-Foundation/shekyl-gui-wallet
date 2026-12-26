@@ -399,6 +399,7 @@ pub async fn get_chain_health(
         select: Selector::Tip,
         pow: false,
         prune: None,
+        section: None,
     });
     let header =
         daemon_rpc::node_call_at::<BlockHeaderShow>(&state, &node, &door, tip, "the last block")
