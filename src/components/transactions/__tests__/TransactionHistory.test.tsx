@@ -28,23 +28,23 @@ describe("TransactionHistory", () => {
    * CLI's words, not only on hover: the user has to act on it. So does a send
    * the wallet can no longer see, and its line never says the recipient was
    * not paid or to send again. A pending send shows no such line. Red edits:
-   * drop the row's line, and every notice row fails; restore the old DROPPED
-   * words ("spendable again"), and it fails; give UNWATCHED the DROPPED words,
+   * drop the row's line, and every notice row fails; restore the old dropped
+   * words ("spendable again"), and it fails; give unwatched the dropped words,
    * and it fails.
    */
   it("says on the row that a failed or dropped send is over and unpaid, and that an unwatched one may have paid", async () => {
-    const send = (id: string, state: "FAILED" | "DROPPED" | "UNWATCHED" | "PENDING") => ({
+    const send = (id: string, state: "failed" | "dropped" | "unwatched" | "pending") => ({
       id,
       tx_hash: id.repeat(64).slice(0, 64),
       amount: "1000000000",
       fee: "10000",
-      direction: "OUTGOING" as const,
+      direction: "outgoing" as const,
       state,
     });
     vi.mocked(invoke).mockImplementation((cmd: string) =>
       cmd === "get_transfers"
         ? Promise.resolve({
-            transfers: [send("a", "FAILED"), send("b", "DROPPED"), send("d", "UNWATCHED"), send("c", "PENDING")],
+            transfers: [send("a", "failed"), send("b", "dropped"), send("d", "unwatched"), send("c", "pending")],
           })
         : Promise.resolve(null),
     );
@@ -67,17 +67,17 @@ describe("TransactionHistory", () => {
    * give a failed return the send's notice, and it fails.
    */
   it("shows a returned stake as money arriving, in its own words, and a failed one as still the user's", async () => {
-    const stake = (id: string, state: "CONFIRMED" | "FAILED") => ({
+    const stake = (id: string, state: "confirmed" | "failed") => ({
       id,
       tx_hash: id.repeat(64).slice(0, 64),
       amount: "970000000",
       fee: "30000",
-      direction: "STAKE_RETURNED" as const,
+      direction: "stake-returned" as const,
       state,
     });
     vi.mocked(invoke).mockImplementation((cmd: string) =>
       cmd === "get_transfers"
-        ? Promise.resolve({ transfers: [stake("e", "CONFIRMED"), stake("f", "FAILED")] })
+        ? Promise.resolve({ transfers: [stake("e", "confirmed"), stake("f", "failed")] })
         : Promise.resolve(null),
     );
     const { container } = render(<TransactionHistory query={ALL} onLookup={() => {}} />);
@@ -108,8 +108,8 @@ describe("TransactionHistory", () => {
                 tx_hash: "g".repeat(64),
                 amount: "970000000",
                 fee: "30000",
-                direction: "STAKE_RETURNED" as const,
-                state: "PENDING" as const,
+                direction: "stake-returned" as const,
+                state: "pending" as const,
               },
             ],
           })

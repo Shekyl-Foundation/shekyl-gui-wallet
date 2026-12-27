@@ -7,29 +7,29 @@ import type { ReceiveAttributionKind, TransferDirection, TransferState } from ".
 /** The contract's `direction` filter, as the page offers it. */
 const DIRECTIONS: readonly { value: TransferDirection | undefined; label: string }[] = [
   { value: undefined, label: "All" },
-  { value: "INCOMING", label: "Received" },
-  { value: "OUTGOING", label: "Sent" },
+  { value: "incoming", label: "Received" },
+  { value: "outgoing", label: "Sent" },
 ];
 
 /** The contract's `state` filter; the labels are the same ones the rows show. */
 const STATES: readonly TransferState[] = [
-  "PENDING",
-  "CONFIRMED",
-  "SPENT",
-  "UNSPENDABLE",
-  "FAILED",
-  "DROPPED",
-  "ABANDONED",
-  "UNWATCHED",
+  "pending",
+  "confirmed",
+  "spent",
+  "unspendable",
+  "failed",
+  "dropped",
+  "abandoned",
+  "unwatched",
 ];
 
 /** The contract's `attribution` filter: how a receive matched your payment requests. */
 const ATTRIBUTIONS: readonly { value: ReceiveAttributionKind; label: string }[] = [
-  { value: "MATCHED", label: "Paid a request" },
-  { value: "MANUAL_MATCH", label: "Linked by hand" },
-  { value: "UNATTRIBUTED", label: "No request" },
-  { value: "LABEL_UNKNOWN", label: "Unknown request" },
-  { value: "DISPUTED", label: "Disputed" },
+  { value: "matched", label: "Paid a request" },
+  { value: "manual-match", label: "Linked by hand" },
+  { value: "unattributed", label: "No request" },
+  { value: "label-unknown", label: "Unknown request" },
+  { value: "disputed", label: "Disputed" },
 ];
 
 /** The select's value, or `undefined` for "any". A string outside the list is any. */
@@ -59,7 +59,7 @@ export default function Transactions() {
   const [attribution, setAttribution] = useState<ReceiveAttributionKind | undefined>(undefined);
   // Attribution exists on receives only: the control leaves with the "Sent"
   // tab, and its value with it, so a send list is never filtered to nothing.
-  const attributionOffered = direction !== "OUTGOING";
+  const attributionOffered = direction !== "outgoing";
   const query: HistoryQuery = {
     direction,
     state,
@@ -73,7 +73,7 @@ export default function Transactions() {
 
   function chooseDirection(next: TransferDirection | undefined) {
     setDirection(next);
-    if (next === "OUTGOING") setAttribution(undefined);
+    if (next === "outgoing") setAttribution(undefined);
   }
 
   return (

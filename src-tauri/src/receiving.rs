@@ -43,14 +43,14 @@ use shekyl_units::{AtomicUnits, AtomicUnitsString};
 /// without echoing the input, which a serde enum on the command argument
 /// would put into the deserialize error.
 pub mod contract {
-    pub const FILTER_ALL: &str = "ALL";
-    pub const FILTER_PENDING: &str = "PENDING";
-    pub const FILTER_MATCHED: &str = "MATCHED";
+    pub const FILTER_ALL: &str = "all";
+    pub const FILTER_PENDING: &str = "pending";
+    pub const FILTER_MATCHED: &str = "matched";
 }
 
 /// The contract's `PaymentRequestState`, spelled the way the wire spells it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
-#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+#[serde(rename_all = "kebab-case")]
 pub enum PaymentRequestStateView {
     Pending,
     Matched,
@@ -309,18 +309,18 @@ mod tests {
     fn filters_are_the_contracts_names_and_nothing_else() {
         assert!(matches!(parse_filter(None), Ok(PaymentRequestFilter::All)));
         assert!(matches!(
-            parse_filter(Some("ALL")),
+            parse_filter(Some("all")),
             Ok(PaymentRequestFilter::All)
         ));
         assert!(matches!(
-            parse_filter(Some("PENDING")),
+            parse_filter(Some("pending")),
             Ok(PaymentRequestFilter::Pending)
         ));
         assert!(matches!(
-            parse_filter(Some("MATCHED")),
+            parse_filter(Some("matched")),
             Ok(PaymentRequestFilter::Matched)
         ));
-        for bad in ["all", "Pending", "", "EXPIRED"] {
+        for bad in ["ALL", "Pending", "", "expired"] {
             let err = parse_filter(Some(bad)).unwrap_err();
             assert!(
                 !err.contains(bad) || bad.is_empty(),
@@ -423,7 +423,7 @@ mod tests {
         })
         .unwrap();
         assert_eq!(v["amount"], "9007199254740993");
-        assert_eq!(v["state"], "PENDING");
+        assert_eq!(v["state"], "pending");
         assert_eq!(v["uri"], "shekyl:shekyl1abc?rid=42");
         assert!(v.get("expiry").is_none() && v.get("matched_tx_hash").is_none());
     }

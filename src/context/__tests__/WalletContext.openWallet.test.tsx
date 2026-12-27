@@ -62,9 +62,9 @@ describe("openWallet while another wallet is open", () => {
               ? {
                   wallet_open: true,
                   wallet_name: "main_one",
-                  network: "TESTNET",
+                  network: "testnet",
                 }
-              : { wallet_open: false, wallet_name: null, network: "TESTNET" },
+              : { wallet_open: false, wallet_name: null, network: "testnet" },
           );
         case "open_wallet":
           opened = true;

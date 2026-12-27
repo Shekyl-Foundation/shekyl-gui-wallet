@@ -337,10 +337,10 @@ describe("Staking view panel (GUI-PR3b)", () => {
       outcomes: [
         {
           kind: "claim",
-          outcome: "ended_unconfirmed",
+          outcome: "ended-unconfirmed",
           reason: "This reward claim could not be confirmed.",
           at_height: 5300,
-          funds: "none_held",
+          funds: "none-held",
         },
       ],
     });

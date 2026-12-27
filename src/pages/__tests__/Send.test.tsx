@@ -434,7 +434,7 @@ describe("Send page", () => {
           code: "SUBMIT_REJECTED",
           message: "submit rejected",
           reservation: "held",
-          data: { verdict: "rejected", cause: "stale_root" },
+          data: { verdict: "rejected", cause: "stale-root" },
         }),
       discard_pending_tx: () => ({}),
     });

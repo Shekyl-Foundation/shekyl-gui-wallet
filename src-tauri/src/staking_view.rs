@@ -100,8 +100,8 @@ impl std::fmt::Debug for InFlightView {
 }
 
 /// How one kind of staking action last ended (WR-Q2). `outcome` is an open
-/// string: `rejected`, `expired`, `ended_unconfirmed`, `spent_elsewhere`,
-/// `withdrawn`, `unbondable`, `waited_out`, `unfunded`, `cancelled`,
+/// string: `rejected`, `expired`, `ended-unconfirmed`, `spent-elsewhere`,
+/// `withdrawn`, `unbondable`, `waited-out`, `unfunded`, `cancelled`,
 /// `unheld`, or `balance-short`.
 #[derive(Debug, PartialEq, Eq, Serialize)]
 pub struct StakingOutcomeView {
@@ -111,7 +111,7 @@ pub struct StakingOutcomeView {
     pub reason: String,
     /// Tip height when the ending was written.
     pub at_height: u64,
-    /// `returned`, or `none_held` when the record held no funds.
+    /// `returned`, or `none-held` when the record held no funds.
     pub funds: String,
 }
 
@@ -395,10 +395,10 @@ mod tests {
                 },
                 StakingOutcomeView {
                     kind: "claim".to_owned(),
-                    outcome: "ended_unconfirmed".to_owned(),
+                    outcome: "ended-unconfirmed".to_owned(),
                     reason: unconfirmed.reason(),
                     at_height: 5_300,
-                    funds: "none_held".to_owned(),
+                    funds: "none-held".to_owned(),
                 },
             ]
         );
@@ -473,7 +473,7 @@ mod tests {
         let endings = [
             (OutcomeKind::Withdrawn, "withdrawn"),
             (OutcomeKind::Unbondable, "unbondable"),
-            (OutcomeKind::WaitedOut, "waited_out"),
+            (OutcomeKind::WaitedOut, "waited-out"),
         ];
         for (outcome, spelling) in endings {
             let reported = ReportedOutcome {
@@ -510,7 +510,7 @@ mod tests {
             };
             let view = outcome_view(&reported);
             assert_eq!(view.outcome, spelling);
-            assert_eq!(view.funds, "none_held");
+            assert_eq!(view.funds, "none-held");
             assert_eq!(view.reason, reported.reason());
         }
     }

@@ -33,7 +33,7 @@ describe("TxTools", () => {
 
   it("shows a looked-up amount in SKL", async () => {
     vi.mocked(invoke).mockResolvedValue({
-      transfer: { id: "aa", tx_hash: "aa", amount: "1000000000", state: "CONFIRMED" },
+      transfer: { id: "aa", tx_hash: "aa", amount: "1000000000", state: "confirmed" },
     });
     const user = userEvent.setup();
     render(<Harness />);

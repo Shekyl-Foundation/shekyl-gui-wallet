@@ -6,10 +6,10 @@ export interface WalletFileInfo {
   modified: number;
 }
 
-/** The contract's `CapabilityMode`. `FULL` is the only capability. */
-export type CapabilityMode = "FULL";
+/** The contract's `CapabilityMode`. `full` is the only capability. */
+export type CapabilityMode = "full";
 
-export type WalletNetwork = "MAINNET" | "TESTNET" | "STAGENET";
+export type WalletNetwork = "mainnet" | "testnet" | "stagenet";
 
 /** The contract's `WalletHandle`: returned by every lifecycle call that leaves a wallet open. */
 export interface WalletHandle {

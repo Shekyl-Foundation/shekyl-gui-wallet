@@ -94,10 +94,10 @@ fn attribution_filter_selects_receives_by_kind_and_excludes_every_send() {
         assert!(!want(kind).keeps(&sent), "{kind:?} must exclude sends");
     }
     assert_eq!(
-        serde_json::from_str::<ReceiveAttributionKind>("\"LABEL_UNKNOWN\"").unwrap(),
+        serde_json::from_str::<ReceiveAttributionKind>("\"label-unknown\"").unwrap(),
         ReceiveAttributionKind::LabelUnknown
     );
-    assert!(serde_json::from_str::<ReceiveAttributionKind>("\"matched\"").is_err());
+    assert!(serde_json::from_str::<ReceiveAttributionKind>("\"MATCHED\"").is_err());
 }
 
 #[test]
@@ -109,7 +109,7 @@ fn attribution_spells_the_contract_and_omits_absent_fields() {
     .unwrap();
     assert_eq!(
         matched,
-        serde_json::json!({ "kind": "MATCHED", "request_id": "42" })
+        serde_json::json!({ "kind": "matched", "request_id": "42" })
     );
     let unknown = serde_json::to_value(ReceiveAttributionView::from(
         &ReceiveAttribution::LabelUnknown {
@@ -117,7 +117,7 @@ fn attribution_spells_the_contract_and_omits_absent_fields() {
         },
     ))
     .unwrap();
-    assert_eq!(unknown["kind"], "LABEL_UNKNOWN");
+    assert_eq!(unknown["kind"], "label-unknown");
     assert_eq!(unknown["echoed_label_hash"], "ab".repeat(32));
     assert!(unknown.get("request_id").is_none());
     let disputed = serde_json::to_value(ReceiveAttributionView::from(
@@ -128,20 +128,20 @@ fn attribution_spells_the_contract_and_omits_absent_fields() {
     .unwrap();
     assert_eq!(
         disputed,
-        serde_json::json!({ "kind": "DISPUTED", "dispute_reason": "WrongAmount" })
+        serde_json::json!({ "kind": "disputed", "dispute_reason": "wrong-amount" })
     );
     let none = serde_json::to_value(ReceiveAttributionView::from(
         &ReceiveAttribution::Unattributed,
     ))
     .unwrap();
-    assert_eq!(none, serde_json::json!({ "kind": "UNATTRIBUTED" }));
+    assert_eq!(none, serde_json::json!({ "kind": "unattributed" }));
     let manual = serde_json::to_value(ReceiveAttributionView::from(
         &ReceiveAttribution::ManualMatch(PaymentRequestId(7)),
     ))
     .unwrap();
     assert_eq!(
         manual,
-        serde_json::json!({ "kind": "MANUAL_MATCH", "request_id": "7" })
+        serde_json::json!({ "kind": "manual-match", "request_id": "7" })
     );
     let other = serde_json::to_value(ReceiveAttributionView::from(
         &ReceiveAttribution::Disputed {
@@ -149,26 +149,27 @@ fn attribution_spells_the_contract_and_omits_absent_fields() {
         },
     ))
     .unwrap();
-    assert_eq!(other["dispute_reason"], "Other(late)");
+    assert_eq!(other["dispute_reason"], "other");
 }
 
 #[test]
 fn filter_spellings_deserialize_and_an_unknown_spelling_does_not() {
     assert_eq!(
-        serde_json::from_str::<TransferDirection>("\"INCOMING\"").unwrap(),
+        serde_json::from_str::<TransferDirection>("\"incoming\"").unwrap(),
         TransferDirection::Incoming
     );
     assert_eq!(
-        serde_json::from_str::<TransferDirection>("\"OUTGOING\"").unwrap(),
+        serde_json::from_str::<TransferDirection>("\"outgoing\"").unwrap(),
         TransferDirection::Outgoing
     );
     assert!(serde_json::from_str::<TransferDirection>("\"SIDEWAYS\"").is_err());
+    assert!(serde_json::from_str::<TransferDirection>("\"INCOMING\"").is_err());
     assert_eq!(
-        serde_json::from_str::<TransferState>("\"UNSPENDABLE\"").unwrap(),
+        serde_json::from_str::<TransferState>("\"unspendable\"").unwrap(),
         TransferState::Unspendable
     );
     assert_eq!(
-        serde_json::from_str::<TransferState>("\"ABANDONED\"").unwrap(),
+        serde_json::from_str::<TransferState>("\"abandoned\"").unwrap(),
         TransferState::Abandoned
     );
     assert!(serde_json::from_str::<TransferState>("\"GHOST\"").is_err());
@@ -190,7 +191,7 @@ fn outgoing_rows_carry_no_attribution_key_and_incoming_rows_do() {
         attribution: shekyl_engine_state::ReceiveAttribution::Unattributed,
     };
     let incoming = serde_json::to_value(project_incoming_row(&fact)).unwrap();
-    assert_eq!(incoming["attribution"]["kind"], "UNATTRIBUTED");
+    assert_eq!(incoming["attribution"]["kind"], "unattributed");
 }
 
 fn sample_record(state: SendState, fee: u64, amounts: &[u64]) -> SendRecord {
@@ -312,7 +313,7 @@ fn outgoing_out_of_view_is_unwatched_not_dropped() {
         assert_eq!(row.block_height, None);
         assert_eq!(
             serde_json::to_value(row.state).expect("serialize"),
-            serde_json::json!("UNWATCHED")
+            serde_json::json!("unwatched")
         );
     }
 }
@@ -361,9 +362,9 @@ fn incoming_status_matches_wallet_rpc_arms() {
     assert_eq!(spent.unspendable_reason, None);
 }
 
-/// The scan-time verdict outranks a lock and `CONFIRMED`. Spent still
+/// The scan-time verdict outranks a lock and `confirmed`. Spent still
 /// wins, and then the reason is omitted: the contract field is present
-/// exactly when the state is `UNSPENDABLE`.
+/// exactly when the state is `unspendable`.
 #[test]
 fn incoming_unspendable_names_the_reason_and_spent_omits_it() {
     let mut mismatch = incoming(1, 10, 100, 0, false, true);
@@ -375,8 +376,8 @@ fn incoming_unspendable_names_the_reason_and_spent_omits_it() {
         Some(UnspendableReason::PqcLeafMismatch)
     );
     let json = serde_json::to_value(&row).expect("serialize");
-    assert_eq!(json["state"], "UNSPENDABLE");
-    assert_eq!(json["unspendable_reason"], "PQC_LEAF_MISMATCH");
+    assert_eq!(json["state"], "unspendable");
+    assert_eq!(json["unspendable_reason"], "pqc-leaf-mismatch");
 
     let mut absent = incoming(2, 10, 100, 0, false, false);
     absent.unspendable = Some(LedgerUnspendableReason::PqcLeafEntryAbsent);
@@ -387,44 +388,44 @@ fn incoming_unspendable_names_the_reason_and_spent_omits_it() {
     );
     assert_eq!(
         serde_json::to_value(&row).expect("serialize")["unspendable_reason"],
-        "PQC_LEAF_ENTRY_ABSENT"
+        "pqc-leaf-entry-absent"
     );
 
     let multisig = [
         (
             LedgerUnspendableReason::MultisigEntryAbsent,
             UnspendableReason::MultisigEntryAbsent,
-            "MULTISIG_ENTRY_ABSENT",
+            "multisig-entry-absent",
         ),
         (
             LedgerUnspendableReason::MultisigGroupSize,
             UnspendableReason::MultisigGroupSize,
-            "MULTISIG_GROUP_SIZE",
+            "multisig-group-size",
         ),
         (
             LedgerUnspendableReason::MultisigHashesUndecryptable,
             UnspendableReason::MultisigHashesUndecryptable,
-            "MULTISIG_HASHES_UNDECRYPTABLE",
+            "multisig-hashes-undecryptable",
         ),
         (
             LedgerUnspendableReason::MultisigMemberDecap,
             UnspendableReason::MultisigMemberDecap,
-            "MULTISIG_MEMBER_DECAP",
+            "multisig-member-decap",
         ),
         (
             LedgerUnspendableReason::MultisigMemberKeyHash,
             UnspendableReason::MultisigMemberKeyHash,
-            "MULTISIG_MEMBER_KEY_HASH",
+            "multisig-member-key-hash",
         ),
         (
             LedgerUnspendableReason::MultisigDuplicateKeyHash,
             UnspendableReason::MultisigDuplicateKeyHash,
-            "MULTISIG_DUPLICATE_KEY_HASH",
+            "multisig-duplicate-key-hash",
         ),
         (
             LedgerUnspendableReason::MultisigLeafMismatch,
             UnspendableReason::MultisigLeafMismatch,
-            "MULTISIG_LEAF_MISMATCH",
+            "multisig-leaf-mismatch",
         ),
     ];
     for (ledger, projected, wire) in multisig {
@@ -554,7 +555,7 @@ fn the_received_filter_keeps_a_returned_stake_and_no_send_filter_does() {
     assert!(!by_request.keeps(&stake));
     assert_eq!(
         serde_json::to_value(TransferDirection::StakeReturned).unwrap(),
-        "STAKE_RETURNED"
+        "stake-returned"
     );
 }
 

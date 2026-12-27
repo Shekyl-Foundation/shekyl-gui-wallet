@@ -17,7 +17,7 @@ export const WAITING_STAKE = {};
  * are decimal atomic units.
  */
 export interface StakeQuote {
-  /** `market`, or `support_complete_tree` for a stake made outside this app. */
+  /** `market`, or `support-complete-tree` for a stake made outside this app. */
   posture: string;
   shard: number[];
   /** Bytes. */

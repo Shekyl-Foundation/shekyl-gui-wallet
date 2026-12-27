@@ -25,6 +25,7 @@ use shekyl_engine_core::Network;
 use shekyl_types::TxHash;
 use shekyl_units::{AtomicUnits, AtomicUnitsString};
 use shekyl_wallet_contract::error::WalletRpcError;
+use shekyl_wallet_contract::wire_words::ProofDirection;
 use tauri::{State, WebviewWindow};
 
 use crate::at_tip::Gated;
@@ -102,7 +103,9 @@ pub async fn get_tx_proof(
     let generated = prove_tx(gated, txid, &decoded, message).await?;
     Ok(TxProofOut {
         path: saved(&window, ProofKind::Tx, generated.proof).await?,
-        direction: generated.direction.as_contract_str().to_owned(),
+        direction: ProofDirection::from(generated.direction)
+            .as_str()
+            .to_owned(),
     })
 }
 
@@ -232,7 +235,7 @@ fn project_tx_check(checked: CheckedTxProof) -> TxCheckOut {
             confirmations,
         } => TxCheckOut {
             valid: true,
-            direction: Some(direction.as_contract_str().to_owned()),
+            direction: Some(ProofDirection::from(direction).as_str().to_owned()),
             received: Some(received.into()),
             outputs: Some(
                 outputs

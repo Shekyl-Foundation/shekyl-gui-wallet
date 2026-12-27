@@ -8,7 +8,7 @@
 //! A cleared note is omitted, not written as JSON null. An unknown tx
 //! hash on read is an empty note, not an error — a note does not claim
 //! the transaction exists. Abandon answers with the history state's
-//! `ABANDONED`, the same word the transactions list uses.
+//! `abandoned`, the same word the transactions list uses.
 
 use serde::Serialize;
 use shekyl_engine_state::check_tx_note_len;
@@ -105,6 +105,6 @@ mod tests {
             state: TransferState::Abandoned,
         })
         .unwrap();
-        assert_eq!(json["state"], "ABANDONED");
+        assert_eq!(json["state"], "abandoned");
     }
 }

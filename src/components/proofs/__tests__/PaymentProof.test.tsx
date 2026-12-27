@@ -21,7 +21,7 @@ async function filled() {
 describe("PaymentProof", () => {
   it("says where the proof was saved and what sharing it reveals, and shows no proof", async () => {
     vi.mocked(invoke).mockImplementation(
-      answering(() => ({ path: "/proofs/payment.txt", direction: "OUTBOUND" })),
+      answering(() => ({ path: "/proofs/payment.txt", direction: "outbound" })),
     );
     const { user, container } = await filled();
     await user.click(screen.getByRole("button", { name: "Prove payment" }));
@@ -42,7 +42,7 @@ describe("PaymentProof", () => {
   });
 
   it.each([
-    ["Prove payment", { path: null, direction: "OUTBOUND" }],
+    ["Prove payment", { path: null, direction: "outbound" }],
     ["Check payment", null],
   ])("says nothing when the dialog of %s is closed", async (name, answer) => {
     vi.mocked(invoke).mockImplementation(answering(() => answer));

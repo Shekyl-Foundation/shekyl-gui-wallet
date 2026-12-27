@@ -15,7 +15,7 @@ const PENDING: PaymentRequest = {
   amount: "1500000000",
   created_at: 1_700_000_000,
   expiry: 1_700_003_600,
-  state: "PENDING",
+  state: "pending",
   uri: PENDING_URI,
 };
 const PAID: PaymentRequest = {
@@ -23,7 +23,7 @@ const PAID: PaymentRequest = {
   label: "",
   amount: "9007199254740993",
   created_at: 1_700_000_100,
-  state: "MATCHED",
+  state: "matched",
   matched_tx_hash: "ab".repeat(32),
   matched_output_index: 0,
   uri: `shekyl:${MOCK_ADDRESS}?amount=9007199254740993&rid=43`,
@@ -231,7 +231,7 @@ describe("Payment requests", () => {
     });
     render(<Receive />);
     expect(await screen.findByText("Invoice 1042")).toBeInTheDocument();
-    expect(listed).toEqual({ filter: "ALL" });
+    expect(listed).toEqual({ filter: "all" });
     const pendingRow = screen.getByText("Invoice 1042").closest("li")!;
     const paidRow = screen.getByText("Request 43").closest("li")!;
     expect(within(pendingRow).getByText("Awaiting payment")).toBeInTheDocument();
@@ -290,7 +290,7 @@ describe("Payment requests", () => {
     route({
       ...BASE,
       list_payment_requests: (args) => {
-        if (args?.filter === "ALL") return new Promise((resolve) => (resolveAll = resolve));
+        if (args?.filter === "all") return new Promise((resolve) => (resolveAll = resolve));
         return { payment_requests: [{ ...PENDING, label: "From pending" }] };
       },
     });
@@ -318,6 +318,6 @@ describe("Payment requests", () => {
     await screen.findByRole("tab", { name: "Pending" });
     await u.click(screen.getByRole("tab", { name: "Pending" }));
     await u.click(screen.getByRole("tab", { name: "Paid" }));
-    await waitFor(() => expect(filters).toEqual(["ALL", "PENDING", "MATCHED"]));
+    await waitFor(() => expect(filters).toEqual(["all", "pending", "matched"]));
   });
 });

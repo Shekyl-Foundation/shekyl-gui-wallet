@@ -21,8 +21,8 @@ interface TxCheck {
 }
 
 function paymentDirection(direction: string | undefined): string {
-  if (direction === "OUTBOUND") return "a payment this wallet sent";
-  if (direction === "INBOUND") return "a payment this wallet received";
+  if (direction === "outbound") return "a payment this wallet sent";
+  if (direction === "inbound") return "a payment this wallet received";
   return "this payment";
 }
 

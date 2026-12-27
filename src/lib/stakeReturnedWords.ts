@@ -15,20 +15,20 @@ type StakeReturnedState = StakeReturnedTransfer["state"];
  * holding its own transactions until Tor carries them, so a pending return waits there.
  */
 export function stakeReturnedDetail(state: StakeReturnedState, fee: string, held: boolean): string {
-  if (state === "PENDING" && held) {
+  if (state === "pending" && held) {
     return `Your node is holding this return until Tor carries it. It will not go out over the open network. Network fee: ${fee}.`;
   }
   switch (state) {
-    case "CONFIRMED":
+    case "confirmed":
       return `Your stake came back to this wallet. Network fee: ${fee}.`;
-    case "PENDING":
+    case "pending":
       return `Your stake is on its way back to this wallet. Network fee: ${fee}.`;
-    case "FAILED":
-    case "DROPPED":
+    case "failed":
+    case "dropped":
       return "This return did not reach the chain. Your stake is still yours, and the wallet sends it back again on its own while it is open.";
-    case "ABANDONED":
+    case "abandoned":
       return "You told the wallet to stop tracking this return. If the network confirms it later, it will show as Confirmed. If it never does, the wallet sends your stake back again on its own while it is open.";
-    case "UNWATCHED":
+    case "unwatched":
       return "This wallet can no longer see the stake this return moved, so it cannot tell whether the return reached the chain. Once it sees it again, this row shows where the return stands.";
   }
 }
