@@ -286,8 +286,12 @@ fn tx_request(
     priority: &str,
     rid: Option<&str>,
 ) -> Result<TxRequest, SendError> {
-    validate::validate_address(&address, network)
-        .map_err(|err| SendError::from_contract(err, Reservation::Gone))?;
+    // Empty or over-long text is the page's own mistake, in its own words;
+    // an address core refuses is answered for its class.
+    validate::validate_address(&address, network).map_err(|err| match err {
+        WalletRpcError::InvalidParams(words) => SendError::invalid(words),
+        refused => SendError::from_contract(refused, Reservation::Gone),
+    })?;
     let amount = amount.to_atomic_units();
     validate::validate_amount(amount.to_raw()).map_err(SendError::invalid)?;
     let priority = parse_priority(priority)?;
@@ -422,6 +426,10 @@ mod tests {
             err.message,
             crate::contract_error::address_sentence(damaged)
         );
+        // An empty address is the page's mistake, said in the GUI's words.
+        let err = made("", 1, FeePriority::NAMES[0], None).expect_err("empty: accepted");
+        assert_eq!(err.code, WalletRpcErrorCode::InvalidParams.name());
+        assert_eq!(err.message, "Address must not be empty");
         for (what, refused) in [
             ("amount", made(&address, 0, FeePriority::NAMES[0], None)),
             ("priority", made(&address, 1, "SOON", None)),
