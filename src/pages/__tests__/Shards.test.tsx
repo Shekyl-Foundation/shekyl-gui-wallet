@@ -195,13 +195,13 @@ describe("Shards", () => {
 
   it.each([
     ["SHARD_STILL_OPEN", "Still open"],
-    ["SHARD_NOT_FINAL", "Not final yet; check again"],
-    ["SHARD_NO_HOLDER", "Nobody keeps this shard yet; check again"],
+    ["SHARD_UNFINAL", "Not final yet; check again"],
+    ["SHARD_UNHELD", "Nobody keeps this shard yet; check again"],
     ["SHARD_UNAVAILABLE", "Could not be retrieved; retry"],
     ["SHARD_VIEW_BUSY", "The node is busy; retry"],
     ["SHARD_NODE_TOR_DOWN", "Your node's Tor is not running; retry"],
     ["DAEMON_SYNCING", "Your node is still syncing; retry"],
-    ["SHARD_VIEW_NOT_OFFERED", "Not offered by this daemon"],
+    ["SHARD_VIEW_UNSERVED", "Not offered by this daemon"],
   ])("shows %s as its own state, never an empty frame", async (code, label) => {
     const user = userEvent.setup();
     vi.mocked(invoke).mockImplementation(answering((cmd: string) => {
@@ -219,15 +219,15 @@ describe("Shards", () => {
 
   // The three reasons a closed shard has no picture each say what to do:
   // wait for a block, wait for a holder, or try again with the whole account
-  // of what was tried. Red edit: map SHARD_NOT_FINAL and SHARD_NO_HOLDER to
+  // of what was tried. Red edit: map SHARD_UNFINAL and SHARD_UNHELD to
   // `unavailable`, as one state.
   it.each([
     [
-      "SHARD_NOT_FINAL",
+      "SHARD_UNFINAL",
       { shard_id: 2, close_height: 868, final_height: 1588, current_height: 900, detail: "d" },
       /not final yet\. It can be drawn from block 1,588/,
     ],
-    ["SHARD_NO_HOLDER", { shard_id: 2, detail: "d" }, /once\s+someone bonds it/],
+    ["SHARD_UNHELD", { shard_id: 2, detail: "d" }, /once\s+someone bonds it/],
     ["SHARD_VIEW_BUSY", { detail: "d" }, /fetching another shard/],
     ["SHARD_NODE_TOR_DOWN", { detail: "d" }, /Your node's Tor is not running, so it cannot fetch shards/],
     ["DAEMON_SYNCING", undefined, /still syncing with the network, so it cannot fetch shards yet/],
@@ -468,8 +468,8 @@ describe("Shards", () => {
     ["SHARD_VIEW_BUSY", "The node is busy; retry", " "],
     ["SHARD_NODE_TOR_DOWN", "Your node's Tor is not running; retry", "{Enter}"],
     ["DAEMON_SYNCING", "Your node is still syncing; retry", "{Enter}"],
-    ["SHARD_NOT_FINAL", "Not final yet; check again", "{Enter}"],
-    ["SHARD_NO_HOLDER", "Nobody keeps this shard yet; check again", " "],
+    ["SHARD_UNFINAL", "Not final yet; check again", "{Enter}"],
+    ["SHARD_UNHELD", "Nobody keeps this shard yet; check again", " "],
   ])("retries %s from the keyboard without toggling the card", async (code, label, key) => {
     const user = userEvent.setup();
     let views = 0;

@@ -29,7 +29,7 @@ const MISMATCH: SendError = { code: "CONTENT_GEN_MISMATCH", message: "content ge
 const AMBIGUOUS: SendError = { code: "SUBMIT_AMBIGUOUS", message: "daemon submit ambiguous", reservation: "in-flight" };
 const DISCARD_FAILED: SendError = { code: "INTERNAL_ERROR", message: "discard transaction: io", reservation: "held" };
 const NOT_SAVED: SendError = {
-  code: "SAVE_NOT_WRITABLE",
+  code: "SAVE_UNWRITABLE",
   message: "the send was not saved, so it was not sent — the wallet's folder is not writable; make it writable for this account and submit again, or discard the send",
   reservation: "held",
 };

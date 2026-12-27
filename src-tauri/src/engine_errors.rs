@@ -215,7 +215,7 @@ mod tests {
     #[test]
     fn an_unsynced_stake_is_refused_as_not_synced() {
         let msg = map_stake_err(StakeError::NotSynced);
-        assert_eq!(msg, WalletRpcError::WalletNotSynced.message());
+        assert_eq!(msg, WalletRpcError::WalletUnsynced.message());
         assert_ne!(
             msg,
             map_stake_err(StakeError::State("tree unreadable".into()))

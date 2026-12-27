@@ -354,7 +354,7 @@ describe("StakeForm", () => {
   it("writes no quote, stake or refusal to the console", async () => {
     const user = userEvent.setup();
     const spies = (["log", "info", "warn", "error", "debug"] as const).map((m) => vi.spyOn(console, m));
-    wallet({ stake: () => rejected({ code: "SHARD_NOT_FINAL", message: "shard 3", data: { shard_id: 3, final_height: 5 } }) });
+    wallet({ stake: () => rejected({ code: "SHARD_UNFINAL", message: "shard 3", data: { shard_id: 3, final_height: 5 } }) });
     renderForm();
     await user.type(screen.getByLabelText("Amount to stake (SKL)"), "9");
     await user.click(seeTerms());

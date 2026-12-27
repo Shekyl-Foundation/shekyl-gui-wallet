@@ -98,11 +98,11 @@ describe("stakeRefusalWords", () => {
 
   it("names the shard that is not final", () => {
     expect(
-      stakeRefusalWords(refused("SHARD_NOT_FINAL", { shard_id: 7, final_height: 1_030 }), "quote", CLOCK),
+      stakeRefusalWords(refused("SHARD_UNFINAL", { shard_id: 7, final_height: 1_030 }), "quote", CLOCK),
     ).toMatch(/^Shard 7 is not final until block 1,030, in about 60 minutes\. Nothing was sent\./);
   });
 
-  it.each([["a plain string"], [refused("WALLET_NOT_SYNCED")], [null]])(
+  it.each([["a plain string"], [refused("WALLET_UNSYNCED")], [null]])(
     "keeps the words of a refusal it does not know (%j)",
     (err) => {
       expect(stakeRefusalWords(err, "stake", CLOCK)).toBe(
