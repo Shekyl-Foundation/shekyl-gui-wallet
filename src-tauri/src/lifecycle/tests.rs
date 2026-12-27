@@ -18,7 +18,7 @@ fn handle_spells_the_contract_and_reports_the_hint_only_when_wallet_rpc_does() {
         serde_json::to_value(handle_from(WalletFacts::created(Capability::Full))).unwrap();
     assert_eq!(
         created,
-        serde_json::json!({ "name": "alice", "capability": "FULL", "network": "TESTNET" })
+        serde_json::json!({ "name": "alice", "capability": "full", "network": "testnet" })
     );
     assert!(created.get("restore_height_hint").is_none());
 
@@ -52,8 +52,8 @@ fn handle_spells_the_contract_and_reports_the_hint_only_when_wallet_rpc_does() {
     .unwrap();
     assert_eq!(rebuilt["restore_height_hint"], 1200);
 
-    assert_eq!(network_str(NetworkType::Mainnet), "MAINNET");
-    assert_eq!(network_str(NetworkType::Stagenet), "STAGENET");
+    assert_eq!(network_str(NetworkType::Mainnet), "mainnet");
+    assert_eq!(network_str(NetworkType::Stagenet), "stagenet");
 }
 
 #[test]

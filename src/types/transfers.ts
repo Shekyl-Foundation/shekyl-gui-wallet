@@ -5,45 +5,45 @@
  */
 
 /**
- * The contract's `Transfer.direction`, and `STAKE_RETURNED`, which it does not have yet: a stake
+ * The contract's `Transfer.direction`, and `stake-returned`, which it does not have yet: a stake
  * coming back to this wallet, the send the wallet makes on its own from the stake's keys to its
- * own address. As a filter, `INCOMING` keeps it too.
+ * own address. As a filter, `incoming` keeps it too.
  */
-export type TransferDirection = "INCOMING" | "OUTGOING" | "STAKE_RETURNED";
+export type TransferDirection = "incoming" | "outgoing" | "stake-returned";
 
 /** `Transfer.state`. Every arm the projection emits has its own label. */
 export type TransferState =
-  | "PENDING"
-  | "CONFIRMED"
-  | "SPENT"
-  | "UNSPENDABLE"
-  | "FAILED"
-  | "DROPPED"
-  | "ABANDONED"
-  | "UNWATCHED";
+  | "pending"
+  | "confirmed"
+  | "spent"
+  | "unspendable"
+  | "failed"
+  | "dropped"
+  | "abandoned"
+  | "unwatched";
 
-/** `Transfer.unspendable_reason`. Present exactly when `state` is `UNSPENDABLE`. */
+/** `Transfer.unspendable_reason`. Present exactly when `state` is `unspendable`. */
 export type UnspendableReason =
-  | "PQC_LEAF_MISMATCH"
-  | "PQC_LEAF_ENTRY_ABSENT"
-  | "MULTISIG_ENTRY_ABSENT"
-  | "MULTISIG_GROUP_SIZE"
-  | "MULTISIG_HASHES_UNDECRYPTABLE"
-  | "MULTISIG_MEMBER_DECAP"
-  | "MULTISIG_MEMBER_KEY_HASH"
-  | "MULTISIG_DUPLICATE_KEY_HASH"
-  | "MULTISIG_LEAF_MISMATCH";
+  | "pqc-leaf-mismatch"
+  | "pqc-leaf-entry-absent"
+  | "multisig-entry-absent"
+  | "multisig-group-size"
+  | "multisig-hashes-undecryptable"
+  | "multisig-member-decap"
+  | "multisig-member-key-hash"
+  | "multisig-duplicate-key-hash"
+  | "multisig-leaf-mismatch";
 
 /**
  * Which payment request an incoming transfer arrived against.
  * Each arm carries only the fields the contract defines for that kind.
  */
 export type ReceiveAttribution =
-  | { kind: "UNATTRIBUTED" }
-  | { kind: "MATCHED"; request_id: string }
-  | { kind: "MANUAL_MATCH"; request_id: string }
-  | { kind: "LABEL_UNKNOWN"; echoed_label_hash: string }
-  | { kind: "DISPUTED"; dispute_reason: string };
+  | { kind: "unattributed" }
+  | { kind: "matched"; request_id: string }
+  | { kind: "manual-match"; request_id: string }
+  | { kind: "label-unknown"; echoed_label_hash: string }
+  | { kind: "disputed"; dispute_reason: "wrong-label" | "wrong-amount" | "other" };
 
 /** `GetTransfersParams.attribution`: a `ReceiveAttribution` kind without its payload. */
 export type ReceiveAttributionKind = ReceiveAttribution["kind"];
@@ -60,19 +60,19 @@ interface TransferShared {
 }
 
 type IncomingSettlement =
-  | { state: "UNSPENDABLE"; unspendable_reason: UnspendableReason }
-  | { state: Exclude<TransferState, "UNSPENDABLE"> };
+  | { state: "unspendable"; unspendable_reason: UnspendableReason }
+  | { state: Exclude<TransferState, "unspendable"> };
 
-/** A receive. Attribution is always present; `UNATTRIBUTED` is a kind, not a missing field. */
+/** A receive. Attribution is always present; `unattributed` is a kind, not a missing field. */
 export type IncomingTransfer = TransferShared & {
-  direction: "INCOMING";
+  direction: "incoming";
   attribution: ReceiveAttribution;
 } & IncomingSettlement;
 
-/** A send. No attribution: the contract omits the field rather than inventing `UNATTRIBUTED`. */
+/** A send. No attribution: the contract omits the field rather than inventing `unattributed`. */
 export type OutgoingTransfer = TransferShared & {
-  direction: "OUTGOING";
-  state: Exclude<TransferState, "UNSPENDABLE">;
+  direction: "outgoing";
+  state: Exclude<TransferState, "unspendable">;
 };
 
 /**
@@ -80,8 +80,8 @@ export type OutgoingTransfer = TransferShared & {
  * as receives. Its states are a send's: it is on its way, landed, or did not reach the chain.
  */
 export type StakeReturnedTransfer = TransferShared & {
-  direction: "STAKE_RETURNED";
-  state: Exclude<TransferState, "UNSPENDABLE" | "SPENT">;
+  direction: "stake-returned";
+  state: Exclude<TransferState, "unspendable" | "spent">;
 };
 
 /** A row the projection can emit. */

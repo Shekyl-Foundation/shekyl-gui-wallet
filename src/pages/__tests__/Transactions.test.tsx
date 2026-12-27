@@ -43,29 +43,29 @@ function sampleTx(
     fee: overrides.fee ?? "10000",
     block_height: overrides.block_height,
   };
-  const direction = overrides.direction ?? "OUTGOING";
-  if (direction === "INCOMING") {
-    const attribution = overrides.attribution ?? { kind: "UNATTRIBUTED" as const };
-    if (overrides.state === "UNSPENDABLE") {
+  const direction = overrides.direction ?? "outgoing";
+  if (direction === "incoming") {
+    const attribution = overrides.attribution ?? { kind: "unattributed" as const };
+    if (overrides.state === "unspendable") {
       return {
         ...shared,
         direction,
         attribution,
-        state: "UNSPENDABLE",
-        unspendable_reason: overrides.unspendable_reason ?? "PQC_LEAF_MISMATCH",
+        state: "unspendable",
+        unspendable_reason: overrides.unspendable_reason ?? "pqc-leaf-mismatch",
       };
     }
     return {
       ...shared,
       direction,
       attribution,
-      state: overrides.state ?? "CONFIRMED",
+      state: overrides.state ?? "confirmed",
     };
   }
   return {
     ...shared,
-    direction: "OUTGOING",
-    state: overrides.state && overrides.state !== "UNSPENDABLE" ? overrides.state : "PENDING",
+    direction: "outgoing",
+    state: overrides.state && overrides.state !== "unspendable" ? overrides.state : "pending",
   };
 }
 
@@ -73,36 +73,36 @@ const transfers = (rows: Transfer[]): Transfers => ({ transfers: rows });
 
 describe("state helpers", () => {
   it("labels every contract state distinctly", () => {
-    expect(statusLabel("CONFIRMED")).toBe("Confirmed");
-    expect(statusLabel("PENDING")).toBe("Pending");
-    expect(statusLabel("FAILED")).toBe("Failed");
-    expect(statusLabel("DROPPED")).toBe("Dropped");
-    expect(statusLabel("ABANDONED")).toBe("Abandoned");
-    expect(statusLabel("UNWATCHED")).toBe("Unwatched");
-    expect(statusLabel("SPENT")).toBe("Spent");
-    expect(statusLabel("UNSPENDABLE")).toBe("Unspendable");
+    expect(statusLabel("confirmed")).toBe("Confirmed");
+    expect(statusLabel("pending")).toBe("Pending");
+    expect(statusLabel("failed")).toBe("Failed");
+    expect(statusLabel("dropped")).toBe("Dropped");
+    expect(statusLabel("abandoned")).toBe("Abandoned");
+    expect(statusLabel("unwatched")).toBe("Unwatched");
+    expect(statusLabel("spent")).toBe("Spent");
+    expect(statusLabel("unspendable")).toBe("Unspendable");
   });
 
   it("gives failed, dropped, unwatched, abandoned and unspendable actionable titles (rule 82)", () => {
-    expect(statusTitle("FAILED")).toMatch(/network refused this send.*recipient was not paid.*Send it again/i);
-    expect(statusTitle("DROPPED")).toMatch(/never reached the chain and now never will.*recipient was not paid.*Send it again/i);
-    expect(statusTitle("DROPPED")).not.toMatch(/spendable|stopped waiting/i);
-    expect(statusTitle("UNWATCHED")).toMatch(/cannot tell whether the send reached the chain.*may have paid the recipient.*Ask the recipient before you pay again/i);
-    expect(statusTitle("UNWATCHED")).not.toMatch(/never reached the chain|was not paid|Send it again/i);
-    expect(statusTitle("ABANDONED")).toMatch(/stop tracking/i);
-    expect(statusTitle("UNSPENDABLE", "PQC_LEAF_MISMATCH")).toMatch(/not created for this wallet/i);
-    expect(statusTitle("UNSPENDABLE", "PQC_LEAF_ENTRY_ABSENT")).toMatch(/missing what a spend needs/i);
-    expect(statusTitle("UNSPENDABLE", "MULTISIG_ENTRY_ABSENT")).toMatch(/no record this group can spend/i);
-    expect(statusTitle("UNSPENDABLE", "MULTISIG_GROUP_SIZE")).toMatch(/different group/i);
-    expect(statusTitle("UNSPENDABLE", "MULTISIG_HASHES_UNDECRYPTABLE")).toMatch(/cannot open the group's record/i);
-    expect(statusTitle("UNSPENDABLE", "MULTISIG_MEMBER_DECAP")).toMatch(/its part of the payment/i);
-    expect(statusTitle("UNSPENDABLE", "MULTISIG_MEMBER_KEY_HASH")).toMatch(/different key/i);
-    expect(statusTitle("UNSPENDABLE", "MULTISIG_DUPLICATE_KEY_HASH")).toMatch(/repeats a member/i);
-    expect(statusTitle("UNSPENDABLE", "MULTISIG_LEAF_MISMATCH")).toMatch(/does not match this group/i);
-    expect(statusTitle("UNSPENDABLE")).toMatch(/never spend/i);
-    expect(statusTitle("PENDING")).toBeUndefined();
-    expect(statusTitle("CONFIRMED")).toBeUndefined();
-    expect(statusTitle("SPENT")).toBeUndefined();
+    expect(statusTitle("failed")).toMatch(/network refused this send.*recipient was not paid.*Send it again/i);
+    expect(statusTitle("dropped")).toMatch(/never reached the chain and now never will.*recipient was not paid.*Send it again/i);
+    expect(statusTitle("dropped")).not.toMatch(/spendable|stopped waiting/i);
+    expect(statusTitle("unwatched")).toMatch(/cannot tell whether the send reached the chain.*may have paid the recipient.*Ask the recipient before you pay again/i);
+    expect(statusTitle("unwatched")).not.toMatch(/never reached the chain|was not paid|Send it again/i);
+    expect(statusTitle("abandoned")).toMatch(/stop tracking/i);
+    expect(statusTitle("unspendable", "pqc-leaf-mismatch")).toMatch(/not created for this wallet/i);
+    expect(statusTitle("unspendable", "pqc-leaf-entry-absent")).toMatch(/missing what a spend needs/i);
+    expect(statusTitle("unspendable", "multisig-entry-absent")).toMatch(/no record this group can spend/i);
+    expect(statusTitle("unspendable", "multisig-group-size")).toMatch(/different group/i);
+    expect(statusTitle("unspendable", "multisig-hashes-undecryptable")).toMatch(/cannot open the group's record/i);
+    expect(statusTitle("unspendable", "multisig-member-decap")).toMatch(/its part of the payment/i);
+    expect(statusTitle("unspendable", "multisig-member-key-hash")).toMatch(/different key/i);
+    expect(statusTitle("unspendable", "multisig-duplicate-key-hash")).toMatch(/repeats a member/i);
+    expect(statusTitle("unspendable", "multisig-leaf-mismatch")).toMatch(/does not match this group/i);
+    expect(statusTitle("unspendable")).toMatch(/never spend/i);
+    expect(statusTitle("pending")).toBeUndefined();
+    expect(statusTitle("confirmed")).toBeUndefined();
+    expect(statusTitle("spent")).toBeUndefined();
   });
 });
 
@@ -110,23 +110,23 @@ describe("Transactions", () => {
   it("renders outgoing pending and failed/dropped without collapsing state", async () => {
     vi.mocked(invoke).mockResolvedValue(
       transfers([
-        sampleTx({ state: "PENDING" }),
-        sampleTx({ tx_hash: "11".repeat(32), state: "FAILED" }),
-        sampleTx({ tx_hash: "22".repeat(32), state: "DROPPED" }),
+        sampleTx({ state: "pending" }),
+        sampleTx({ tx_hash: "11".repeat(32), state: "failed" }),
+        sampleTx({ tx_hash: "22".repeat(32), state: "dropped" }),
         sampleTx({
           id: `${"33".repeat(32)}:0`,
           tx_hash: "33".repeat(32),
-          state: "CONFIRMED",
+          state: "confirmed",
           block_height: 42,
-          direction: "INCOMING",
+          direction: "incoming",
           fee: "0",
         }),
         sampleTx({
           id: `${"44".repeat(32)}:0`,
           tx_hash: "44".repeat(32),
-          state: "SPENT",
+          state: "spent",
           block_height: 40,
-          direction: "INCOMING",
+          direction: "incoming",
           fee: "0",
         }),
       ]),
@@ -155,7 +155,7 @@ describe("Transactions", () => {
 
   it("sends the from-block watermark and the request filter to Rust, and drops the request filter with the Sent tab", async () => {
     const user = userEvent.setup();
-    vi.mocked(invoke).mockResolvedValue(transfers([sampleTx({ direction: "INCOMING", state: "CONFIRMED" })]));
+    vi.mocked(invoke).mockResolvedValue(transfers([sampleTx({ direction: "incoming", state: "confirmed" })]));
     render(<Transactions />);
     await waitFor(() => expect(within(screen.getByTestId("transfers")).getByText("Confirmed")).toBeInTheDocument());
     await user.type(screen.getByLabelText("From block"), "1200");
@@ -170,20 +170,20 @@ describe("Transactions", () => {
       }),
     );
     expect(vi.mocked(invoke)).toHaveBeenCalledTimes(2);
-    await user.selectOptions(screen.getByLabelText("Request"), "MATCHED");
+    await user.selectOptions(screen.getByLabelText("Request"), "matched");
     await waitFor(() =>
       expect(vi.mocked(invoke)).toHaveBeenLastCalledWith("get_transfers", {
         direction: undefined,
         state: undefined,
         sinceHeight: 1200,
-        attribution: "MATCHED",
+        attribution: "matched",
       }),
     );
     await user.click(screen.getByRole("tab", { name: "Sent" }));
     expect(screen.queryByLabelText("Request")).not.toBeInTheDocument();
     await waitFor(() =>
       expect(vi.mocked(invoke)).toHaveBeenLastCalledWith("get_transfers", {
-        direction: "OUTGOING",
+        direction: "outgoing",
         state: undefined,
         sinceHeight: 1200,
         attribution: undefined,
@@ -192,7 +192,7 @@ describe("Transactions", () => {
     await user.click(screen.getByRole("tab", { name: "Received" }));
     await waitFor(() =>
       expect(vi.mocked(invoke)).toHaveBeenLastCalledWith("get_transfers", {
-        direction: "INCOMING",
+        direction: "incoming",
         state: undefined,
         sinceHeight: 1200,
         attribution: undefined,
@@ -202,7 +202,7 @@ describe("Transactions", () => {
     await user.type(screen.getByLabelText("From block"), "12x{enter}");
     await waitFor(() =>
       expect(vi.mocked(invoke)).toHaveBeenLastCalledWith("get_transfers", {
-        direction: "INCOMING",
+        direction: "incoming",
         state: undefined,
         sinceHeight: undefined,
         attribution: undefined,
@@ -212,23 +212,23 @@ describe("Transactions", () => {
 
   it("sends the contract's direction and state filters to Rust, never filtering a shown list itself", async () => {
     const user = userEvent.setup();
-    vi.mocked(invoke).mockResolvedValue(transfers([sampleTx({ state: "PENDING" })]));
+    vi.mocked(invoke).mockResolvedValue(transfers([sampleTx({ state: "pending" })]));
     render(<Transactions />);
     await waitFor(() => expect(within(screen.getByTestId("transfers")).getByText("Pending")).toBeInTheDocument());
     await user.click(screen.getByRole("tab", { name: "Received" }));
     await waitFor(() =>
       expect(vi.mocked(invoke)).toHaveBeenLastCalledWith("get_transfers", {
-        direction: "INCOMING",
+        direction: "incoming",
         state: undefined,
         sinceHeight: undefined,
         attribution: undefined,
       }),
     );
-    await user.selectOptions(screen.getByLabelText("State"), "CONFIRMED");
+    await user.selectOptions(screen.getByLabelText("State"), "confirmed");
     await waitFor(() =>
       expect(vi.mocked(invoke)).toHaveBeenLastCalledWith("get_transfers", {
-        direction: "INCOMING",
-        state: "CONFIRMED",
+        direction: "incoming",
+        state: "confirmed",
         sinceHeight: undefined,
         attribution: undefined,
       }),
@@ -242,7 +242,7 @@ describe("Transactions", () => {
       resolveFiltered = resolve;
     });
     vi.mocked(invoke)
-      .mockResolvedValueOnce(transfers([sampleTx({ state: "PENDING" })]))
+      .mockResolvedValueOnce(transfers([sampleTx({ state: "pending" })]))
       .mockImplementationOnce(() => filtered);
 
     render(<Transactions />);
@@ -265,7 +265,7 @@ describe("Transactions", () => {
     vi.mocked(invoke).mockResolvedValue(transfers([]));
     render(<Transactions />);
     expect(await screen.findByText("No transactions yet")).toBeInTheDocument();
-    await user.selectOptions(screen.getByLabelText("Request"), "MATCHED");
+    await user.selectOptions(screen.getByLabelText("Request"), "matched");
     expect(await screen.findByText("No matching transactions")).toBeInTheDocument();
     await user.selectOptions(screen.getByLabelText("Request"), "");
     expect(await screen.findByText("No transactions yet")).toBeInTheDocument();
@@ -279,20 +279,20 @@ describe("Transactions", () => {
         sampleTx({
           id: `${"55".repeat(32)}:0`,
           tx_hash: "55".repeat(32),
-          direction: "INCOMING",
-          state: "CONFIRMED",
+          direction: "incoming",
+          state: "confirmed",
           block_height: 7,
           fee: "0",
-          attribution: { kind: "MATCHED", request_id: "42" },
+          attribution: { kind: "matched", request_id: "42" },
         }),
         sampleTx({
           id: `${"66".repeat(32)}:0`,
           tx_hash: "66".repeat(32),
-          direction: "INCOMING",
-          state: "CONFIRMED",
+          direction: "incoming",
+          state: "confirmed",
           block_height: 8,
           fee: "0",
-          attribution: { kind: "UNATTRIBUTED" },
+          attribution: { kind: "unattributed" },
         }),
       ]),
     );
@@ -305,9 +305,9 @@ describe("Transactions", () => {
     vi.mocked(invoke).mockResolvedValue(
       transfers([
         sampleTx({
-          direction: "INCOMING",
-          state: "UNSPENDABLE",
-          unspendable_reason: "PQC_LEAF_ENTRY_ABSENT",
+          direction: "incoming",
+          state: "unspendable",
+          unspendable_reason: "pqc-leaf-entry-absent",
           block_height: 7,
           fee: "0",
         }),
@@ -326,8 +326,8 @@ describe("Transactions", () => {
         sampleTx({
           id,
           tx_hash: "ab".repeat(32),
-          direction: "INCOMING",
-          state: "CONFIRMED",
+          direction: "incoming",
+          state: "confirmed",
           block_height: 3,
         }),
       ]),
@@ -340,7 +340,7 @@ describe("Transactions", () => {
 
   it("renders amounts above 2^53 atomic units exactly", async () => {
     vi.mocked(invoke).mockResolvedValue(
-      transfers([sampleTx({ amount: "9007199254740993", fee: "1", state: "CONFIRMED", block_height: 1 })]),
+      transfers([sampleTx({ amount: "9007199254740993", fee: "1", state: "confirmed", block_height: 1 })]),
     );
     render(<Transactions />);
     expect(await screen.findByText("-9007199.254740 SKL")).toBeInTheDocument();
@@ -373,7 +373,7 @@ describe("Transactions", () => {
 
     vi.mocked(invoke)
       .mockImplementationOnce(() => slow)
-      .mockResolvedValueOnce(transfers([sampleTx({ state: "CONFIRMED", block_height: 9 })]));
+      .mockResolvedValueOnce(transfers([sampleTx({ state: "confirmed", block_height: 9 })]));
 
     render(<Transactions />);
 
@@ -392,7 +392,7 @@ describe("Transactions", () => {
 
     // Stale first response resolves later with pending — must not clobber.
     await act(async () => {
-      resolveSlow(transfers([sampleTx({ state: "PENDING" })]));
+      resolveSlow(transfers([sampleTx({ state: "pending" })]));
       await Promise.resolve();
     });
     expect(rows().getByText("Confirmed")).toBeInTheDocument();
@@ -402,8 +402,8 @@ describe("Transactions", () => {
   it("polls get_transfers so state can advance without remount", async () => {
     vi.useFakeTimers();
     vi.mocked(invoke)
-      .mockResolvedValueOnce(transfers([sampleTx({ state: "PENDING" })]))
-      .mockResolvedValueOnce(transfers([sampleTx({ state: "CONFIRMED", block_height: 9 })]));
+      .mockResolvedValueOnce(transfers([sampleTx({ state: "pending" })]))
+      .mockResolvedValueOnce(transfers([sampleTx({ state: "confirmed", block_height: 9 })]));
 
     render(<Transactions />);
 

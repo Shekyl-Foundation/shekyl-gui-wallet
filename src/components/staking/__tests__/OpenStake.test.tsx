@@ -236,7 +236,7 @@ describe("a stake that waits to be paid for", () => {
   it("does not ask for agreement to a stake that keeps every shard", async () => {
     const user = userEvent.setup();
     wallet(() => viewOf("ready"), {
-      stake_quote: () => ({ ...WIRE.quote, posture: "support_complete_tree", shard: [] }),
+      stake_quote: () => ({ ...WIRE.quote, posture: "support-complete-tree", shard: [] }),
     });
     render(panel());
     await user.click(await screen.findByRole("button", { name: "See the terms" }));

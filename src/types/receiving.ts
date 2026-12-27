@@ -7,9 +7,9 @@
  * `PaymentRequest.uri` is the stored link, not a contract field.
  */
 
-export type PaymentRequestState = "PENDING" | "MATCHED" | "EXPIRED" | "CANCELLED";
+export type PaymentRequestState = "pending" | "matched" | "expired" | "cancelled";
 
-export type PaymentRequestFilter = "ALL" | "PENDING" | "MATCHED";
+export type PaymentRequestFilter = "all" | "pending" | "matched";
 
 export interface PaymentRequest {
   /** Opaque request id (`rid`), decimal string. */

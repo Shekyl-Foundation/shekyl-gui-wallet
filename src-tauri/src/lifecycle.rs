@@ -41,7 +41,7 @@ pub struct WalletHandle {
     pub name: String,
     /// `CapabilityMode` — the envelope's own capability, never inferred.
     pub capability: &'static str,
-    /// `MAINNET | TESTNET | STAGENET`.
+    /// `mainnet | testnet | stagenet`.
     pub network: &'static str,
     /// Present when a restore used a floor above genesis, or when open rebuilt
     /// the ledger. Omitted on create, on a genesis restore, and on a cache-hit open.
@@ -72,10 +72,10 @@ pub struct CreatedWallet {
 
 /// The contract's spellings for a handle.
 pub mod contract {
-    pub const CAPABILITY_FULL: &str = "FULL";
-    pub const NETWORK_MAINNET: &str = "MAINNET";
-    pub const NETWORK_TESTNET: &str = "TESTNET";
-    pub const NETWORK_STAGENET: &str = "STAGENET";
+    pub const CAPABILITY_FULL: &str = "full";
+    pub const NETWORK_MAINNET: &str = "mainnet";
+    pub const NETWORK_TESTNET: &str = "testnet";
+    pub const NETWORK_STAGENET: &str = "stagenet";
 }
 
 fn network_str(network: NetworkType) -> &'static str {

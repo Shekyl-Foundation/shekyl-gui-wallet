@@ -8,7 +8,7 @@ describe("stakeReturnedDetail", () => {
    * Red edit: drop "while it is open" from the failed or abandoned sentence.
    */
   it("promises a retry only while the wallet is open", () => {
-    for (const state of ["FAILED", "DROPPED", "ABANDONED"] as const) {
+    for (const state of ["failed", "dropped", "abandoned"] as const) {
       expect(stakeReturnedDetail(state, "0.01 SKL", false)).toMatch(
         /the wallet sends (it|your stake) back again on its own while it is open\.$/,
       );
@@ -20,17 +20,17 @@ describe("stakeReturnedDetail", () => {
    * stands once the wallet sees the stake again. Neither reads as final.
    */
   it("says what happens next to an abandoned or unwatched return", () => {
-    expect(stakeReturnedDetail("ABANDONED", "0.01 SKL", false)).toBe(
+    expect(stakeReturnedDetail("abandoned", "0.01 SKL", false)).toBe(
       "You told the wallet to stop tracking this return. If the network confirms it later, it will show as Confirmed. If it never does, the wallet sends your stake back again on its own while it is open.",
     );
-    expect(stakeReturnedDetail("UNWATCHED", "0.01 SKL", false)).toBe(
+    expect(stakeReturnedDetail("unwatched", "0.01 SKL", false)).toBe(
       "This wallet can no longer see the stake this return moved, so it cannot tell whether the return reached the chain. Once it sees it again, this row shows where the return stands.",
     );
   });
 
   /** Held applies to a pending return only; a confirmed one reads as arrived either way. */
   it("reads a held return as held only while it is pending", () => {
-    expect(stakeReturnedDetail("CONFIRMED", "0.01 SKL", true)).toBe(
+    expect(stakeReturnedDetail("confirmed", "0.01 SKL", true)).toBe(
       "Your stake came back to this wallet. Network fee: 0.01 SKL.",
     );
   });

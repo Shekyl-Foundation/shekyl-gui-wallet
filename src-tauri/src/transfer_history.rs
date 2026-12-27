@@ -24,18 +24,18 @@
 //!   Outgoing rows omit the field.
 //! - Newest-first display — same order key as wallet-rpc (ascending inclusion
 //!   height, incoming before outgoing, never-mined last), then reversed.
-//! - A returned stake is a row of its own, `STAKE_RETURNED`, which the
+//! - A returned stake is a row of its own, `stake-returned`, which the
 //!   contract's `Transfer.direction` does not have yet. The wallet sends it
 //!   on its own: a send whose inputs the stake's keys signed
 //!   ([`KeySet::ExitSlot`]), paid to the wallet's own address. Its row
 //!   shows what arrived, which is what the send paid, and its fee. The
 //!   outputs it paid are folded into that row rather than shown again as
-//!   receives. The `INCOMING` filter keeps it, because it is money arriving;
-//!   the `OUTGOING` filter and every attribution filter leave it out.
+//!   receives. The `incoming` filter keeps it, because it is money arriving;
+//!   the `outgoing` filter and every attribution filter leave it out.
 //!
 //! The JSON edge is [`TransferRow`]: amounts are [`AtomicUnitsString`]
 //! (decimal strings), and `direction` / `state` / `unspendable_reason` use the
-//! contract's `SCREAMING_SNAKE_CASE` spelling. Receive facts and the merge key
+//! contract's lower-case, hyphenated spelling. Receive facts and the merge key
 //! stay domain-typed (`TxHash`, `OutputIndexInTx`, `AtomicUnits`, `BlockHeight`,
 //! the ledger's unspendable reason) until [`project_incoming_row`].
 
@@ -63,54 +63,15 @@ use crate::state::AppState;
 /// confirmed.
 pub use shekyl_wallet_contract::TransferState;
 
-/// Why an incoming row can never be spent. Spelled as the contract's
-/// `Transfer.unspendable_reason`. The ledger enum stays on [`IncomingFact`];
-/// this is the wire spelling.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
-#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
-pub enum UnspendableReason {
-    /// The published leaf does not open to this wallet's derivation.
-    PqcLeafMismatch,
-    /// The transaction carries no leaf entry for this output.
-    PqcLeafEntryAbsent,
-    /// The transaction paid this group and carries no group record.
-    MultisigEntryAbsent,
-    /// The record names a different group than this wallet.
-    MultisigGroupSize,
-    /// This wallet cannot open the group's record.
-    MultisigHashesUndecryptable,
-    /// This wallet cannot open its own part of the payment.
-    MultisigMemberDecap,
-    /// The record names a different key for this wallet.
-    MultisigMemberKeyHash,
-    /// The record repeats a member of this group.
-    MultisigDuplicateKeyHash,
-    /// The published record does not match this group.
-    MultisigLeafMismatch,
-}
-
-impl From<LedgerUnspendableReason> for UnspendableReason {
-    fn from(reason: LedgerUnspendableReason) -> Self {
-        match reason {
-            LedgerUnspendableReason::PqcLeafMismatch => Self::PqcLeafMismatch,
-            LedgerUnspendableReason::PqcLeafEntryAbsent => Self::PqcLeafEntryAbsent,
-            LedgerUnspendableReason::MultisigEntryAbsent => Self::MultisigEntryAbsent,
-            LedgerUnspendableReason::MultisigGroupSize => Self::MultisigGroupSize,
-            LedgerUnspendableReason::MultisigHashesUndecryptable => {
-                Self::MultisigHashesUndecryptable
-            }
-            LedgerUnspendableReason::MultisigMemberDecap => Self::MultisigMemberDecap,
-            LedgerUnspendableReason::MultisigMemberKeyHash => Self::MultisigMemberKeyHash,
-            LedgerUnspendableReason::MultisigDuplicateKeyHash => Self::MultisigDuplicateKeyHash,
-            LedgerUnspendableReason::MultisigLeafMismatch => Self::MultisigLeafMismatch,
-        }
-    }
-}
+/// Why an incoming row can never be spent: the contract's own word set for
+/// `Transfer.unspendable_reason`, with its one spelling and its map from the
+/// ledger's reason. The ledger enum stays on [`IncomingFact`].
+pub use shekyl_wallet_contract::wire_words::UnspendableReasonWord as UnspendableReason;
 
 /// Direction of a projected history row, spelled as the contract's
 /// `Transfer.direction` enum, with one arm the contract does not have yet.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+#[serde(rename_all = "kebab-case")]
 pub enum TransferDirection {
     Incoming,
     Outgoing,
@@ -157,7 +118,7 @@ pub struct TransferRow {
     pub unspendable_reason: Option<UnspendableReason>,
     /// Present on incoming rows only: which payment request this receive
     /// arrived against (the contract's `Transfer.attribution`). An outgoing
-    /// row omits it rather than carrying an invented `UNATTRIBUTED`.
+    /// row omits it rather than carrying an invented `unattributed`.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub attribution: Option<ReceiveAttributionView>,
 }
@@ -166,7 +127,7 @@ pub struct TransferRow {
 /// cannot omit `request_id` and an unattributed row cannot carry one.
 /// Serde's internal tag is the contract's `kind` field.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-#[serde(tag = "kind", rename_all = "SCREAMING_SNAKE_CASE")]
+#[serde(tag = "kind", rename_all = "kebab-case")]
 pub enum ReceiveAttributionView {
     Unattributed,
     /// Decimal `rid`.
@@ -181,7 +142,8 @@ pub enum ReceiveAttributionView {
     ManualMatch {
         request_id: String,
     },
-    /// `WrongLabel` / `WrongAmount` / `Other(..)`.
+    /// `wrong-label` / `wrong-amount` / `other`. An `other` dispute's text
+    /// stays in the wallet; the contract does not carry it.
     Disputed {
         dispute_reason: String,
     },
@@ -189,10 +151,11 @@ pub enum ReceiveAttributionView {
 
 fn dispute_reason_wire(reason: &DisputeReason) -> String {
     match reason {
-        DisputeReason::WrongLabel => "WrongLabel".to_owned(),
-        DisputeReason::WrongAmount => "WrongAmount".to_owned(),
-        DisputeReason::Other(text) => format!("Other({text})"),
+        DisputeReason::WrongLabel => "wrong-label",
+        DisputeReason::WrongAmount => "wrong-amount",
+        DisputeReason::Other(_) => "other",
     }
+    .to_owned()
 }
 
 impl From<&ReceiveAttribution> for ReceiveAttributionView {
@@ -287,7 +250,7 @@ impl TransferFilter {
 /// The contract's `GetTransfersParams.attribution`: a `ReceiveAttribution`
 /// kind without its payload, spelled as the contract's enum.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+#[serde(rename_all = "kebab-case")]
 pub enum ReceiveAttributionKind {
     Unattributed,
     Matched,
@@ -409,7 +372,7 @@ pub fn merge_transfer_history(
 /// Incoming settlement, in wallet-rpc order.
 ///
 /// Spent wins, then the scan-time unspendable verdict (it outranks a lock
-/// and `CONFIRMED`, which promises spendability), then awaiting confirmation.
+/// and `confirmed`, which promises spendability), then awaiting confirmation.
 /// The reason is returned only for [`TransferState::Unspendable`]: the
 /// contract field is present exactly then, so a spent row omits it.
 fn incoming_settlement(fact: &IncomingFact) -> (TransferState, Option<UnspendableReason>) {

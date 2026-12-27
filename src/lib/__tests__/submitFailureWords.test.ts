@@ -12,16 +12,16 @@ describe("submitFailureWords", () => {
   // Red edit: give every held refusal the general advice, and a wallet that
   // is behind is told to confirm again into the same refusal.
   it.each([
-    ["stale_root", /^The reason\. Nothing was sent\. Wait until the top of the wallet says Synced, then confirm again/],
-    ["reference_too_recent", /^The reason\. Nothing was sent\. Wait a few minutes, then confirm again/],
-    ["reference_not_found", /^The reason\. Nothing was sent\. Your node may be behind: wait/],
+    ["stale-root", /^The reason\. Nothing was sent\. Wait until the top of the wallet says Synced, then confirm again/],
+    ["reference-too-recent", /^The reason\. Nothing was sent\. Wait a few minutes, then confirm again/],
+    ["reference-unknown", /^The reason\. Nothing was sent\. Your node may be behind: wait/],
   ])("tells a send held over %s what to wait for", (cause, words) => {
     expect(submitFailureWords(refused("held", cause))).toMatch(words);
     expect(submitFailureWords(refused("held", cause))).toMatch(/or cancel to release the funds\.$/);
   });
 
   // Red edit: say only the reason for a send that is gone.
-  it.each(["fee_too_low", "malformed", "consensus_rule", "unrecognized"])(
+  it.each(["fee-too-low", "malformed", "consensus-rule", "unrecognized"])(
     "says a send refused for %s is over and can be rebuilt",
     (cause) => {
       expect(submitFailureWords(refused("gone", cause))).toBe(
@@ -32,16 +32,16 @@ describe("submitFailureWords", () => {
 
   // Red edit: drop the arm, and the person is told to pay a second time.
   it("sends the person to their history when the money is spent elsewhere", () => {
-    const words = submitFailureWords(refused("gone", "double_spend_conflict"));
+    const words = submitFailureWords(refused("gone", "double-spend-conflict"));
     expect(words).toMatch(/check Transactions before you pay again/);
     expect(words).not.toMatch(/rebuild/);
   });
 
   // Red edit: let the cause pick the advice before the reservation does.
   it("never lets the cause say where the reservation stands", () => {
-    expect(submitFailureWords(refused("gone", "stale_root"))).not.toMatch(/confirm again/);
-    expect(submitFailureWords(refused("held", "fee_too_low"))).toMatch(/Confirm to try again, or cancel/);
-    expect(submitFailureWords(refused("in-flight", "stale_root"))).toBe(
+    expect(submitFailureWords(refused("gone", "stale-root"))).not.toMatch(/confirm again/);
+    expect(submitFailureWords(refused("held", "fee-too-low"))).toMatch(/Confirm to try again, or cancel/);
+    expect(submitFailureWords(refused("in-flight", "stale-root"))).toBe(
       "The reason. Refresh your balance and check Transactions before trying again.",
     );
   });
