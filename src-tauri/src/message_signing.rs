@@ -71,7 +71,7 @@ pub async fn verify_message(
             "verify_message task failed".into(),
         ))
     })?
-    .map_err(ContractError::from_engine)?;
+    .map_err(|err| ContractError::from_rpc_on(err.into(), network))?;
     Ok(VerifyMessageOut { verified: Verified })
 }
 

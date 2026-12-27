@@ -279,7 +279,7 @@ fn project_reserve_check(checked: CheckedReserveProof) -> ReserveCheckOut {
 fn proof_address(value: &str, network: Network) -> Result<ShekylAddress, ContractError> {
     crate::validate::validate_address(value, network)
         .map(PaymentAddress::into_inner)
-        .map_err(ContractError::from_rpc)
+        .map_err(|err| ContractError::from_rpc_on(err, network))
 }
 
 async fn proof_daemon(

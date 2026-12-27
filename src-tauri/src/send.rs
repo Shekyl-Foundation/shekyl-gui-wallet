@@ -213,7 +213,18 @@ impl SendError {
     fn from_contract(err: WalletRpcError, reservation: Reservation) -> Self {
         Self {
             code: err.code().name(),
-            message: crate::contract_error::contract_message(&err),
+            message: err.message(),
+            data: err.data(),
+            reservation,
+        }
+    }
+
+    /// [`Self::from_contract`] for a step that reads the address: a refused
+    /// address is said in the wallet's words, for the wallet's network.
+    fn from_contract_on(err: WalletRpcError, reservation: Reservation, wallet: Network) -> Self {
+        Self {
+            code: err.code().name(),
+            message: crate::contract_error::contract_message_on(&err, wallet),
             data: err.data(),
             reservation,
         }
@@ -290,7 +301,7 @@ fn tx_request(
     // an address core refuses is answered for its class.
     validate::validate_address(&address, network).map_err(|err| match err {
         WalletRpcError::InvalidParams(words) => SendError::invalid(words),
-        refused => SendError::from_contract(refused, Reservation::Gone),
+        refused => SendError::from_contract_on(refused, Reservation::Gone, network),
     })?;
     let amount = amount.to_atomic_units();
     validate::validate_amount(amount.to_raw()).map_err(SendError::invalid)?;
@@ -326,7 +337,7 @@ pub async fn build_pending_tx(
     let pending = engine
         .build_pending_tx(&request)
         .await
-        .map_err(|e| SendError::from_contract(e.into(), Reservation::Gone))?;
+        .map_err(|e| SendError::from_contract_on(e.into(), Reservation::Gone, network))?;
     Ok(BuiltPendingTx {
         pending_tx_id: pending.id.raw().to_string(),
         fee: pending.fee_atomic_units.into(),
@@ -424,7 +435,7 @@ mod tests {
         );
         assert_eq!(
             err.message,
-            crate::contract_error::address_sentence(damaged)
+            crate::contract_error::address_sentence(damaged, shekyl_address::Network::Testnet)
         );
         // An empty address is the page's mistake, said in the GUI's words.
         let err = made("", 1, FeePriority::NAMES[0], None).expect_err("empty: accepted");

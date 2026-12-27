@@ -96,14 +96,17 @@ pub fn validate_password(password_text: &str) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::contract_error::{address_sentence, contract_message};
+    use crate::contract_error::{address_sentence, contract_message_on};
     use shekyl_address::{
         AddressClass, ShekylAddress, CLAIM_ANCHOR_LEN, MSG_SIGN_PK_LEN, PQC_PAYLOAD_LEN,
     };
 
     /// What the page would show for refusing `address` on testnet.
     fn said(address: &str) -> String {
-        contract_message(&validate_address(address, Network::Testnet).unwrap_err())
+        contract_message_on(
+            &validate_address(address, Network::Testnet).unwrap_err(),
+            Network::Testnet,
+        )
     }
 
     fn testnet_address() -> ShekylAddress {
@@ -169,7 +172,10 @@ mod tests {
             class_of(&changed, Network::Testnet),
             Some(AddressClass::Damaged)
         );
-        assert_eq!(said(&changed), address_sentence(AddressClass::Damaged));
+        assert_eq!(
+            said(&changed),
+            address_sentence(AddressClass::Damaged, Network::Testnet)
+        );
     }
 
     #[test]
@@ -318,7 +324,7 @@ mod tests {
             #[test]
             fn error_messages_never_contain_full_input(s in "[a-f0-9]{64,128}") {
                 if let Err(e) = validate_address(&s, Network::Testnet) {
-                    let e = contract_message(&e);
+                    let e = contract_message_on(&e, Network::Testnet);
                     assert!(
                         !e.contains(&s),
                         "address error leaked full input"
