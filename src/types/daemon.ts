@@ -300,7 +300,7 @@ export interface StakingOutcomeView {
   /** User sentence. Never an internal name. */
   reason: string;
   at_height: number;
-  /** `returned`, or `none_held` when nothing was set aside. */
+  /** `returned`, or `none-held` when nothing was set aside. */
   funds: string;
 }
 

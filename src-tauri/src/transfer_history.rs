@@ -63,49 +63,10 @@ use crate::state::AppState;
 /// confirmed.
 pub use shekyl_wallet_contract::TransferState;
 
-/// Why an incoming row can never be spent. Spelled as the contract's
-/// `Transfer.unspendable_reason`. The ledger enum stays on [`IncomingFact`];
-/// this is the wire spelling.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
-#[serde(rename_all = "kebab-case")]
-pub enum UnspendableReason {
-    /// The published leaf does not open to this wallet's derivation.
-    PqcLeafMismatch,
-    /// The transaction carries no leaf entry for this output.
-    PqcLeafEntryAbsent,
-    /// The transaction paid this group and carries no group record.
-    MultisigEntryAbsent,
-    /// The record names a different group than this wallet.
-    MultisigGroupSize,
-    /// This wallet cannot open the group's record.
-    MultisigHashesUndecryptable,
-    /// This wallet cannot open its own part of the payment.
-    MultisigMemberDecap,
-    /// The record names a different key for this wallet.
-    MultisigMemberKeyHash,
-    /// The record repeats a member of this group.
-    MultisigDuplicateKeyHash,
-    /// The published record does not match this group.
-    MultisigLeafMismatch,
-}
-
-impl From<LedgerUnspendableReason> for UnspendableReason {
-    fn from(reason: LedgerUnspendableReason) -> Self {
-        match reason {
-            LedgerUnspendableReason::PqcLeafMismatch => Self::PqcLeafMismatch,
-            LedgerUnspendableReason::PqcLeafEntryAbsent => Self::PqcLeafEntryAbsent,
-            LedgerUnspendableReason::MultisigEntryAbsent => Self::MultisigEntryAbsent,
-            LedgerUnspendableReason::MultisigGroupSize => Self::MultisigGroupSize,
-            LedgerUnspendableReason::MultisigHashesUndecryptable => {
-                Self::MultisigHashesUndecryptable
-            }
-            LedgerUnspendableReason::MultisigMemberDecap => Self::MultisigMemberDecap,
-            LedgerUnspendableReason::MultisigMemberKeyHash => Self::MultisigMemberKeyHash,
-            LedgerUnspendableReason::MultisigDuplicateKeyHash => Self::MultisigDuplicateKeyHash,
-            LedgerUnspendableReason::MultisigLeafMismatch => Self::MultisigLeafMismatch,
-        }
-    }
-}
+/// Why an incoming row can never be spent: the contract's own word set for
+/// `Transfer.unspendable_reason`, with its one spelling and its map from the
+/// ledger's reason. The ledger enum stays on [`IncomingFact`].
+pub use shekyl_wallet_contract::wire_words::UnspendableReasonWord as UnspendableReason;
 
 /// Direction of a projected history row, spelled as the contract's
 /// `Transfer.direction` enum, with one arm the contract does not have yet.
@@ -181,7 +142,8 @@ pub enum ReceiveAttributionView {
     ManualMatch {
         request_id: String,
     },
-    /// `WrongLabel` / `WrongAmount` / `Other(..)`.
+    /// `wrong-label` / `wrong-amount` / `other`. An `other` dispute's text
+    /// stays in the wallet; the contract does not carry it.
     Disputed {
         dispute_reason: String,
     },
@@ -189,10 +151,11 @@ pub enum ReceiveAttributionView {
 
 fn dispute_reason_wire(reason: &DisputeReason) -> String {
     match reason {
-        DisputeReason::WrongLabel => "WrongLabel".to_owned(),
-        DisputeReason::WrongAmount => "WrongAmount".to_owned(),
-        DisputeReason::Other(text) => format!("Other({text})"),
+        DisputeReason::WrongLabel => "wrong-label",
+        DisputeReason::WrongAmount => "wrong-amount",
+        DisputeReason::Other(_) => "other",
     }
+    .to_owned()
 }
 
 impl From<&ReceiveAttribution> for ReceiveAttributionView {

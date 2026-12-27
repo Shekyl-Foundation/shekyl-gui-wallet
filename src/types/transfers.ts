@@ -43,7 +43,7 @@ export type ReceiveAttribution =
   | { kind: "matched"; request_id: string }
   | { kind: "manual-match"; request_id: string }
   | { kind: "label-unknown"; echoed_label_hash: string }
-  | { kind: "disputed"; dispute_reason: string };
+  | { kind: "disputed"; dispute_reason: "wrong-label" | "wrong-amount" | "other" };
 
 /** `GetTransfersParams.attribution`: a `ReceiveAttribution` kind without its payload. */
 export type ReceiveAttributionKind = ReceiveAttribution["kind"];

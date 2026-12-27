@@ -128,7 +128,7 @@ fn attribution_spells_the_contract_and_omits_absent_fields() {
     .unwrap();
     assert_eq!(
         disputed,
-        serde_json::json!({ "kind": "disputed", "dispute_reason": "WrongAmount" })
+        serde_json::json!({ "kind": "disputed", "dispute_reason": "wrong-amount" })
     );
     let none = serde_json::to_value(ReceiveAttributionView::from(
         &ReceiveAttribution::Unattributed,
@@ -149,7 +149,7 @@ fn attribution_spells_the_contract_and_omits_absent_fields() {
         },
     ))
     .unwrap();
-    assert_eq!(other["dispute_reason"], "Other(late)");
+    assert_eq!(other["dispute_reason"], "other");
 }
 
 #[test]
