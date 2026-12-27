@@ -71,6 +71,7 @@ use tauri::State;
 use crate::engine_session::SharedEngine;
 use crate::state::AppState;
 use crate::validate;
+use shekyl_address::Network;
 use shekyl_engine_state::PaymentRequestId;
 use shekyl_units::AtomicUnitsString;
 
@@ -212,7 +213,7 @@ impl SendError {
     fn from_contract(err: WalletRpcError, reservation: Reservation) -> Self {
         Self {
             code: err.code().name(),
-            message: err.message(),
+            message: crate::contract_error::contract_message(&err),
             data: err.data(),
             reservation,
         }
@@ -279,12 +280,14 @@ fn parse_rid(rid: &str) -> Result<PaymentRequestId, SendError> {
 /// What `build_pending_tx` was asked to send, every field checked, so a
 /// malformed request is refused for its shape whatever the wallet's state.
 fn tx_request(
+    network: Network,
     address: String,
     amount: AtomicUnitsString,
     priority: &str,
     rid: Option<&str>,
 ) -> Result<TxRequest, SendError> {
-    validate::validate_address(&address).map_err(SendError::invalid)?;
+    validate::validate_address(&address, network)
+        .map_err(|err| SendError::from_contract(err, Reservation::Gone))?;
     let amount = amount.to_atomic_units();
     validate::validate_amount(amount.to_raw()).map_err(SendError::invalid)?;
     let priority = parse_priority(priority)?;
@@ -307,7 +310,8 @@ pub async fn build_pending_tx(
     priority: String,
     rid: Option<String>,
 ) -> Result<BuiltPendingTx, SendError> {
-    let request = tx_request(address, amount, &priority, rid.as_deref())?;
+    let network = crate::engine_session::map_network(state.network().await);
+    let request = tx_request(network, address, amount, &priority, rid.as_deref())?;
     let gated = crate::at_tip::reached(shared_engine(&state).await?)
         .await
         .map_err(|e| SendError::from_contract(e, Reservation::Gone))?;
@@ -390,12 +394,14 @@ mod tests {
             [1; 32],
             [2; 32],
             [3; shekyl_address::MSG_SIGN_PK_LEN],
+            [5; shekyl_address::CLAIM_ANCHOR_LEN],
             vec![4; shekyl_address::PQC_PAYLOAD_LEN],
         )
         .encode()
         .expect("an address");
         let made = |address: &str, amount: u64, priority: &str, rid: Option<&str>| {
             tx_request(
+                shekyl_address::Network::Testnet,
                 address.to_owned(),
                 AtomicUnits::from_raw(amount).into(),
                 priority,
@@ -404,8 +410,19 @@ mod tests {
         };
         let good = made(&address, 1, FeePriority::NAMES[0], Some("7")).expect("a whole request");
         assert_eq!(good.recipients[0].rid, Some(PaymentRequestId(7)));
+        // An address core refuses carries its class's code and the wallet's
+        // sentence for it, not the page's INVALID_PARAMS.
+        let damaged = shekyl_address::AddressClass::Damaged;
+        let err = made("nowhere", 1, FeePriority::NAMES[0], None).expect_err("address: accepted");
+        assert_eq!(
+            err.code,
+            WalletRpcError::Address { class: damaged }.code().name()
+        );
+        assert_eq!(
+            err.message,
+            crate::contract_error::address_sentence(damaged)
+        );
         for (what, refused) in [
-            ("address", made("nowhere", 1, FeePriority::NAMES[0], None)),
             ("amount", made(&address, 0, FeePriority::NAMES[0], None)),
             ("priority", made(&address, 1, "SOON", None)),
             (

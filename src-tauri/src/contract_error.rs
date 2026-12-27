@@ -7,9 +7,12 @@
 //!
 //! Every contract command returns this one shape: the contract's code name
 //! and the sentence [`shekyl_wallet_contract::error::WalletRpcError`] already
-//! chose. Surfaces do not keep a second map.
+//! chose. Surfaces do not keep a second map. A refused address is the one
+//! place the wallet speaks for itself: the contract names the class, and
+//! [`address_sentence`] says what the person holding the address should do.
 
 use serde::Serialize;
+use shekyl_address::AddressClass;
 use shekyl_types::TxHash;
 use shekyl_wallet_contract::canonical_hex::{self, HEX32_BYTES};
 use shekyl_wallet_contract::error::{WalletRpcError, WalletRpcErrorCode};
@@ -29,11 +32,49 @@ pub struct ContractError {
     pub data: Option<serde_json::Value>,
 }
 
+/// What the wallet says when it refuses an address, by the class core gives
+/// the refusal (`AddressError::class`). The match names every class with no
+/// catch-all, so a class core adds has no words until it is given some here.
+pub(crate) const fn address_sentence(class: AddressClass) -> &'static str {
+    match class {
+        AddressClass::EarlierVersion => {
+            "This address is from an earlier version of Shekyl. Ask the person you are paying for a current address."
+        }
+        AddressClass::WrongNetwork => {
+            "This address is for a different Shekyl network than this wallet. Ask the person you are paying for an address on this wallet's network."
+        }
+        AddressClass::Damaged => {
+            "This address has a mistake in it or is cut short. Copy it again from the person you are paying."
+        }
+        AddressClass::Spliced => {
+            "The parts of this address do not belong together. Do not pay it. Get the address again from the person you are paying."
+        }
+        AddressClass::DisplayOnly => {
+            "This is the short form of an address, which names a wallet but cannot be paid. Ask the person you are paying for their full address."
+        }
+        AddressClass::NewerVersion => {
+            "This address is from a newer version of Shekyl. Update this wallet to pay it."
+        }
+        AddressClass::NotShekyl => {
+            "This is not a Shekyl address. Check that you copied the right one."
+        }
+    }
+}
+
+/// The sentence the page shows for `err`: the wallet's own for a refused
+/// address, the contract's for everything else.
+pub(crate) fn contract_message(err: &WalletRpcError) -> String {
+    match err {
+        WalletRpcError::Address { class } => address_sentence(*class).to_owned(),
+        other => other.message(),
+    }
+}
+
 impl ContractError {
     pub(crate) fn from_rpc(err: WalletRpcError) -> Self {
         Self {
             code: err.code().name(),
-            message: err.message(),
+            message: contract_message(&err),
             data: err.data(),
         }
     }
@@ -129,5 +170,28 @@ mod tests {
             err.message,
             "invalid params: txid must be 64 lowercase hex characters"
         );
+    }
+
+    /// Every address class has its own sentence, and a refused address
+    /// carries the contract's code for its class with that sentence. Red
+    /// edits: two classes sharing words, or `from_rpc` keeping the contract's
+    /// "address refused: ..." message.
+    #[test]
+    fn each_address_class_has_its_own_sentence_under_its_own_code() {
+        let mut said = std::collections::BTreeSet::new();
+        let mut codes = std::collections::BTreeSet::new();
+        for class in AddressClass::ALL {
+            let sentence = address_sentence(class);
+            assert!(sentence.ends_with('.'), "{class:?}");
+            assert!(said.insert(sentence), "{class:?} shares its words");
+            let err = ContractError::from_rpc(WalletRpcError::Address { class });
+            assert_eq!(err.message, sentence, "{class:?}");
+            assert_eq!(
+                err.code,
+                WalletRpcError::Address { class }.code().name(),
+                "{class:?}"
+            );
+            assert!(codes.insert(err.code), "{class:?} shares its code");
+        }
     }
 }
