@@ -176,6 +176,17 @@ mod tests {
             said(&changed),
             address_sentence(AddressClass::Damaged, Network::Testnet)
         );
+        // The whole address in capitals is its own class; on another
+        // network it is that network's refusal first.
+        let shouted = full.to_uppercase();
+        assert_eq!(
+            class_of(&shouted, Network::Testnet),
+            Some(AddressClass::Uppercase)
+        );
+        assert_eq!(
+            class_of(&shouted, Network::Mainnet),
+            Some(AddressClass::WrongNetwork)
+        );
     }
 
     #[test]

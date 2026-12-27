@@ -75,6 +75,9 @@ pub(crate) fn address_sentence(class: AddressClass, wallet: Network) -> String {
         AddressClass::NewerVersion => {
             "This address is from a newer version of Shekyl. Update this wallet to pay it.".into()
         }
+        AddressClass::Uppercase => {
+            "This address is written in capital letters, which a Shekyl address never is. Copy it again from the person you are paying.".into()
+        }
         AddressClass::NotShekyl => {
             "This is not a Shekyl address. Check that you copied the right one.".into()
         }
