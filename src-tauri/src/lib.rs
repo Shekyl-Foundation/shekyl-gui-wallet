@@ -144,7 +144,6 @@ pub fn run() {
     // Tauri's app-data folder.
     let webview_dir = main_window::webview_dir_in(&root);
     tauri::Builder::default()
-        .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_clipboard_manager::init())
         // The network is read before anything starts: the node starts on
