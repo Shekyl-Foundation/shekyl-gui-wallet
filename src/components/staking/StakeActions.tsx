@@ -84,12 +84,14 @@ type CollectReceipt =
 
 /**
  * What a pass leaves to collect, or null when nothing further remains. A
- * pass spends every coin its stake holds, so only another stake's released
- * funds can remain.
+ * pass drains one slot's exit keys and may not take all of them: another
+ * slot can still hold funds, or this slot can hold outputs still maturing,
+ * waiting on the tree, or past the input limit. The page names none of those; it
+ * says funds remain and who collects them.
  */
 function whatRemains(anotherPool: boolean): string | null {
   return anotherPool
-    ? "Released funds from another stake still remain. Collect again after this confirms."
+    ? "Some released funds are not collected yet. The wallet collects them by itself while it is open, or you can collect again later."
     : null;
 }
 

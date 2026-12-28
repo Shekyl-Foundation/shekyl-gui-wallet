@@ -36,7 +36,7 @@ describe("StakeActions collect", () => {
           swept: "1",
           another_pool_remains: true,
         },
-        text: "Released funds from another stake still remain.",
+        text: "Some released funds are not collected yet.",
       },
       {
         result: {
@@ -105,13 +105,13 @@ describe("StakeActions queued by the node", () => {
     await user.click(screen.getByRole("button", { name: "Collect" }));
     const note = await screen.findByText(/^Collection delivered to your node \(ab\)\./);
     expectQueued(note);
-    expect(note).not.toHaveTextContent("Collect again");
+    expect(note).not.toHaveTextContent("collect again");
 
     another = true;
     await user.click(screen.getByRole("button", { name: "Collect" }));
-    const more = await screen.findByText(/Released funds from another stake still remain/);
+    const more = await screen.findByText(/Some released funds are not collected yet/);
     expectQueued(more);
-    expect(more).toHaveTextContent("Collect again after this confirms.");
+    expect(more).toHaveTextContent("The wallet collects them by itself while it is open, or you can collect again later.");
   });
 });
 

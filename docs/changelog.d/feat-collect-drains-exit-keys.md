@@ -4,4 +4,7 @@
   open, so nothing is still being claimed when you collect. The wait that
   said the wallet would return the last rewards with the collateral is
   gone; any refusal of Collect now shows as a failure with the reason.
-  Paired with shekyl-core #2126.
+  When one Collect leaves funds behind, the page no longer says they are
+  another stake's: it says some released funds are not collected yet, and
+  that the wallet collects them by itself while it is open. Paired with
+  shekyl-core #2126.
