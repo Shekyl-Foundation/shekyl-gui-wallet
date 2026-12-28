@@ -32,7 +32,6 @@ tauri-build = { version = "2", features = [] }
 
 [dependencies]
 tauri = { version = "2", features = [] }
-tauri-plugin-opener = "2"
 tauri-plugin-dialog = "2"
 # Recovery-phrase clipboard slot. Rust writes and clears; no webview
 # capability is granted. The plugin's Rust API does not consult one.
