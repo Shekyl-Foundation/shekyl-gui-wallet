@@ -39,7 +39,7 @@ impl EngineSession {
         slot: u32,
     ) -> Result<SharedEngine, String> {
         let daemon = make_daemon(daemon_node, network).await?;
-        let tor_file = self.tor_file();
+        let options = self.serving_options();
 
         // The close every close makes (`release_open`): the tasks let go
         // of the engine, the cadence driver with its sync leg and serving
@@ -88,7 +88,7 @@ impl EngineSession {
                 return match restore {
                     // The plain reopen is an open, so it starts the tasks as
                     // an open does, and refuses as an open does.
-                    Ok(w) => match wrap_and_start_tasks(w, &tor_file).await {
+                    Ok(w) => match wrap_and_start_tasks(w, &options).await {
                         Ok((shared, tasks)) => {
                             self.remember_open(
                                 name,
@@ -134,9 +134,9 @@ impl EngineSession {
         // scan does. Serving is best-effort here, so a serving host that
         // does not start cannot block the stake the person is making; the
         // driver's serving leg tries again at the next block.
-        let (shared, cadence) = engine.into_shared(&tor_file);
+        let (shared, cadence) = engine.into_shared(&options);
         let scan = arm_intent_scan(&shared).await;
-        serve_or_leave_it_to_the_driver(&shared, &cadence, &tor_file).await;
+        serve_or_leave_it_to_the_driver(&shared, &cadence, &options).await;
         match scan {
             Ok(handle) => {
                 let tasks = OpenTasks {

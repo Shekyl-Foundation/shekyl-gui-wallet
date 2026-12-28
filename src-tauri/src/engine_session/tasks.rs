@@ -10,8 +10,8 @@
 use std::sync::Arc;
 
 use shekyl_engine_core::{
-    CadenceHandle, Engine, PScanHandle, PScanStartError, ServingStartError, SoloSigner,
-    StakeFacade, TorFile,
+    CadenceHandle, Engine, PScanHandle, PScanStartError, ServingOptions, ServingStartError,
+    SoloSigner, StakeFacade,
 };
 use shekyl_wallet_contract::error::WalletRpcError;
 use tracing::warn;
@@ -70,9 +70,9 @@ pub(super) async fn shutdown_and_pause_stake(tasks: OpenTasks, shared: &SharedEn
 /// retried.
 pub(super) async fn wrap_and_start_tasks(
     engine: Engine<SoloSigner>,
-    tor_file: &TorFile,
+    options: &ServingOptions,
 ) -> Result<(SharedEngine, OpenTasks), String> {
-    let (shared, cadence) = engine.into_shared(tor_file);
+    let (shared, cadence) = engine.into_shared(options);
     let pscan = match arm_staker_scan(&shared).await {
         Ok(handle) => handle,
         Err(e) => {
@@ -88,7 +88,7 @@ pub(super) async fn wrap_and_start_tasks(
             return Err(open_refused(e));
         }
     };
-    match StakeFacade::start_serving_if_staker(shared.clone(), tor_file).await {
+    match StakeFacade::start_serving_if_staker(shared.clone(), options).await {
         Ok(Some(handle)) => cadence.adopt_serving(handle),
         // `None`: nothing to serve. `AlreadyRunning`: the driver's first
         // tick started it and parked the handle itself.
@@ -124,8 +124,8 @@ fn open_refused(err: impl Into<WalletRpcError>) -> String {
 /// open whatever starts: the cadence driver always does
 /// ([`Engine::start_cadence`]), and a scan or serving host that cannot
 /// start is logged, the driver's serving leg trying again at the next block.
-pub(super) async fn restart_tasks(shared: &SharedEngine, tor_file: &TorFile) -> OpenTasks {
-    let cadence = Engine::start_cadence(shared, tor_file).await;
+pub(super) async fn restart_tasks(shared: &SharedEngine, options: &ServingOptions) -> OpenTasks {
+    let cadence = Engine::start_cadence(shared, options).await;
     let pscan = match arm_staker_scan(shared).await {
         Ok(handle) => handle,
         Err(e) => {
@@ -133,7 +133,7 @@ pub(super) async fn restart_tasks(shared: &SharedEngine, tor_file: &TorFile) -> 
             None
         }
     };
-    serve_or_leave_it_to_the_driver(shared, &cadence, tor_file).await;
+    serve_or_leave_it_to_the_driver(shared, &cadence, options).await;
     OpenTasks {
         cadence: Some(cadence),
         pscan,
@@ -145,9 +145,9 @@ pub(super) async fn restart_tasks(shared: &SharedEngine, tor_file: &TorFile) -> 
 pub(super) async fn serve_or_leave_it_to_the_driver(
     shared: &SharedEngine,
     cadence: &CadenceHandle,
-    tor_file: &TorFile,
+    options: &ServingOptions,
 ) {
-    match StakeFacade::start_serving_if_staker(shared.clone(), tor_file).await {
+    match StakeFacade::start_serving_if_staker(shared.clone(), options).await {
         Ok(Some(handle)) => cadence.adopt_serving(handle),
         Ok(None) | Err(ServingStartError::AlreadyRunning) => {}
         Err(e) => warn!(

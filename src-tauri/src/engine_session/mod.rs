@@ -24,8 +24,9 @@ use crate::engine_errors::{map_ledger_stopped, map_open_err, open_refusal, OpenR
 use shekyl_crypto_pq::wallet_envelope::KdfParams;
 use shekyl_engine_core::{
     creation_floor, BalanceView, BalanceViewError, Capability, CapabilityInput, Credentials,
-    DaemonClient, Engine, EngineCreateParams, LedgerStopped, Network, OpenedEngine, ShardChoice,
-    SoloSigner, StakeError, StakeFacade, StakeOutcome, StakeRequest, StakingReadError, TorFile,
+    DaemonClient, Engine, EngineCreateParams, LedgerStopped, Network, OpenedEngine,
+    ServeSocketPlace, ServingOptions, ShardChoice, SoloSigner, StakeError, StakeFacade,
+    StakeOutcome, StakeRequest, StakingReadError, TorFile,
 };
 use shekyl_engine_file::paths::keys_path_from;
 use shekyl_engine_file::SafetyOverrides;
@@ -315,7 +316,7 @@ impl EngineSession {
         drop(seed);
         drop(password);
         let capability = engine.capability();
-        let (shared, tasks) = wrap_and_start_tasks(engine, &self.tor_file()).await?;
+        let (shared, tasks) = wrap_and_start_tasks(engine, &self.serving_options()).await?;
         // Same as open: the page returns now, and the sync leg the wrap
         // started scans the chain.
         self.remember_open(&name, base, network, &daemon_node, shared, tasks);
@@ -385,7 +386,7 @@ impl EngineSession {
         };
         let facts = WalletFacts::opened(engine.capability(), ledger);
 
-        let (shared, tasks) = wrap_and_start_tasks(engine, &self.tor_file()).await?;
+        let (shared, tasks) = wrap_and_start_tasks(engine, &self.serving_options()).await?;
         // The page opens now. The sync leg the wrap started scans the chain
         // on the cadence driver, never under the session lock, and the
         // header says syncing while the wallet is behind the node
@@ -533,12 +534,17 @@ impl EngineSession {
         self.tasks.cadence.is_some()
     }
 
-    /// The Tor named when the app started, else discovery.
-    fn tor_file(&self) -> TorFile {
-        self.tor_file
+    /// What the serving host starts with: the Tor named when the app
+    /// started, else discovery, and the account's session directory for
+    /// the serving socket (`SERVE_TARGET_SOCKET.md` `SH-6`). The GUI names
+    /// no socket directory of its own.
+    fn serving_options(&self) -> ServingOptions {
+        let tor_file = self
+            .tor_file
             .get()
             .cloned()
-            .unwrap_or_else(TorFile::discover)
+            .unwrap_or_else(TorFile::discover);
+        ServingOptions::new(tor_file, ServeSocketPlace::Session)
     }
 
     pub async fn primary_address(&self) -> Result<String, String> {
