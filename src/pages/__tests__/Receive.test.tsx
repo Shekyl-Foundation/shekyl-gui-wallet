@@ -101,8 +101,8 @@ describe("Receive page", () => {
   });
 });
 
-/** A lowercase string as long as a full address (2,144 characters). */
-const FULL_ADDRESS = ("tshekyl1" + "qpzry9x8gf2tvdw0s3jn54khce6mua7l".repeat(70)).slice(0, 2144);
+/** A lowercase string as long as a full address (2,195 characters). */
+const FULL_ADDRESS = ("tshekyl1" + "qpzry9x8gf2tvdw0s3jn54khce6mua7l".repeat(70)).slice(0, 2195);
 
 /** The page's QR codes (lucide's icons are 24-unit SVGs). */
 const qrCodes = (root: HTMLElement) =>
@@ -110,7 +110,7 @@ const qrCodes = (root: HTMLElement) =>
 
 /**
  * **The address's code can be read off the screen.** A full address at L
- * with its 4-module quiet zone is 161 cells, drawn at two CSS pixels a
+ * with its 4-module quiet zone is 165 cells, drawn at two CSS pixels a
  * module or more. Dev drew it at M with no quiet zone, 173 cells in 192
  * pixels: 1.1 a module, which decoders could not read from a screenshot.
  * Red edit: put `level="M" marginSize={0} size={192}` back.
@@ -121,8 +121,8 @@ describe("Receive — the address as a QR code", () => {
     const { container } = render(<Receive />);
     await screen.findByRole("form", { name: /request a payment/i });
     const [code] = qrCodes(container);
-    expect(code.getAttribute("viewBox")).toBe("0 0 161 161");
-    expect(Number(code.getAttribute("width")) / 161).toBeGreaterThanOrEqual(2);
+    expect(code.getAttribute("viewBox")).toBe("0 0 165 165");
+    expect(Number(code.getAttribute("width")) / 165).toBeGreaterThanOrEqual(2);
   });
 
   /**

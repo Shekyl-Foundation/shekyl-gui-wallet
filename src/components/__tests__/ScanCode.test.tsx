@@ -4,8 +4,8 @@ import { afterEach, describe, it, expect, vi } from "vitest";
 import ScanCode, { TOO_LONG_FOR_A_CODE } from "../ScanCode";
 import { SCAN_CODE_PX, wholePixelSize } from "../../lib/scanCode";
 
-/** A full address's length: classical segment, then both ML-KEM segments. */
-const FULL_ADDRESS_CHARS = 2144;
+/** A full testnet address's length: classical segment, then both ML-KEM segments. */
+const FULL_ADDRESS_CHARS = 2195;
 const BECH32 = "qpzry9x8gf2tvdw0s3jn54khce6mua7l";
 /** A lowercase string as long as a full address: the same byte-mode code. */
 const ADDRESS = ("tshekyl1" + Array.from({ length: FULL_ADDRESS_CHARS }, (_, i) => BECH32[(i * 7) % 32]).join("")).slice(
@@ -21,16 +21,16 @@ function codes(container: HTMLElement): SVGSVGElement[] {
 describe("ScanCode", () => {
   /**
    * **A full address is a code a phone can read off the screen.** At
-   * error correction L it is version 34, 153 modules, plus the 4-module
-   * quiet zone drawn inside the code: 161 cells. It is drawn at two whole
+   * error correction L it is version 35, 157 modules, plus the 4-module
+   * quiet zone drawn inside the code: 165 cells. It is drawn at two whole
    * CSS pixels a module. Red edits: level M (173 modules), or the quiet
-   * zone left out (153 cells).
+   * zone left out (157 cells).
    */
   it("draws a full address at L with its quiet zone, two whole pixels a module", () => {
     const { container } = render(<ScanCode value={ADDRESS} />);
     const [code] = codes(container);
-    expect(code.getAttribute("viewBox")).toBe("0 0 161 161");
-    expect(Number(code.getAttribute("width"))).toBe(2 * 161);
+    expect(code.getAttribute("viewBox")).toBe("0 0 165 165");
+    expect(Number(code.getAttribute("width"))).toBe(2 * 165);
   });
 
   /**
@@ -67,7 +67,7 @@ describe("ScanCode", () => {
     const [big] = codes(dialog);
     const width = Number(big.getAttribute("width"));
     expect(width).toBeGreaterThan(SCAN_CODE_PX);
-    expect(width % 161).toBe(0);
+    expect(width % 165).toBe(0);
     await u.keyboard("{Escape}");
     expect(screen.queryByRole("dialog")).toBeNull();
     await u.click(screen.getByRole("button", { name: /enlarge to scan/i }));
@@ -142,8 +142,8 @@ describe("ScanCode — a change of display scale", () => {
 
   /**
    * **A change of display scale redraws the code at its new whole size.**
-   * From 100% to 125% a full address goes from 322 CSS pixels to 257.6,
-   * which is 322 display pixels: 2 a module, still whole. Red edit: read
+   * From 100% to 125% a full address goes from 330 CSS pixels to 264,
+   * which is 330 display pixels: 2 a module, still whole. Red edit: read
    * `devicePixelRatio` once.
    */
   it("redraws at whole display pixels after the scale changes", () => {
@@ -155,12 +155,12 @@ describe("ScanCode — a change of display scale", () => {
     }));
     const { container } = render(<ScanCode value={ADDRESS} />);
     const width = () => Number(codes(container)[0].getAttribute("width"));
-    expect(width()).toBe(322);
+    expect(width()).toBe(330);
     Object.defineProperty(window, "devicePixelRatio", { value: 1.25, configurable: true });
     act(() => {
       listeners.forEach((fn) => fn());
     });
-    expect(width()).toBeCloseTo(257.6, 9);
-    expect(Math.round(width() * 1.25) % 161).toBe(0);
+    expect(width()).toBeCloseTo(264, 9);
+    expect(Math.round(width() * 1.25) % 165).toBe(0);
   });
 });
