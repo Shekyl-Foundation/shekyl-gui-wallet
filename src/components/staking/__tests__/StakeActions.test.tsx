@@ -58,45 +58,21 @@ describe("StakeActions collect", () => {
   });
 
   /**
-   * The wallet claims, then collects, by itself. The page shows the
-   * contract sentence and the one next step, as a wait.
-   * Red edit: replace the sentence, or paint the wait as a fault or a finished collect.
+   * Collect has no refusal the wallet finishes by itself: the wallet
+   * drains a release by itself while it is open, so a refused collect is a
+   * fault with the contract's sentence, never a wait.
+   * Red edit: paint a collect refusal as a wait, or drop its sentence.
    */
-  it("shows the contract's collect sentence as a wait", async () => {
+  it("shows a collect refusal as a fault with the contract sentence", async () => {
     const user = userEvent.setup();
-    const sentence =
-      "the last rewards are still being claimed — the wallet returns them with the collateral once they confirm";
-    let refusal: { code: string; message?: string } = { code: "COLLECT_CLAIMS_OWED", message: sentence };
-    route({ collect_unstaked: () => rejected(refusal) });
+    route({
+      collect_unstaked: () => rejected({ code: "COLLECT_DUST_REMAINDER", message: "too small to move" }),
+    });
     render(<StakeActions />);
     await user.click(screen.getByRole("button", { name: "Collect" }));
-    const note = await screen.findByText(/last rewards are still being claimed/);
-    expect(note).toHaveTextContent(sentence);
-    expect(note).toHaveTextContent("Keep it open; there is no need to collect again.");
-    expect(note).toHaveClass("text-purple-200");
-    expect(note).not.toHaveClass("text-red-300");
-    expect(note).not.toHaveClass("text-emerald-200");
-
-    // Any other refusal is still a fault.
-    refusal = { code: "COLLECT_DUST_REMAINDER", message: "too small to move" };
-    await user.click(screen.getByRole("button", { name: "Collect" }));
-    expect(await screen.findByText("too small to move")).toHaveClass("text-red-300");
-    expect(screen.queryByText(/last rewards are still being claimed/)).not.toBeInTheDocument();
-  });
-
-  /**
-   * The code alone is not the sentence. With no contract sentence the
-   * page has nothing of the contract's to show, so the refusal stays a fault.
-   * Red edit: invent a wait sentence for a code with no message.
-   */
-  it("keeps a collect wait with no sentence as a fault", async () => {
-    const user = userEvent.setup();
-    route({ collect_unstaked: () => rejected({ code: "COLLECT_CLAIMS_OWED" }) });
-    render(<StakeActions />);
-    await user.click(screen.getByRole("button", { name: "Collect" }));
-    const note = await screen.findByText(/COLLECT_CLAIMS_OWED/);
+    const note = await screen.findByText("too small to move");
     expect(note).toHaveClass("text-red-300");
-    expect(screen.queryByText(/Keep it open/)).not.toBeInTheDocument();
+    expect(note).not.toHaveClass("text-purple-200");
   });
 });
 

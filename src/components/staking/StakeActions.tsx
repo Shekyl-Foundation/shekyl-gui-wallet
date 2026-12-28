@@ -1,13 +1,12 @@
 import { useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
-import { contractCode, contractSentence, describeError } from "../../lib/errors";
+import { describeError } from "../../lib/errors";
 import { stageRefusalWords } from "../../lib/stakeRefusal";
 
 /**
  * What one Unstake or Collect says. The three kinds cannot show
- * together: a wait is a move the wallet finishes by itself (a refusal that
- * says so, or a transaction the node has not checked yet), a fault is any
- * other refusal, and done is a move that completed.
+ * together: a wait is a transaction the node has not checked yet, a fault
+ * is any refusal, and done is a move that completed.
  */
 type MoveNotice = { kind: "done" | "wait" | "fault"; text: string };
 
@@ -83,27 +82,6 @@ type CollectReceipt =
     }
   | { status: "nothing-left" };
 
-/** The contract's refusal of a collect while the stake's last claims are unsettled. */
-const COLLECT_CLAIMS_OWED = "COLLECT_CLAIMS_OWED";
-
-/**
- * What this window adds to that refusal's sentence. The contract says the
- * wallet returns the funds; it does not say to leave this wallet open.
- */
-const COLLECT_WAIT_NEXT = "Keep it open; there is no need to collect again.";
-
-/**
- * `COLLECT_CLAIMS_OWED` as a wait whose text is the contract sentence plus
- * the next step, or null when `err` is any other failure. A code with no
- * sentence stays a fault: the page does not invent the contract's words.
- */
-function collectClaimsWait(err: unknown): MoveNotice | null {
-  if (contractCode(err) !== COLLECT_CLAIMS_OWED) return null;
-  const sentence = contractSentence(err);
-  if (sentence === null) return null;
-  return { kind: "wait", text: `${sentence} ${COLLECT_WAIT_NEXT}` };
-}
-
 /**
  * What a pass leaves to collect, or null when nothing further remains. A
  * pass spends every coin its stake holds, so only another stake's released
@@ -164,7 +142,7 @@ export default function StakeActions() {
       const result = await invoke<CollectReceipt>("collect_unstaked");
       setNotice(collectNotice(result));
     } catch (err) {
-      setNotice(collectClaimsWait(err) ?? fault(err));
+      setNotice(fault(err));
     } finally {
       setBusy(false);
     }

@@ -3,9 +3,9 @@ import { contractCode, contractSentence } from "../errors";
 
 describe("contract refusal", () => {
   it("reads the code and the sentence from one refusal", () => {
-    const refusal = { code: "COLLECT_CLAIMS_OWED", message: "still being claimed" };
-    expect(contractCode(refusal)).toBe("COLLECT_CLAIMS_OWED");
-    expect(contractSentence(refusal)).toBe("still being claimed");
+    const refusal = { code: "COLLECT_DUST_REMAINDER", message: "too small to move" };
+    expect(contractCode(refusal)).toBe("COLLECT_DUST_REMAINDER");
+    expect(contractSentence(refusal)).toBe("too small to move");
   });
 
   it("is null for anything that is not that refusal", () => {
