@@ -307,7 +307,7 @@ impl IncomingFact {
             block_height: row.block_height,
             spent: row.spent,
             awaiting_confirmation: spend_locks.contains(row.global_output_index),
-            unspendable: row.unspendable,
+            unspendable: row.unspendable(),
             attribution: row.receive_attribution.clone(),
         }
     }
