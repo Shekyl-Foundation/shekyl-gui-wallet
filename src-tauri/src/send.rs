@@ -205,7 +205,7 @@ impl SendError {
     }
 
     fn wallet_closed() -> Self {
-        Self::from_contract(WalletRpcError::WalletNotOpen, Reservation::Gone)
+        Self::from_contract(WalletRpcError::WalletClosed, Reservation::Gone)
     }
 
     /// The contract's answer for a failure, with where the reservation

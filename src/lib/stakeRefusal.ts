@@ -7,7 +7,7 @@ import {
   STAKE_STAGE_MISMATCH,
   STAKE_SUPERSEDED,
 } from "../types/staking";
-import { SHARD_NOT_FINAL, SHARD_STILL_OPEN } from "../types/shards";
+import { SHARD_UNFINAL, SHARD_STILL_OPEN } from "../types/shards";
 
 /** What turns a block into a wait: the chain's height now, and its pace. */
 export interface ChainClock {
@@ -130,7 +130,7 @@ export function stakeRefusalWords(err: unknown, at: "quote" | "stake", clock: Ch
       return typeof data.shard_id === "number"
         ? `Shard ${data.shard_id} has not closed yet. Nothing was sent. Take it out of your choice.`
         : describeError(err);
-    case SHARD_NOT_FINAL:
+    case SHARD_UNFINAL:
       return typeof data.shard_id === "number" && typeof data.final_height === "number"
         ? `Shard ${data.shard_id} is not final until ${blockWithWait(data.final_height, clock)}. Nothing was sent. Take it out of your choice, or wait.`
         : describeError(err);

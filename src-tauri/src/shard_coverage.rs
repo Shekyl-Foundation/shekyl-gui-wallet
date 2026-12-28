@@ -13,9 +13,9 @@
 //! aggregate (`shekyl_wallet_contract::shard_view::fetch_shard_view`, the
 //! same call `shekyl-wallet-rpc` serves), and this edge draws candidate.v1
 //! from it because a page cannot. The daemon's refusals arrive as the
-//! contract's codes — `SHARD_STILL_OPEN`, `SHARD_NOT_FINAL`,
-//! `SHARD_NO_HOLDER`, `SHARD_UNAVAILABLE`, `SHARD_VIEW_BUSY`,
-//! `SHARD_NODE_TOR_DOWN`, `SHARD_VIEW_NOT_OFFERED`, and `DAEMON_SYNCING` for
+//! contract's codes — `SHARD_STILL_OPEN`, `SHARD_UNFINAL`,
+//! `SHARD_UNHELD`, `SHARD_UNAVAILABLE`, `SHARD_VIEW_BUSY`,
+//! `SHARD_NODE_TOR_DOWN`, `SHARD_VIEW_UNSERVED`, and `DAEMON_SYNCING` for
 //! a node behind the chain — so a card shows a state, never an empty frame.
 
 use base64::{engine::general_purpose::STANDARD, Engine as _};
@@ -328,17 +328,17 @@ mod tests {
         assert_eq!(unavailable["code"], "SHARD_UNAVAILABLE");
         assert_eq!(unavailable["data"]["detail"], summary.as_str());
 
-        let not_final = refused(WalletRpcError::ShardNotFinal {
+        let not_final = refused(WalletRpcError::ShardUnfinal {
             shard_id: 7,
             close_height: 868,
             final_height: 1_588,
             current_height: 947,
         });
-        assert_eq!(not_final["code"], "SHARD_NOT_FINAL");
+        assert_eq!(not_final["code"], "SHARD_UNFINAL");
         assert_eq!(not_final["data"]["final_height"], 1_588);
 
-        let no_holder = refused(WalletRpcError::ShardNoHolder { shard_id: 7 });
-        assert_eq!(no_holder["code"], "SHARD_NO_HOLDER");
+        let no_holder = refused(WalletRpcError::ShardUnheld { shard_id: 7 });
+        assert_eq!(no_holder["code"], "SHARD_UNHELD");
 
         let tor_down = refused(WalletRpcError::ShardNodeTorDown {
             detail: "d".to_string(),

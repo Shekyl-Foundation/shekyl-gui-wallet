@@ -4,6 +4,9 @@ import viteConfig from "./vite.config.ts";
 export default mergeConfig(
   viteConfig,
   defineConfig({
+    // One file outside this checkout: shekyl-core's generated names table,
+    // which the error-name test reads from the core checkout beside it.
+    server: { fs: { allow: [".", "../shekyl-core/docs/generated"] } },
     test: {
       globals: true,
       environment: "jsdom",

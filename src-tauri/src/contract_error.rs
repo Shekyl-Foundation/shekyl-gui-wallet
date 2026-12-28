@@ -117,7 +117,7 @@ impl ContractError {
     }
 
     pub(crate) fn closed() -> Self {
-        Self::from_rpc(WalletRpcError::WalletNotOpen)
+        Self::from_rpc(WalletRpcError::WalletClosed)
     }
 
     /// `code` with a sentence of this wallet's own, where the contract's

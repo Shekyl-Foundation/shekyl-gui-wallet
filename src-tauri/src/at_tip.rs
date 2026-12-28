@@ -111,7 +111,7 @@ impl GatedError {
     /// one the pages already show.
     pub(crate) fn closed() -> Self {
         Self {
-            code: Some(WalletRpcError::WalletNotOpen.code().name()),
+            code: Some(WalletRpcError::WalletClosed.code().name()),
             message: "No wallet is open".to_owned(),
             data: None,
         }
@@ -125,7 +125,7 @@ impl GatedError {
 
     /// Whether this is the refusal for no wallet open.
     pub(crate) fn is_closed(&self) -> bool {
-        self.code == Some(WalletRpcError::WalletNotOpen.code().name())
+        self.code == Some(WalletRpcError::WalletClosed.code().name())
     }
 
     /// The contract's refusal, with its code and its data.
@@ -333,7 +333,7 @@ mod tests {
         let wire = |refusal: GatedError| serde_json::to_value(refusal).expect("serializes");
         assert_eq!(
             wire(GatedError::closed()),
-            serde_json::json!({ "code": "WALLET_NOT_OPEN", "message": "No wallet is open" })
+            serde_json::json!({ "code": "WALLET_CLOSED", "message": "No wallet is open" })
         );
         assert_eq!(
             wire("the seal could not be read".into()),
