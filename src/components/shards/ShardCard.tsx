@@ -6,13 +6,13 @@ import { describeError } from "../../lib/errors";
 import { formatSklCompact } from "../../lib/format";
 import { fetchSummary, finalHeight } from "../../lib/shardFetch";
 import {
-  SHARD_NO_HOLDER,
+  SHARD_UNHELD,
   SHARD_NODE_TOR_DOWN,
-  SHARD_NOT_FINAL,
+  SHARD_UNFINAL,
   SHARD_STILL_OPEN,
   SHARD_UNAVAILABLE,
   SHARD_VIEW_BUSY,
-  SHARD_VIEW_NOT_OFFERED,
+  SHARD_VIEW_UNSERVED,
   type ShardCoverageRow,
   type ShardViewRender,
 } from "../../types/shards";
@@ -52,9 +52,9 @@ function frameFromRefusal(err: unknown): ShardFrame {
   switch (code) {
     case SHARD_STILL_OPEN:
       return { kind: "still_open" };
-    case SHARD_NOT_FINAL:
+    case SHARD_UNFINAL:
       return { kind: "not_final", finalHeight: finalHeight(err) };
-    case SHARD_NO_HOLDER:
+    case SHARD_UNHELD:
       return { kind: "no_holder" };
     case SHARD_UNAVAILABLE:
       return { kind: "unavailable", message: fetchSummary(err) ?? message };
@@ -64,7 +64,7 @@ function frameFromRefusal(err: unknown): ShardFrame {
       return { kind: "node_tor_down" };
     case DAEMON_SYNCING:
       return { kind: "node_syncing" };
-    case SHARD_VIEW_NOT_OFFERED:
+    case SHARD_VIEW_UNSERVED:
       return { kind: "not_offered", message };
     default:
       return { kind: "fault", message };
