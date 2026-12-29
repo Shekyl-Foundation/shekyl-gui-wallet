@@ -5020,6 +5020,7 @@ dependencies = [
 name = "shekyl-p-serve"
 version = "3.1.0"
 dependencies = [
+ "rustix",
  "shekyl-archival-retention",
  "shekyl-crypto-hash",
  "shekyl-crypto-pq",
