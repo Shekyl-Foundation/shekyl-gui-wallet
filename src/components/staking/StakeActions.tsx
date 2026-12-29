@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
+import { COLLECT_ASK, COLLECT_FUNDS_REMAIN } from "../../lib/collectWords";
 import { describeError } from "../../lib/errors";
 import { stageRefusalWords } from "../../lib/stakeRefusal";
 
@@ -7,11 +8,17 @@ import { stageRefusalWords } from "../../lib/stakeRefusal";
  * What one Unstake or Collect says. The three kinds cannot show
  * together: a wait is a transaction the node has not checked yet, a fault
  * is any refusal, and done is a move that completed.
+ * A done or wait move may carry `follows`, the funds a collect left,
+ * shown under the move. A fault is one sentence.
  */
-type MoveNotice = { kind: "done" | "wait" | "fault"; text: string };
+type FundsLeft = typeof COLLECT_FUNDS_REMAIN;
 
-function done(text: string): MoveNotice {
-  return { kind: "done", text };
+type MoveNotice =
+  | { kind: "fault"; text: string }
+  | { kind: "done" | "wait"; text: string; follows: FundsLeft | null };
+
+function done(text: string, follows: FundsLeft | null = null): MoveNotice {
+  return { kind: "done", text, follows };
 }
 
 function fault(err: unknown): MoveNotice {
@@ -37,6 +44,18 @@ function noticeClass(kind: MoveNotice["kind"]): string {
     case "fault":
       return "text-red-300";
   }
+}
+
+/** The move, then its second fact when it has one. A fault is one sentence. */
+function MoveNoticeText({ notice }: { notice: MoveNotice }) {
+  const tone = `text-xs ${noticeClass(notice.kind)}`;
+  const follows = notice.kind === "fault" ? null : notice.follows;
+  return (
+    <div className="space-y-1">
+      <p className={tone}>{notice.text}</p>
+      {follows !== null && <p className={tone}>{follows}</p>}
+    </div>
+  );
 }
 
 /**
@@ -82,33 +101,17 @@ type CollectReceipt =
     }
   | { status: "nothing-left" };
 
-/**
- * What a pass leaves to collect, or null when nothing further remains. A
- * pass drains one slot's exit keys and may not take all of them: another
- * slot can still hold funds, or this slot can hold outputs still maturing,
- * waiting on the tree, or past the input limit. The page names none of those; it
- * says funds remain and who collects them.
- */
-function whatRemains(anotherPool: boolean): string | null {
-  return anotherPool
-    ? "Some released funds are not collected yet. The wallet collects them by itself while it is open, or you can collect again later."
-    : null;
-}
-
 function collectNotice(result: CollectReceipt): MoveNotice {
   if (result.status === "nothing-left") return done("Nothing left to collect.");
-  const remains = whatRemains(result.another_pool_remains);
+  const follows = result.another_pool_remains ? COLLECT_FUNDS_REMAIN : null;
   switch (result.status) {
     case "swept":
       return done(
-        remains === null
-          ? "Collection sent. Once it confirms, nothing further remains."
-          : `This pass was sent. ${remains}`,
+        follows === null ? "Collection sent. Once it confirms, nothing further remains." : "This pass was sent.",
+        follows,
       );
-    case "queued": {
-      const text = queued(result.tx_hash);
-      return { kind: "wait", text: remains === null ? text : `${text} ${remains}` };
-    }
+    case "queued":
+      return { kind: "wait", text: queued(result.tx_hash), follows };
   }
 }
 
@@ -155,8 +158,7 @@ export default function StakeActions() {
       <h2 className="text-sm font-semibold text-purple-200">Move funds</h2>
       <p className="text-xs text-purple-300">
         Rewards stay with the stake and come back with its funds when it ends.
-        Unstake stops your stake for good; {walletReleases("the wallet")}{" "}
-        Collect asks for them at once, after the release confirms.
+        Unstake stops your stake for good; {walletReleases("the wallet")} {COLLECT_ASK}
       </p>
 
       <div className="space-y-2">
@@ -191,7 +193,7 @@ export default function StakeActions() {
         </button>
       </div>
 
-      {notice && <p className={`text-xs ${noticeClass(notice.kind)}`}>{notice.text}</p>}
+      {notice && <MoveNoticeText notice={notice} />}
     </div>
   );
 }

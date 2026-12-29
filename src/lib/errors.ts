@@ -31,15 +31,6 @@ function refusalRecord(err: unknown): { code?: unknown; message?: unknown } | nu
 }
 
 /**
- * The code of a wallet contract refusal, or `null` when `err` is not one.
- * An empty string is not a code.
- */
-export function contractCode(err: unknown): string | null {
-  const code = refusalRecord(err)?.code;
-  return typeof code === "string" && code !== "" ? code : null;
-}
-
-/**
  * The sentence of a wallet contract refusal (`{ code, message }`), or `null`
  * for anything else. Core writes it for a person, with the remedy, so a page
  * that keeps other failures' text off the screen still shows this one.

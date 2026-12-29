@@ -70,11 +70,6 @@
   Staking page that the node has not checked yet says so too, and is not
   called sent: the wallet offers it again while it is open, and the funds
   come free if the network never takes it. Paired with shekyl-core #1944.
-- **Collecting too early says what the wallet is doing.** Paired with
-  shekyl-core's fixed claim and release shapes. While a stopped stake's last
-  rewards are still being claimed, Collect says the wallet returns them with
-  the collateral once they confirm, and asks you to keep it open. There is
-  no need to collect again. It shows as a wait, not a failure.
 - **The Staking page no longer says a stopped stake must be collected.** The
   wallet brings the funds back by itself after the release, and it can do
   that only while it is open. The confirmation says so too. Collect asks for

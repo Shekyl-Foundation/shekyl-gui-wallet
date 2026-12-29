@@ -44,6 +44,7 @@ pub enum UnstakeReceipt {
 pub struct CollectPass {
     pub tx_hash: String,
     pub swept: AtomicUnitsString,
+    /// Whether anything this pass did not take is still uncollected.
     pub another_pool_remains: bool,
 }
 
