@@ -7,9 +7,15 @@
 //!
 //! Every contract command returns this one shape: the contract's code name
 //! and the sentence [`shekyl_wallet_contract::error::WalletRpcError`] already
-//! chose. Surfaces do not keep a second map.
+//! chose. Surfaces do not keep a second map. A refused address is the one
+//! place the wallet speaks for itself: the contract names the class, and
+//! [`address_sentence`] says what the person holding the address should do.
+//! An address is refused only by a command that reads one, and each of
+//! those knows the wallet's network, so it words the refusal with
+//! [`ContractError::from_rpc_on`]; the wrong-network sentence names it.
 
 use serde::Serialize;
+use shekyl_address::{AddressClass, Network};
 use shekyl_types::TxHash;
 use shekyl_wallet_contract::canonical_hex::{self, HEX32_BYTES};
 use shekyl_wallet_contract::error::{WalletRpcError, WalletRpcErrorCode};
@@ -29,11 +35,79 @@ pub struct ContractError {
     pub data: Option<serde_json::Value>,
 }
 
+/// A network as the wallet names it to a person: where the wallet is
+/// ("the test network"), and what an address of it is ("a test-network
+/// address").
+const fn network_words(network: Network) -> (&'static str, &'static str) {
+    match network {
+        Network::Mainnet => ("the main network", "a main-network address"),
+        Network::Testnet => ("the test network", "a test-network address"),
+        Network::Stagenet => ("the stage network", "a stage-network address"),
+        Network::Regtest => (
+            "the regression-test network",
+            "a regression-test-network address",
+        ),
+    }
+}
+
+/// What the wallet on `wallet` says when it refuses an address, by the class
+/// core gives the refusal (`AddressError::class`). The match names every
+/// class with no catch-all, so a class core adds has no words until it is
+/// given some here.
+pub(crate) fn address_sentence(class: AddressClass, wallet: Network) -> String {
+    match class {
+        AddressClass::EarlierVersion => {
+            "This address is from an earlier version of Shekyl. Ask the person you are paying for a current address.".into()
+        }
+        AddressClass::WrongNetwork => {
+            let (on, address) = network_words(wallet);
+            format!("This address is for another Shekyl network. This wallet is on {on}: ask the person you are paying for {address}.")
+        }
+        AddressClass::Damaged => {
+            "This address has a mistake in it or is cut short. Copy it again from the person you are paying.".into()
+        }
+        AddressClass::Spliced => {
+            "The parts of this address do not belong together, and someone may have changed it. Do not pay it. Get the address again from the person you are paying, another way if you can.".into()
+        }
+        AddressClass::DisplayOnly => {
+            "This is the short form of an address, which names a wallet but cannot be paid. Ask the person you are paying for their full address.".into()
+        }
+        AddressClass::NewerVersion => {
+            "This address is from a newer version of Shekyl. Update this wallet to pay it.".into()
+        }
+        AddressClass::Uppercase => {
+            "This address is written in capital letters, and a Shekyl address is always in small letters. Copy it again from the person you are paying.".into()
+        }
+        AddressClass::NotShekyl => {
+            "This is not a Shekyl address. Check that you copied the right one.".into()
+        }
+    }
+}
+
+/// The sentence the page shows for `err` on a wallet on `wallet`: the
+/// wallet's own for a refused address, the contract's for everything else.
+pub(crate) fn contract_message_on(err: &WalletRpcError, wallet: Network) -> String {
+    match err {
+        WalletRpcError::Address { class } => address_sentence(*class, wallet),
+        other => other.message(),
+    }
+}
+
 impl ContractError {
     pub(crate) fn from_rpc(err: WalletRpcError) -> Self {
         Self {
             code: err.code().name(),
             message: err.message(),
+            data: err.data(),
+        }
+    }
+
+    /// [`Self::from_rpc`] for a command that reads an address: a refused
+    /// address is said in the wallet's words, for the wallet's network.
+    pub(crate) fn from_rpc_on(err: WalletRpcError, wallet: Network) -> Self {
+        Self {
+            code: err.code().name(),
+            message: contract_message_on(&err, wallet),
             data: err.data(),
         }
     }
@@ -128,6 +202,39 @@ mod tests {
         assert_eq!(
             err.message,
             "invalid params: txid must be 64 lowercase hex characters"
+        );
+    }
+
+    /// Every address class has its own sentence on every network, and a
+    /// refused address carries the contract's code for its class with that
+    /// sentence. The wrong-network sentence names the wallet's network.
+    /// Red edits: two classes sharing words, `from_rpc_on` keeping the
+    /// contract's "address refused: ..." message, or a network left unnamed.
+    #[test]
+    fn each_address_class_has_its_own_sentence_under_its_own_code() {
+        for wallet in Network::ALL {
+            let mut said = std::collections::BTreeSet::new();
+            let mut codes = std::collections::BTreeSet::new();
+            for class in AddressClass::ALL {
+                let sentence = address_sentence(class, wallet);
+                assert!(sentence.ends_with('.'), "{class:?}");
+                assert!(said.insert(sentence.clone()), "{class:?} shares its words");
+                let err = ContractError::from_rpc_on(WalletRpcError::Address { class }, wallet);
+                assert_eq!(err.message, sentence, "{class:?}");
+                assert_eq!(
+                    err.code,
+                    WalletRpcError::Address { class }.code().name(),
+                    "{class:?}"
+                );
+                assert!(codes.insert(err.code), "{class:?} shares its code");
+            }
+            let (on, address) = network_words(wallet);
+            let wrong = address_sentence(AddressClass::WrongNetwork, wallet);
+            assert!(wrong.contains(on) && wrong.contains(address), "{wrong}");
+        }
+        assert!(
+            address_sentence(AddressClass::WrongNetwork, Network::Testnet)
+                .contains("This wallet is on the test network")
         );
     }
 }

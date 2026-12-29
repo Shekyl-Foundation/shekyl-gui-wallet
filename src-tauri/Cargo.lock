@@ -4262,7 +4262,6 @@ dependencies = [
 name = "shekyl-address"
 version = "3.1.0"
 dependencies = [
- "shekyl-crypto-hash",
  "shekyl-encoding",
  "shekyl-network",
  "thiserror 2.0.21",

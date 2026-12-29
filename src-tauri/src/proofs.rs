@@ -17,7 +17,7 @@
 //! dialog.
 
 use serde::Serialize;
-use shekyl_address::ShekylAddress;
+use shekyl_address::{PaymentAddress, ShekylAddress};
 use shekyl_engine_core::engine::proofs::{
     self, CheckedReserveProof, CheckedTxProof, GeneratedReserveProof, GeneratedTxProof, ProofKind,
 };
@@ -273,18 +273,13 @@ fn project_reserve_check(checked: CheckedReserveProof) -> ReserveCheckOut {
     }
 }
 
-/// Full hybrid address. The classical-only form can never verify, so it
-/// is refused here rather than reported as a confusing `valid: false`.
+/// Full hybrid address of the wallet's network. The display form can never
+/// verify, so it is refused as its class rather than reported as a confusing
+/// `valid: false`; every refusal says, by its class, what to do.
 fn proof_address(value: &str, network: Network) -> Result<ShekylAddress, ContractError> {
-    let address = ShekylAddress::decode_for_network(value, network).map_err(|err| {
-        tracing::warn!(detail = %err, "proof address decode failed");
-        ContractError::from_rpc(WalletRpcError::InvalidRecipient)
-    })?;
-    if !address.has_pqc_segment() {
-        tracing::warn!("proof address lacks the PQC segment");
-        return Err(ContractError::from_rpc(WalletRpcError::InvalidRecipient));
-    }
-    Ok(address)
+    crate::validate::validate_address(value, network)
+        .map(PaymentAddress::into_inner)
+        .map_err(|err| ContractError::from_rpc_on(err, network))
 }
 
 async fn proof_daemon(

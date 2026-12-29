@@ -9,24 +9,30 @@
 //! the Engine backend. A malformed destination address or amount that slips
 //! through is a correctness hazard at best and a denial-of-service at worst.
 
-use shekyl_address::ShekylAddress;
+use shekyl_address::{Network, PaymentAddress};
+use shekyl_wallet_contract::error::WalletRpcError;
 
 const MAX_WALLET_NAME_LEN: usize = 255;
 const MAX_PASSWORD_LEN: usize = 1024;
 
-/// Validate a Shekyl address string.
+/// An address this wallet can pay on `network`.
 ///
-/// Parses the Bech32m-encoded address and returns Ok(()) if valid.
-/// Rejects empty, malformed, or non-Shekyl addresses.
-pub fn validate_address(address: &str) -> Result<(), String> {
+/// Empty or over-long text is the page's own mistake (`INVALID_PARAMS`).
+/// Anything else core refuses comes back as its class
+/// ([`WalletRpcError::Address`]), whose code and sentence say what the
+/// person holding the address should do: the network is core's to compare,
+/// and the display form is refused as a form that cannot be paid.
+pub fn validate_address(address: &str, network: Network) -> Result<PaymentAddress, WalletRpcError> {
     if address.is_empty() {
-        return Err("Address must not be empty".into());
+        return Err(WalletRpcError::InvalidParams(
+            "Address must not be empty".into(),
+        ));
     }
     if address.len() > 4096 {
-        return Err("Address is too long".into());
+        return Err(WalletRpcError::InvalidParams("Address is too long".into()));
     }
-    ShekylAddress::decode(address).map_err(|e| format!("Invalid address: {e}"))?;
-    Ok(())
+    PaymentAddress::decode(address, network)
+        .map_err(|err| WalletRpcError::Address { class: err.class() })
 }
 
 /// Validate a transfer amount (in atomic units).
@@ -90,16 +96,97 @@ pub fn validate_password(password_text: &str) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::contract_error::{address_sentence, contract_message_on};
+    use shekyl_address::{
+        AddressClass, ShekylAddress, CLAIM_ANCHOR_LEN, MSG_SIGN_PK_LEN, PQC_PAYLOAD_LEN,
+    };
+
+    /// What the page would show for refusing `address` on testnet.
+    fn said(address: &str) -> String {
+        contract_message_on(
+            &validate_address(address, Network::Testnet).unwrap_err(),
+            Network::Testnet,
+        )
+    }
+
+    fn testnet_address() -> ShekylAddress {
+        ShekylAddress::new(
+            Network::Testnet,
+            [1; 32],
+            [2; 32],
+            [3; MSG_SIGN_PK_LEN],
+            [5; CLAIM_ANCHOR_LEN],
+            vec![4; PQC_PAYLOAD_LEN],
+        )
+    }
+
+    fn class_of(address: &str, network: Network) -> Option<AddressClass> {
+        match validate_address(address, network) {
+            Err(WalletRpcError::Address { class }) => Some(class),
+            _ => None,
+        }
+    }
 
     #[test]
     fn reject_empty_address() {
-        assert!(validate_address("").is_err());
+        assert!(matches!(
+            validate_address("", Network::Testnet),
+            Err(WalletRpcError::InvalidParams(_))
+        ));
     }
 
     #[test]
     fn reject_oversized_address() {
         let long = "a".repeat(5000);
-        assert!(validate_address(&long).is_err());
+        assert!(matches!(
+            validate_address(&long, Network::Testnet),
+            Err(WalletRpcError::InvalidParams(_))
+        ));
+    }
+
+    /// A full address of the wallet's network is one it can pay; the same
+    /// address is refused on another network, its display form is refused as
+    /// a form that cannot be paid, and one changed character is damage. Each
+    /// refusal carries its class's own sentence. Red edits: decode without
+    /// the network, or with `ShekylAddress::decode` (the display form passes).
+    #[test]
+    fn an_address_is_refused_by_its_class() {
+        let full = testnet_address().encode().expect("an address");
+        assert!(validate_address(&full, Network::Testnet).is_ok());
+        assert_eq!(
+            class_of(&full, Network::Mainnet),
+            Some(AddressClass::WrongNetwork)
+        );
+        let display = testnet_address()
+            .encode_classical_display()
+            .expect("a display form");
+        assert_eq!(
+            class_of(&display, Network::Testnet),
+            Some(AddressClass::DisplayOnly)
+        );
+        let mut changed: Vec<char> = full.chars().collect();
+        let at = changed.len() / 4;
+        changed[at] = if changed[at] == 'q' { 'p' } else { 'q' };
+        let changed: String = changed.into_iter().collect();
+        assert_eq!(
+            class_of(&changed, Network::Testnet),
+            Some(AddressClass::Damaged)
+        );
+        assert_eq!(
+            said(&changed),
+            address_sentence(AddressClass::Damaged, Network::Testnet)
+        );
+        // The whole address in capitals is its own class; on another
+        // network it is that network's refusal first.
+        let shouted = full.to_uppercase();
+        assert_eq!(
+            class_of(&shouted, Network::Testnet),
+            Some(AddressClass::Uppercase)
+        );
+        assert_eq!(
+            class_of(&shouted, Network::Mainnet),
+            Some(AddressClass::WrongNetwork)
+        );
     }
 
     #[test]
@@ -177,7 +264,7 @@ mod tests {
     #[test]
     fn address_error_does_not_leak_input() {
         let bad_addr = format!("shekyl1{CANARY_HEX}");
-        let err = validate_address(&bad_addr).unwrap_err();
+        let err = said(&bad_addr);
         assert_no_canary(&err, &[CANARY_HEX, CANARY_SHORT]);
     }
 
@@ -203,7 +290,7 @@ mod tests {
     #[test]
     fn oversized_address_error_does_not_leak_content() {
         let big = "X".repeat(5000);
-        let err = validate_address(&big).unwrap_err();
+        let err = said(&big);
         assert!(
             !err.contains("XXXXX"),
             "error leaked oversized input content"
@@ -213,7 +300,7 @@ mod tests {
     #[test]
     fn adversarial_format_string_in_address() {
         let evil = "shekyl1%s%s%s%n%n%n{:?}{{}}";
-        let err = validate_address(evil).unwrap_err();
+        let err = said(evil);
         assert!(!err.contains("%n"), "format string injection not sanitized");
         assert!(!err.contains("{:?}"), "Rust debug format specifier leaked");
     }
@@ -227,7 +314,7 @@ mod tests {
         proptest! {
             #[test]
             fn validate_address_never_panics(s in "\\PC{0,5000}") {
-                let _ = validate_address(&s);
+                let _ = validate_address(&s, Network::Testnet);
             }
 
             #[test]
@@ -247,7 +334,8 @@ mod tests {
 
             #[test]
             fn error_messages_never_contain_full_input(s in "[a-f0-9]{64,128}") {
-                if let Err(e) = validate_address(&s) {
+                if let Err(e) = validate_address(&s, Network::Testnet) {
+                    let e = contract_message_on(&e, Network::Testnet);
                     assert!(
                         !e.contains(&s),
                         "address error leaked full input"
