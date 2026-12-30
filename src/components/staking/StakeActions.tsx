@@ -1,18 +1,24 @@
 import { useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
-import { contractCode, contractSentence, describeError } from "../../lib/errors";
+import { COLLECT_ASK, COLLECT_FUNDS_REMAIN } from "../../lib/collectWords";
+import { describeError } from "../../lib/errors";
 import { stageRefusalWords } from "../../lib/stakeRefusal";
 
 /**
  * What one Unstake or Collect says. The three kinds cannot show
- * together: a wait is a move the wallet finishes by itself (a refusal that
- * says so, or a transaction the node has not checked yet), a fault is any
- * other refusal, and done is a move that completed.
+ * together: a wait is a transaction the node has not checked yet, a fault
+ * is any refusal, and done is a move that completed.
+ * A done or wait move may carry `follows`, the funds a collect left,
+ * shown under the move. A fault is one sentence.
  */
-type MoveNotice = { kind: "done" | "wait" | "fault"; text: string };
+type FundsLeft = typeof COLLECT_FUNDS_REMAIN;
 
-function done(text: string): MoveNotice {
-  return { kind: "done", text };
+type MoveNotice =
+  | { kind: "fault"; text: string }
+  | { kind: "done" | "wait"; text: string; follows: FundsLeft | null };
+
+function done(text: string, follows: FundsLeft | null = null): MoveNotice {
+  return { kind: "done", text, follows };
 }
 
 function fault(err: unknown): MoveNotice {
@@ -38,6 +44,18 @@ function noticeClass(kind: MoveNotice["kind"]): string {
     case "fault":
       return "text-red-300";
   }
+}
+
+/** The move, then its second fact when it has one. A fault is one sentence. */
+function MoveNoticeText({ notice }: { notice: MoveNotice }) {
+  const tone = `text-xs ${noticeClass(notice.kind)}`;
+  const follows = notice.kind === "fault" ? null : notice.follows;
+  return (
+    <div className="space-y-1">
+      <p className={tone}>{notice.text}</p>
+      {follows !== null && <p className={tone}>{follows}</p>}
+    </div>
+  );
 }
 
 /**
@@ -83,52 +101,17 @@ type CollectReceipt =
     }
   | { status: "nothing-left" };
 
-/** The contract's refusal of a collect while the stake's last claims are unsettled. */
-const COLLECT_CLAIMS_OWED = "COLLECT_CLAIMS_OWED";
-
-/**
- * What this window adds to that refusal's sentence. The contract says the
- * wallet returns the funds; it does not say to leave this wallet open.
- */
-const COLLECT_WAIT_NEXT = "Keep it open; there is no need to collect again.";
-
-/**
- * `COLLECT_CLAIMS_OWED` as a wait whose text is the contract sentence plus
- * the next step, or null when `err` is any other failure. A code with no
- * sentence stays a fault: the page does not invent the contract's words.
- */
-function collectClaimsWait(err: unknown): MoveNotice | null {
-  if (contractCode(err) !== COLLECT_CLAIMS_OWED) return null;
-  const sentence = contractSentence(err);
-  if (sentence === null) return null;
-  return { kind: "wait", text: `${sentence} ${COLLECT_WAIT_NEXT}` };
-}
-
-/**
- * What a pass leaves to collect, or null when nothing further remains. A
- * pass spends every coin its stake holds, so only another stake's released
- * funds can remain.
- */
-function whatRemains(anotherPool: boolean): string | null {
-  return anotherPool
-    ? "Released funds from another stake still remain. Collect again after this confirms."
-    : null;
-}
-
 function collectNotice(result: CollectReceipt): MoveNotice {
   if (result.status === "nothing-left") return done("Nothing left to collect.");
-  const remains = whatRemains(result.another_pool_remains);
+  const follows = result.another_pool_remains ? COLLECT_FUNDS_REMAIN : null;
   switch (result.status) {
     case "swept":
       return done(
-        remains === null
-          ? "Collection sent. Once it confirms, nothing further remains."
-          : `This pass was sent. ${remains}`,
+        follows === null ? "Collection sent. Once it confirms, nothing further remains." : "This pass was sent.",
+        follows,
       );
-    case "queued": {
-      const text = queued(result.tx_hash);
-      return { kind: "wait", text: remains === null ? text : `${text} ${remains}` };
-    }
+    case "queued":
+      return { kind: "wait", text: queued(result.tx_hash), follows };
   }
 }
 
@@ -164,7 +147,7 @@ export default function StakeActions() {
       const result = await invoke<CollectReceipt>("collect_unstaked");
       setNotice(collectNotice(result));
     } catch (err) {
-      setNotice(collectClaimsWait(err) ?? fault(err));
+      setNotice(fault(err));
     } finally {
       setBusy(false);
     }
@@ -175,8 +158,7 @@ export default function StakeActions() {
       <h2 className="text-sm font-semibold text-purple-200">Move funds</h2>
       <p className="text-xs text-purple-300">
         Rewards stay with the stake and come back with its funds when it ends.
-        Unstake stops your stake for good; {walletReleases("the wallet")}{" "}
-        Collect asks for them at once, after the release confirms.
+        Unstake stops your stake for good; {walletReleases("the wallet")} {COLLECT_ASK}
       </p>
 
       <div className="space-y-2">
@@ -211,7 +193,7 @@ export default function StakeActions() {
         </button>
       </div>
 
-      {notice && <p className={`text-xs ${noticeClass(notice.kind)}`}>{notice.text}</p>}
+      {notice && <MoveNoticeText notice={notice} />}
     </div>
   );
 }

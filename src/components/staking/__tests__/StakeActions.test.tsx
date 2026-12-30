@@ -3,6 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { invoke } from "@tauri-apps/api/core";
 import { rejected } from "../../../test/tauri";
+import { COLLECT_ASK, COLLECT_FUNDS_REMAIN } from "../../../lib/collectWords";
 import StakeActions from "../StakeActions";
 import WIRE from "../../../test/stakeWire.json";
 
@@ -36,7 +37,7 @@ describe("StakeActions collect", () => {
           swept: "1",
           another_pool_remains: true,
         },
-        text: "Released funds from another stake still remain.",
+        text: "This pass was sent.",
       },
       {
         result: {
@@ -45,58 +46,46 @@ describe("StakeActions collect", () => {
           swept: "1",
           another_pool_remains: false,
         },
-        text: "nothing further remains.",
+        text: "Collection sent. Once it confirms, nothing further remains.",
       },
     ];
     for (const item of cases) {
       route({ collect_unstaked: () => item.result });
       const view = render(<StakeActions />);
       await user.click(screen.getByRole("button", { name: "Collect" }));
-      expect(await screen.findByText(new RegExp(item.text))).toBeInTheDocument();
+      expect(await screen.findByText(item.text)).toBeInTheDocument();
+      if (item.text === "This pass was sent.") {
+        const pass = screen.getByText("This pass was sent.");
+        const left = screen.getByText(COLLECT_FUNDS_REMAIN);
+        expect(pass).not.toContainElement(left);
+        expect(left).toHaveClass("text-emerald-200");
+      } else {
+        expect(screen.queryByText(COLLECT_FUNDS_REMAIN)).not.toBeInTheDocument();
+      }
       view.unmount();
     }
   });
 
   /**
-   * The wallet claims, then collects, by itself. The page shows the
-   * contract sentence and the one next step, as a wait.
-   * Red edit: replace the sentence, or paint the wait as a fault or a finished collect.
+   * The catch is `fault` for every refusal, including a code the contract
+   * has retired. Red edit: paint any of these as a wait, or drop its sentence.
    */
-  it("shows the contract's collect sentence as a wait", async () => {
+  it("shows a collect refusal as a fault with the contract sentence", async () => {
     const user = userEvent.setup();
-    const sentence =
-      "the last rewards are still being claimed — the wallet returns them with the collateral once they confirm";
-    let refusal: { code: string; message?: string } = { code: "COLLECT_CLAIMS_OWED", message: sentence };
-    route({ collect_unstaked: () => rejected(refusal) });
-    render(<StakeActions />);
-    await user.click(screen.getByRole("button", { name: "Collect" }));
-    const note = await screen.findByText(/last rewards are still being claimed/);
-    expect(note).toHaveTextContent(sentence);
-    expect(note).toHaveTextContent("Keep it open; there is no need to collect again.");
-    expect(note).toHaveClass("text-purple-200");
-    expect(note).not.toHaveClass("text-red-300");
-    expect(note).not.toHaveClass("text-emerald-200");
-
-    // Any other refusal is still a fault.
-    refusal = { code: "COLLECT_DUST_REMAINDER", message: "too small to move" };
-    await user.click(screen.getByRole("button", { name: "Collect" }));
-    expect(await screen.findByText("too small to move")).toHaveClass("text-red-300");
-    expect(screen.queryByText(/last rewards are still being claimed/)).not.toBeInTheDocument();
-  });
-
-  /**
-   * The code alone is not the sentence. With no contract sentence the
-   * page has nothing of the contract's to show, so the refusal stays a fault.
-   * Red edit: invent a wait sentence for a code with no message.
-   */
-  it("keeps a collect wait with no sentence as a fault", async () => {
-    const user = userEvent.setup();
-    route({ collect_unstaked: () => rejected({ code: "COLLECT_CLAIMS_OWED" }) });
-    render(<StakeActions />);
-    await user.click(screen.getByRole("button", { name: "Collect" }));
-    const note = await screen.findByText(/COLLECT_CLAIMS_OWED/);
-    expect(note).toHaveClass("text-red-300");
-    expect(screen.queryByText(/Keep it open/)).not.toBeInTheDocument();
+    const refusals = [
+      { code: "COLLECT_DUST_REMAINDER", message: "too small to move" },
+      { code: "COLLECT_EXIT_MISSING", message: "nothing is ready to collect" },
+      { code: "COLLECT_CLAIMS_OWED", message: "the last rewards are still being claimed" },
+    ];
+    for (const refusal of refusals) {
+      route({ collect_unstaked: () => rejected(refusal) });
+      const view = render(<StakeActions />);
+      await user.click(screen.getByRole("button", { name: "Collect" }));
+      const note = await screen.findByText(refusal.message);
+      expect(note).toHaveClass("text-red-300");
+      expect(note).not.toHaveClass("text-purple-200");
+      view.unmount();
+    }
   });
 });
 
@@ -129,13 +118,15 @@ describe("StakeActions queued by the node", () => {
     await user.click(screen.getByRole("button", { name: "Collect" }));
     const note = await screen.findByText(/^Collection delivered to your node \(ab\)\./);
     expectQueued(note);
-    expect(note).not.toHaveTextContent("Collect again");
+    expect(note).not.toHaveTextContent("collect again");
+    expect(screen.queryByText(COLLECT_FUNDS_REMAIN)).not.toBeInTheDocument();
 
     another = true;
     await user.click(screen.getByRole("button", { name: "Collect" }));
-    const more = await screen.findByText(/Released funds from another stake still remain/);
-    expectQueued(more);
-    expect(more).toHaveTextContent("Collect again after this confirms.");
+    const delivered = await screen.findByText(/^Collection delivered to your node \(ab\)\./);
+    expectQueued(delivered);
+    expect(delivered).not.toHaveTextContent("not collected yet");
+    expect(screen.getByText(COLLECT_FUNDS_REMAIN)).toHaveClass("text-purple-200");
   });
 });
 
@@ -164,6 +155,15 @@ describe("StakeActions unstake", () => {
     expect(note).toHaveTextContent("It can do that only while it is open.");
     expect(note).toHaveClass("text-emerald-200");
     expect(note).not.toHaveTextContent("going offline");
+  });
+
+  /**
+   * Collect is on the card, with the fact that the wallet also does it.
+   * Red edit: drop that sentence from the card.
+   */
+  it("says on the card that the wallet also collects while it is open", () => {
+    render(<StakeActions />);
+    expect(screen.getByText(/Rewards stay with the stake/)).toHaveTextContent(COLLECT_ASK);
   });
 
   /** The confirmation is where the person decides, so it carries the same condition. */

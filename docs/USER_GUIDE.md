@@ -499,9 +499,7 @@ Staking runs on the Engine wallet backend, from the Staking page:
   then brings the funds back. It can do that only while it is open. Neither
   sends a transaction at the moment you click.
 - **Collect** asks for the released funds at once, after the release
-  confirms. If the stake's last rewards are still being claimed, Collect
-  says the wallet returns them with the collateral once they confirm.
-  Keep it open; there is no need to collect again.
+  confirms. The wallet also does this by itself while it is open.
 - **Rewards** stay with the stake while it serves. The wallet brings them
   back with the released funds when the stake ends; there is no way to take
   them out earlier.
