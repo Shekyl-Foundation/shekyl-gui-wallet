@@ -2,6 +2,7 @@ import { render, screen, fireEvent } from "@testing-library/react";
 import { MemoryRouter } from "react-router";
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { invoke } from "@tauri-apps/api/core";
+import { COLLECT_ASK } from "../../lib/collectWords";
 import { resetFeatureFlagsForTests } from "../../features";
 import { DaemonProvider } from "../../context/DaemonContext";
 import Help from "../Help";
@@ -87,6 +88,9 @@ describe("Help", () => {
     fireEvent.click(screen.getByText("Staking Guide"));
     expect(screen.getByText(/archival participation/)).toBeInTheDocument();
     expect(screen.getByText("Status in this wallet")).toBeInTheDocument();
+    const status = screen.getByText("Status in this wallet").parentElement;
+    expect(status).toHaveTextContent(COLLECT_ASK);
+    expect(status).not.toHaveTextContent("collect to ask for the released funds at once");
     expect(screen.getByText("What stays outside this wallet")).toBeInTheDocument();
   });
 

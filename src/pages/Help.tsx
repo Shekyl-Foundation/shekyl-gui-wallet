@@ -8,6 +8,7 @@ import {
 } from "lucide-react";
 
 import CollapsibleSection from "../components/CollapsibleSection";
+import { COLLECT_ASK } from "../lib/collectWords";
 import { coinbaseLockText } from "../lib/format";
 import { useChainConstants } from "../hooks/useChainConstants";
 import GlossaryList, { type GlossaryEntry } from "../components/help/GlossaryList";
@@ -209,7 +210,7 @@ export default function Help() {
               before that and it asks for your agreement again. You can unstake
               (the wallet releases the bond when its cooldown ends, then brings
               the funds back by itself, and it can do that only while it is
-              open), or collect to ask for the released funds at once. The
+              open). {COLLECT_ASK} The
               Staking page lists the chain's
               frozen shards, the same ones as the Shards page, and shows{" "}
               <strong>network-wide</strong> stats when a daemon is connected.
