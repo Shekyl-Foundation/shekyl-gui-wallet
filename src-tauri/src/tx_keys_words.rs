@@ -62,18 +62,20 @@ pub(crate) fn status_sentence(state: TxKeysState, unprovable: u64) -> Option<Str
     }
 }
 
-/// A payment proof refused because the wallet sent the payment and cannot
-/// read its key (`PROOF_TX_KEYS_UNAVAILABLE`), by why.
+/// A payment proof refused because the key it needs cannot be read
+/// (`PROOF_TX_KEYS_UNAVAILABLE`), by why. With the file missing or
+/// damaged the wallet cannot tell whether it sent the payment, so only
+/// `unrecorded` says it did (IG-Q142).
 pub(crate) fn proof_refusal_sentence(cause: TxKeysCause) -> String {
     match cause {
         TxKeysCause::Missing => format!(
-            "This wallet sent this payment and cannot prove it: {THE_FILE} is not there. \
-             Put back a copy of it made after this payment, then prove it again."
+            "This wallet cannot prove this payment: {THE_FILE} is not there. If this wallet \
+             sent it, put back a copy of that file made after this payment, then prove it again."
         ),
         TxKeysCause::Damaged => format!(
-            "This wallet sent this payment and cannot prove it: its key in {THE_FILE} cannot be \
-             read. Put a copy of that file made after this payment in its place, then prove it \
-             again."
+            "This wallet cannot prove this payment: the key it needs, in {THE_FILE}, cannot be \
+             read. If this wallet sent it, put a copy of that file made after this payment in \
+             its place, then prove it again."
         ),
         TxKeysCause::Unrecorded => format!(
             "This wallet sent this payment and cannot prove it: {THE_FILE} holds no key for it. \

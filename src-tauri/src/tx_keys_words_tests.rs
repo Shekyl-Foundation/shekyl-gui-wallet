@@ -59,11 +59,13 @@ fn only_a_damaged_file_says_the_wallet_sends_nothing() {
     }
 }
 
-/// A refused proof says the wallet sent the payment, which tells it apart
-/// from -29301's payment this wallet did not send, and names the copy.
-/// Red edit: drop "sent this payment", or the copy, from any cause.
+/// A refused proof says the wallet sent the payment only when it knows:
+/// with the file missing or damaged it cannot tell (IG-Q142), so those
+/// causes say "if this wallet sent it". Every cause names the copy, which
+/// tells it apart from -29301's payment this wallet did not send. Red
+/// edit: say "sent this payment" for a missing or damaged file.
 #[test]
-fn a_refused_proof_says_the_wallet_sent_it_and_names_the_copy() {
+fn a_refused_proof_says_the_wallet_sent_it_only_when_it_knows() {
     for cause in [
         TxKeysCause::Missing,
         TxKeysCause::Damaged,
@@ -71,15 +73,21 @@ fn a_refused_proof_says_the_wallet_sent_it_and_names_the_copy() {
     ] {
         let said = proof_refusal_sentence(cause);
         assert!(
-            said.starts_with("This wallet sent this payment"),
-            "{cause:?}: {said}"
-        );
-        assert!(
             said.to_lowercase().contains("a copy of"),
             "{cause:?}: {said}"
         );
         assert!(said.contains(".wallet.txkeys"), "{cause:?}: {said}");
     }
+    for cause in [TxKeysCause::Missing, TxKeysCause::Damaged] {
+        let said = proof_refusal_sentence(cause);
+        assert!(!said.contains("sent this payment"), "{cause:?}: {said}");
+        assert!(said.contains("If this wallet sent it"), "{cause:?}: {said}");
+    }
+    let unrecorded = proof_refusal_sentence(TxKeysCause::Unrecorded);
+    assert!(
+        unrecorded.starts_with("This wallet sent this payment"),
+        "{unrecorded}"
+    );
 }
 
 /// The three causes say three things. Red edit: give two causes one
