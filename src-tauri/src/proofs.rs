@@ -3,13 +3,16 @@
 // All rights reserved.
 // BSD-3-Clause
 
-//! Payment proofs and reserve proofs.
+//! Payment proofs, reserve proofs, and the transaction-key file's status.
 //!
-//! The four contract methods. A proof that parses but does not check out
-//! is `valid: false` — an answer, not an error. Framing failures, a
-//! missing tx secret, and a syncing daemon are errors, mapped by
-//! `shekyl-wallet-contract` so this wallet and the RPC server say the
-//! same thing. Check is wallet-less: it dials the daemon directly.
+//! The four proof methods, and `get_tx_keys_status` (the `tx_keys` member
+//! of `get_wallet_info`). A proof that parses but does not check out is
+//! `valid: false` — an answer, not an error. Framing failures, a missing
+//! tx secret, and a syncing daemon are errors, mapped by
+//! `shekyl-wallet-contract` so this wallet and the RPC server return the
+//! same code. A transaction-key proof the file cannot back is said in this
+//! wallet's words ([`crate::contract_error::wallet_message`]). Check is
+//! wallet-less: it dials the daemon directly.
 //!
 //! A proof lives in a file ([`crate::proof_file`]): proving saves one and
 //! answers with its path, checking asks for one. Neither answers with the

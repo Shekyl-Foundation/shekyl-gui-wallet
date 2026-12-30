@@ -5,57 +5,78 @@
 
 use super::*;
 
-/// A file that opens and holds every key has nothing to say. Red edit:
-/// say something for present with no unprovable payment.
-#[test]
-fn a_file_that_holds_every_key_says_nothing() {
-    assert_eq!(status_sentence(TxKeysState::Present, 0), None);
-}
+const FILE: &str = "the transaction-key file (the .wallet.txkeys file beside the wallet file)";
 
-/// Each other cell names how many payments cannot be proven, and what
-/// brings their keys back: a copy of the file made after them. Red edit:
-/// drop the count, or the copy, from any cell.
+/// Every status cell, in full. One payment and many payments agree, a zero
+/// count is never spoken, and only a file that does not open says that
+/// sends stop. Red edit: change one word of a cell, or speak zero as
+/// "0 payments".
 #[test]
-fn each_unprovable_cell_counts_the_payments_and_names_the_copy() {
-    for state in [
-        TxKeysState::Present,
-        TxKeysState::Missing,
-        TxKeysState::Damaged,
-    ] {
-        let one = status_sentence(state, 1).expect("one payment is said");
-        assert!(one.contains("1 payment "), "{state:?}: {one}");
-        let three = status_sentence(state, 3).expect("three payments are said");
-        assert!(three.contains("3 payments"), "{state:?}: {three}");
-        assert!(
-            three.to_lowercase().contains("a copy of"),
-            "{state:?}: {three}"
-        );
-        assert!(three.contains(".wallet.txkeys"), "{state:?}: {three}");
-    }
-}
-
-/// A file that does not open is said even when no payment is unprovable,
-/// since it stops sends; a missing file with nothing unprovable says
-/// nothing, and no cell counts "0 payments". Red edit: say nothing for a
-/// damaged file at zero.
-#[test]
-fn a_damaged_file_is_said_at_zero_and_no_cell_counts_zero() {
-    let damaged = status_sentence(TxKeysState::Damaged, 0).expect("said");
-    assert!(damaged.contains("sends nothing until it can"), "{damaged}");
-    assert!(!damaged.contains("0 payments"), "{damaged}");
-    assert_eq!(status_sentence(TxKeysState::Missing, 0), None);
-}
-
-/// Only a file that does not open stops the wallet's sends, so only that
-/// cell says so. Red edit: say sends stop when the file is missing.
-#[test]
-fn only_a_damaged_file_says_the_wallet_sends_nothing() {
-    let damaged = status_sentence(TxKeysState::Damaged, 2).expect("said");
-    assert!(damaged.starts_with("The transaction-key file"), "{damaged}");
-    assert!(damaged.contains("sends nothing until it can"), "{damaged}");
-    for state in [TxKeysState::Present, TxKeysState::Missing] {
-        let said = status_sentence(state, 2).expect("said");
-        assert!(!said.contains("sends nothing"), "{state:?}: {said}");
+fn each_status_cell_is_its_sentence() {
+    let cases = [
+        (TxKeysState::Present, 0, None),
+        (
+            TxKeysState::Present,
+            1,
+            Some(format!(
+                "This wallet cannot prove 1 payment it sent: {FILE} holds no key for it. \
+                 A copy of that file made after that payment may hold the key."
+            )),
+        ),
+        (
+            TxKeysState::Present,
+            3,
+            Some(format!(
+                "This wallet cannot prove 3 payments it sent: {FILE} holds no key for them. \
+                 A copy of that file made after those payments may hold the keys."
+            )),
+        ),
+        (TxKeysState::Missing, 0, None),
+        (
+            TxKeysState::Missing,
+            1,
+            Some(format!(
+                "This wallet cannot prove 1 payment it sent: {FILE} is not there. \
+                 Put back a copy of it made after that payment."
+            )),
+        ),
+        (
+            TxKeysState::Missing,
+            3,
+            Some(format!(
+                "This wallet cannot prove 3 payments it sent: {FILE} is not there. \
+                 Put back a copy of it made after those payments."
+            )),
+        ),
+        (
+            TxKeysState::Damaged,
+            0,
+            Some(format!(
+                "This wallet cannot read {FILE}, so it sends nothing until it can. \
+                 Put a copy of that file in its place."
+            )),
+        ),
+        (
+            TxKeysState::Damaged,
+            1,
+            Some(format!(
+                "This wallet cannot read {FILE}, so it sends nothing until it can, and it \
+                 cannot prove 1 payment it sent. Put a copy of that file made after that \
+                 payment in its place."
+            )),
+        ),
+        (
+            TxKeysState::Damaged,
+            3,
+            Some(format!(
+                "This wallet cannot read {FILE}, so it sends nothing until it can, and it \
+                 cannot prove 3 payments it sent. Put a copy of that file made after those \
+                 payments in its place."
+            )),
+        ),
+    ];
+    for (state, count, expected) in cases {
+        assert_eq!(status_sentence(state, count), expected, "{state:?} {count}");
     }
 }
 

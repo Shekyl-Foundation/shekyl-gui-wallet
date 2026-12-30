@@ -399,10 +399,11 @@ for the file again, sent as an attachment.
 those keys in a file of its own beside the wallet file, the `.wallet.txkeys`
 file. Restoring from your recovery phrase brings your funds back, but not
 those keys: only a copy of that file does. Copy it with your wallet after you
-send. If the file is missing, or holds no key for a payment, or cannot be
-read, the Proofs page says how many sent payments the wallet cannot prove and
-which copy to put back. While the file cannot be read, the wallet sends
-nothing.
+send. If the file is missing, or holds no key for a payment, the Proofs page
+says how many sent payments the wallet cannot prove and which copy to put
+back. If the file cannot be read, the page says the wallet sends nothing
+until it can. When a sent payment cannot be proved as well, the page says
+how many.
 
 ---
 

@@ -9,7 +9,7 @@
 //! and the sentence [`shekyl_wallet_contract::error::WalletRpcError`] already
 //! chose. Surfaces do not keep a second map. The wallet speaks for itself
 //! where the contract names a class and the person needs a next step:
-//! [`wallet_message`] words the transaction-key file's refusals
+//! [`wallet_message`] words two transaction-key refusals
 //! ([`crate::tx_keys_words`]), and [`address_sentence`] says what the person
 //! holding a refused address should do. An address is refused only by a
 //! command that reads one, and each of those knows the wallet's network, so
@@ -87,9 +87,15 @@ pub(crate) fn address_sentence(class: AddressClass, wallet: Network) -> String {
     }
 }
 
-/// The sentence the page shows for `err`: the wallet's own where it says
-/// what the person does about its transaction-key file, the contract's for
-/// everything else.
+/// The sentence the page shows for `err`.
+///
+/// Two refusals are this wallet's ([`crate::tx_keys_words`]): a proof the
+/// transaction-key file cannot back, and a transaction-key file in the way
+/// of a create. Every other refusal is the contract's sentence.
+/// `WALLET_FILE_UNUSABLE` stays there on purpose: a send whose key file did
+/// not open shares that code, on the core this wallet builds against, with
+/// a file that is a link or another account's. Wording the code would give
+/// both causes one sentence. IG-Q144 moves the send to `TX_KEY_UNSTORED`.
 pub(crate) fn wallet_message(err: &WalletRpcError) -> String {
     match err {
         WalletRpcError::ProofTxKeysUnavailable { cause } => {
@@ -98,6 +104,8 @@ pub(crate) fn wallet_message(err: &WalletRpcError) -> String {
         WalletRpcError::WalletFileExists {
             file: FamilyFile::TxKeys,
         } => crate::tx_keys_words::TX_KEYS_FILE_IN_THE_WAY.to_owned(),
+        // `WALLET_FILE_UNUSABLE`, for `tx-keys` and every other file, is
+        // the contract's sentence. See the comment above.
         other => other.message(),
     }
 }
@@ -236,6 +244,18 @@ mod tests {
             file: FamilyFile::Wallet,
         };
         assert_eq!(wallet_message(&wallet_file), wallet_file.message());
+    }
+
+    /// A send whose key file did not open, and a transaction-key file this
+    /// account cannot make private, share `WALLET_FILE_UNUSABLE` on the core
+    /// this wallet builds against. Both keep the contract's sentence. Red
+    /// edit: word `WalletFileUnusable` for `FamilyFile::TxKeys`.
+    #[test]
+    fn an_unusable_transaction_key_file_keeps_the_contract_sentence() {
+        let unusable = WalletRpcError::WalletFileUnusable {
+            file: FamilyFile::TxKeys,
+        };
+        assert_eq!(wallet_message(&unusable), unusable.message());
     }
 
     #[test]

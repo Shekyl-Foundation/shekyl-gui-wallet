@@ -7,11 +7,20 @@
 //! `<name>.wallet.txkeys` beside the wallet file that holds the key of each
 //! payment it sent (shekyl-core `INPUT_GRAMMAR.md` IG-Q141 to IG-Q143).
 //!
-//! One owner for every sentence about that file: the Proofs page's status
-//! line, a payment proof the file cannot back, and a create or restore it
-//! is in the way of. A key the file does not hold comes back only from a
-//! copy of the file made after that payment: the wallet's backup words do
+//! The sentences for three surfaces live here: the Proofs page's status
+//! line, a payment proof the file cannot back, and a create or restore the
+//! file is in the way of. A key the file does not hold comes back only from
+//! a copy of the file made after that payment: the wallet's backup words do
 //! not bring it back (IG-Q142's remedy).
+//!
+//! A send whose key file did not open is not one of the three. The core this
+//! wallet builds against answers it with `WALLET_FILE_UNUSABLE` (`-29023`),
+//! the same code as a file that is a link or another account's, so
+//! [`crate::contract_error::wallet_message`] leaves that sentence as the
+//! contract wrote it. IG-Q144 gives the send its own code, `TX_KEY_UNSTORED`;
+//! the sentence moves there with the variant.
+
+use std::num::NonZeroU64;
 
 use shekyl_engine_core::engine::TxKeysState;
 use shekyl_wallet_contract::error::TxKeysCause;
@@ -19,45 +28,75 @@ use shekyl_wallet_contract::error::TxKeysCause;
 /// The file, as every sentence names it.
 const THE_FILE: &str = "the transaction-key file (the .wallet.txkeys file beside the wallet file)";
 
-/// "1 payment" or "3 payments".
-fn payments(count: u64) -> String {
-    if count == 1 {
-        "1 payment".to_owned()
-    } else {
-        format!("{count} payments")
+/// How a positive count of payments is spoken. Zero is not a value: a file
+/// that holds every key, or a missing file with nothing unprovable, has no
+/// count to say, and a damaged file at zero says that it cannot be read.
+struct SpokenPayments {
+    /// "1 payment" or "3 payments", with no article.
+    noun: String,
+    /// "that payment" or "those payments".
+    those: &'static str,
+    /// "it" or "them": the payments the noun just named.
+    them: &'static str,
+    /// "the key" or "the keys".
+    keys: &'static str,
+}
+
+impl SpokenPayments {
+    /// `None` when `count` is zero, so a sentence cannot say "0 payments".
+    fn from_count(count: u64) -> Option<Self> {
+        let count = NonZeroU64::new(count)?;
+        Some(if count.get() == 1 {
+            Self {
+                noun: "1 payment".to_owned(),
+                those: "that payment",
+                them: "it",
+                keys: "the key",
+            }
+        } else {
+            Self {
+                noun: format!("{count} payments"),
+                those: "those payments",
+                them: "them",
+                keys: "the keys",
+            }
+        })
     }
 }
 
 /// The Proofs page's line about the file, or `None` when there is nothing
 /// to say: the file opens and holds the key of every payment the wallet
-/// sent.
+/// sent. A missing file at zero is the same silence. The file's name stays
+/// inside the sentence, so no line capitalizes it on its own.
 pub(crate) fn status_sentence(state: TxKeysState, unprovable: u64) -> Option<String> {
-    match state {
-        TxKeysState::Present if unprovable == 0 => None,
-        TxKeysState::Present => Some(format!(
-            "This wallet cannot prove {sent} it sent: {THE_FILE} holds no key for them. \
-             A copy of that file made after those payments may hold them.",
-            sent = payments(unprovable),
+    let spoken = SpokenPayments::from_count(unprovable);
+    match (state, spoken) {
+        (TxKeysState::Present | TxKeysState::Missing, None) => None,
+        (TxKeysState::Present, Some(spoken)) => Some(format!(
+            "This wallet cannot prove {noun} it sent: {THE_FILE} holds no key for {them}. \
+             A copy of that file made after {those} may hold {keys}.",
+            noun = spoken.noun,
+            them = spoken.them,
+            those = spoken.those,
+            keys = spoken.keys,
         )),
-        // Missing is a wallet that has sent and has no file, so its count
-        // is at least one; at zero there is nothing it cannot prove.
-        TxKeysState::Missing if unprovable == 0 => None,
-        TxKeysState::Missing => Some(format!(
-            "This wallet cannot prove the {sent} it sent: {THE_FILE} is not there. \
-             Put back a copy of it made after those payments.",
-            sent = payments(unprovable),
+        // Missing is a wallet that has sent and has no file.
+        (TxKeysState::Missing, Some(spoken)) => Some(format!(
+            "This wallet cannot prove {noun} it sent: {THE_FILE} is not there. \
+             Put back a copy of it made after {those}.",
+            noun = spoken.noun,
+            those = spoken.those,
         )),
         // A file that does not open stops sends whatever it holds.
-        TxKeysState::Damaged if unprovable == 0 => Some(format!(
-            "{File} cannot be read. This wallet sends nothing until it can. Put a copy of it \
-             in its place.",
-            File = capitalized(THE_FILE),
+        (TxKeysState::Damaged, None) => Some(format!(
+            "This wallet cannot read {THE_FILE}, so it sends nothing until it can. \
+             Put a copy of that file in its place."
         )),
-        TxKeysState::Damaged => Some(format!(
-            "{File} cannot be read. This wallet sends nothing until it can, and cannot prove \
-             the {sent} it sent. Put a copy of it made after those payments in its place.",
-            File = capitalized(THE_FILE),
-            sent = payments(unprovable),
+        (TxKeysState::Damaged, Some(spoken)) => Some(format!(
+            "This wallet cannot read {THE_FILE}, so it sends nothing until it can, and it \
+             cannot prove {noun} it sent. Put a copy of that file made after {those} in its place.",
+            noun = spoken.noun,
+            those = spoken.those,
         )),
     }
 }
@@ -91,14 +130,6 @@ pub(crate) fn proof_refusal_sentence(cause: TxKeysCause) -> String {
 pub(crate) const TX_KEYS_FILE_IN_THE_WAY: &str = "A transaction-key file under this name \
 belongs to another wallet, or to a version of Shekyl this one does not read. The wallet does \
 not remove it: move it out of the wallet folder, or choose another name.";
-
-fn capitalized(text: &str) -> String {
-    let mut chars = text.chars();
-    match chars.next() {
-        Some(first) => first.to_uppercase().chain(chars).collect(),
-        None => String::new(),
-    }
-}
 
 #[cfg(test)]
 #[path = "tx_keys_words_tests.rs"]
