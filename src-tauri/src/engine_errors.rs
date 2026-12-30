@@ -22,10 +22,12 @@ use shekyl_wallet_contract::error::WalletRpcError;
 
 /// Open, create and close failures as operator text: the wallet contract's
 /// message for the cause (`shekyl-wallet-contract`), the same words the
-/// wallet RPC answers with. It names the remedy and carries no local path —
+/// wallet RPC answers with, or the wallet's own where it says more
+/// ([`crate::contract_error::wallet_message`]: a transaction-key file in
+/// the way of a create). It names the remedy and carries no local path —
 /// the engine's own rendering can ("lock held on {path}").
 pub(crate) fn map_open_err(e: OpenError) -> String {
-    WalletRpcError::from(e).message()
+    crate::contract_error::wallet_message(&WalletRpcError::from(e))
 }
 
 /// Sentence for a file that predates this release's format.
@@ -338,6 +340,19 @@ mod tests {
         assert!(said.contains("main.wallet.pending"));
         assert!(said.contains("Do not move or delete it"));
         assert!(!said.contains("/home/user"));
+    }
+
+    /// Create or restore that finds another wallet's transaction-key file
+    /// under the new name says so in the wallet's words, and says the file
+    /// is the person's to move. Red edit: map it through the contract's
+    /// message alone.
+    #[test]
+    fn another_wallet_s_transaction_key_file_is_the_person_s_to_move() {
+        use shekyl_engine_file::tx_key_store::TxKeyStoreError;
+        let said = map_open_err(OpenError::TxKeysLeftover {
+            cause: TxKeyStoreError::OtherWallet,
+        });
+        assert_eq!(said, crate::tx_keys_words::TX_KEYS_FILE_IN_THE_WAY);
     }
 
     /// An open failure reads as the contract's remedy for its cause, not the

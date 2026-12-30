@@ -1,5 +1,6 @@
 import PaymentProof from "../components/proofs/PaymentProof";
 import ReserveProof from "../components/proofs/ReserveProof";
+import TxKeysNotice from "../components/proofs/TxKeysNotice";
 
 /** Prove and check a payment or a reserve. Each panel keeps its own fields. */
 export default function Proofs() {
@@ -11,6 +12,7 @@ export default function Proofs() {
         shows that an address holds funds. Anyone who receives the proof's file
         can check it.
       </p>
+      <TxKeysNotice />
       <PaymentProof />
       <ReserveProof />
     </div>

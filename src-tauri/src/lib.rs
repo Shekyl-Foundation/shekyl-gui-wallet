@@ -86,6 +86,7 @@ mod tor_status;
 mod transfer_history;
 mod transfer_lookup;
 mod tx_journal;
+mod tx_keys_words;
 mod validate;
 mod wallet_care;
 mod wallet_name;
@@ -215,6 +216,7 @@ pub fn run() {
             staking_actions::collect_unstaked,
             proofs::get_tx_proof,
             proofs::check_tx_proof,
+            proofs::get_tx_keys_status,
             proofs::get_reserve_proof,
             proofs::check_reserve_proof,
             message_signing::sign_message,
