@@ -121,7 +121,7 @@ impl EngineSession {
     /// block ([`restart_tasks`]). The session's name, path, network and
     /// node were never cleared.
     pub(super) async fn reinstate(&mut self, shared: SharedEngine) {
-        let tasks = restart_tasks(&shared, &self.tor_file()).await;
+        let tasks = restart_tasks(&shared, &self.serving_options()).await;
         self.engine = Some(shared);
         self.tasks = tasks;
     }
