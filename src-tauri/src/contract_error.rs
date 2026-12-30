@@ -7,15 +7,18 @@
 //!
 //! Every contract command returns this one shape: the contract's code name
 //! and the sentence [`shekyl_wallet_contract::error::WalletRpcError`] already
-//! chose. Surfaces do not keep a second map. A refused address is the one
-//! place the wallet speaks for itself: the contract names the class, and
-//! [`address_sentence`] says what the person holding the address should do.
-//! An address is refused only by a command that reads one, and each of
-//! those knows the wallet's network, so it words the refusal with
-//! [`ContractError::from_rpc_on`]; the wrong-network sentence names it.
+//! chose. Surfaces do not keep a second map. The wallet speaks for itself
+//! where the contract names a class and the person needs a next step:
+//! [`wallet_message`] words the transaction-key file's refusals
+//! ([`crate::tx_keys_words`]), and [`address_sentence`] says what the person
+//! holding a refused address should do. An address is refused only by a
+//! command that reads one, and each of those knows the wallet's network, so
+//! it words the refusal with [`ContractError::from_rpc_on`]; the
+//! wrong-network sentence names it.
 
 use serde::Serialize;
 use shekyl_address::{AddressClass, Network};
+use shekyl_engine_file::FamilyFile;
 use shekyl_types::TxHash;
 use shekyl_wallet_contract::canonical_hex::{self, HEX32_BYTES};
 use shekyl_wallet_contract::error::{WalletRpcError, WalletRpcErrorCode};
@@ -84,12 +87,28 @@ pub(crate) fn address_sentence(class: AddressClass, wallet: Network) -> String {
     }
 }
 
+/// The sentence the page shows for `err`: the wallet's own where it says
+/// what the person does about its transaction-key file, the contract's for
+/// everything else.
+pub(crate) fn wallet_message(err: &WalletRpcError) -> String {
+    match err {
+        WalletRpcError::ProofTxKeysUnavailable { cause } => {
+            crate::tx_keys_words::proof_refusal_sentence(*cause)
+        }
+        WalletRpcError::WalletFileExists {
+            file: FamilyFile::TxKeys,
+        } => crate::tx_keys_words::TX_KEYS_FILE_IN_THE_WAY.to_owned(),
+        other => other.message(),
+    }
+}
+
 /// The sentence the page shows for `err` on a wallet on `wallet`: the
-/// wallet's own for a refused address, the contract's for everything else.
+/// wallet's own for a refused address, [`wallet_message`] for everything
+/// else.
 pub(crate) fn contract_message_on(err: &WalletRpcError, wallet: Network) -> String {
     match err {
         WalletRpcError::Address { class } => address_sentence(*class, wallet),
-        other => other.message(),
+        other => wallet_message(other),
     }
 }
 
@@ -97,7 +116,7 @@ impl ContractError {
     pub(crate) fn from_rpc(err: WalletRpcError) -> Self {
         Self {
             code: err.code().name(),
-            message: err.message(),
+            message: wallet_message(&err),
             data: err.data(),
         }
     }
@@ -183,6 +202,40 @@ mod tests {
 
     fn sample() -> String {
         "ab".repeat(HEX32_BYTES)
+    }
+
+    /// A proof the transaction-key file cannot back, and a file of that
+    /// kind in a create's way, are said in the wallet's words; the contract
+    /// code and data stay the contract's. Red edit: drop either arm of
+    /// `wallet_message`.
+    #[test]
+    fn the_transaction_key_file_s_refusals_are_the_wallet_s_words() {
+        use shekyl_wallet_contract::error::TxKeysCause;
+        let refused = ContractError::from_rpc(WalletRpcError::ProofTxKeysUnavailable {
+            cause: TxKeysCause::Unrecorded,
+        });
+        assert_eq!(refused.code, "PROOF_TX_KEYS_UNAVAILABLE");
+        assert_eq!(
+            refused.message,
+            crate::tx_keys_words::proof_refusal_sentence(TxKeysCause::Unrecorded)
+        );
+        assert_eq!(
+            refused.data,
+            Some(serde_json::json!({ "cause": "unrecorded" }))
+        );
+
+        let in_the_way = WalletRpcError::WalletFileExists {
+            file: FamilyFile::TxKeys,
+        };
+        assert_eq!(
+            wallet_message(&in_the_way),
+            crate::tx_keys_words::TX_KEYS_FILE_IN_THE_WAY
+        );
+        // Another file in the way keeps the contract's sentence.
+        let wallet_file = WalletRpcError::WalletFileExists {
+            file: FamilyFile::Wallet,
+        };
+        assert_eq!(wallet_message(&wallet_file), wallet_file.message());
     }
 
     #[test]
