@@ -213,7 +213,7 @@ impl SendError {
     fn from_contract(err: WalletRpcError, reservation: Reservation) -> Self {
         Self {
             code: err.code().name(),
-            message: err.message(),
+            message: crate::contract_error::wallet_message(&err),
             data: err.data(),
             reservation,
         }

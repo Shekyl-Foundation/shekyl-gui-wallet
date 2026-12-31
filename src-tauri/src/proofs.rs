@@ -3,13 +3,16 @@
 // All rights reserved.
 // BSD-3-Clause
 
-//! Payment proofs and reserve proofs.
+//! Payment proofs, reserve proofs, and the transaction-key file's status.
 //!
-//! The four contract methods. A proof that parses but does not check out
-//! is `valid: false` — an answer, not an error. Framing failures, a
-//! missing tx secret, and a syncing daemon are errors, mapped by
-//! `shekyl-wallet-contract` so this wallet and the RPC server say the
-//! same thing. Check is wallet-less: it dials the daemon directly.
+//! The four proof methods, and `get_tx_keys_status` (the `tx_keys` member
+//! of `get_wallet_info`). A proof that parses but does not check out is
+//! `valid: false` — an answer, not an error. Framing failures, a missing
+//! tx secret, and a syncing daemon are errors, mapped by
+//! `shekyl-wallet-contract` so this wallet and the RPC server return the
+//! same code. A transaction-key proof the file cannot back is said in this
+//! wallet's words ([`crate::contract_error::wallet_message`]). Check is
+//! wallet-less: it dials the daemon directly.
 //!
 //! A proof lives in a file ([`crate::proof_file`]): proving saves one and
 //! answers with its path, checking asks for one. Neither answers with the
@@ -21,11 +24,12 @@ use shekyl_address::{PaymentAddress, ShekylAddress};
 use shekyl_engine_core::engine::proofs::{
     self, CheckedReserveProof, CheckedTxProof, GeneratedReserveProof, GeneratedTxProof, ProofKind,
 };
+use shekyl_engine_core::engine::TxKeysStatus;
 use shekyl_engine_core::Network;
 use shekyl_types::TxHash;
 use shekyl_units::{AtomicUnits, AtomicUnitsString};
 use shekyl_wallet_contract::error::WalletRpcError;
-use shekyl_wallet_contract::wire_words::ProofDirection;
+use shekyl_wallet_contract::wire_words::{ProofDirection, TxKeysStateWord};
 use tauri::{State, WebviewWindow};
 
 use crate::at_tip::Gated;
@@ -40,6 +44,18 @@ pub struct TxProofOut {
     /// The file the proof was saved to; `None` when the dialog was closed.
     pub path: Option<String>,
     pub direction: String,
+}
+
+/// The transaction-key file's state for the Proofs page (`get_wallet_info`'s
+/// `tx_keys`, IG-Q143), with the line the page shows.
+#[derive(Debug, PartialEq, Eq, Serialize)]
+pub struct TxKeysOut {
+    /// `present`, `missing` or `damaged`.
+    pub state: &'static str,
+    /// How many of the wallet's own payments have no key it can read.
+    pub unprovable_count: u64,
+    /// What the page says; `None` when the file holds every key.
+    pub words: Option<String>,
 }
 
 #[derive(Debug, Serialize)]
@@ -107,6 +123,25 @@ pub async fn get_tx_proof(
             .as_str()
             .to_owned(),
     })
+}
+
+/// The transaction-key file's state, for the Proofs page: `None` while the
+/// wallet is closing, when there is nothing to read it from.
+#[tauri::command]
+pub async fn get_tx_keys_status(
+    state: State<'_, AppState>,
+) -> Result<Option<TxKeysOut>, ContractError> {
+    let shared = open_engine(&state).await?;
+    let engine = shared.read().await;
+    Ok(engine.tx_keys_status().await.ok().map(tx_keys_out))
+}
+
+fn tx_keys_out(status: TxKeysStatus) -> TxKeysOut {
+    TxKeysOut {
+        state: TxKeysStateWord::from(status.state).as_str(),
+        unprovable_count: status.unprovable_count,
+        words: crate::tx_keys_words::status_sentence(status.state, status.unprovable_count),
+    }
 }
 
 /// Takes the gated wallet by value, so that every hold on it ends here. A
@@ -298,6 +333,31 @@ async fn proof_daemon(
 mod tests {
     use super::*;
     use shekyl_units::AtomicUnits;
+
+    /// The page reads the wire's state word and the line to show; a file
+    /// that holds every key has no line. Red edit: give present/0 a line,
+    /// or send the engine's variant name for the state.
+    #[test]
+    fn the_tx_keys_status_carries_the_wire_word_and_the_line() {
+        use shekyl_engine_core::engine::TxKeysState;
+        let held = tx_keys_out(TxKeysStatus {
+            state: TxKeysState::Present,
+            unprovable_count: 0,
+        });
+        assert_eq!(
+            serde_json::to_value(&held).unwrap(),
+            serde_json::json!({ "state": "present", "unprovable_count": 0, "words": null })
+        );
+        let damaged = tx_keys_out(TxKeysStatus {
+            state: TxKeysState::Damaged,
+            unprovable_count: 2,
+        });
+        assert_eq!(damaged.state, "damaged");
+        assert_eq!(
+            damaged.words,
+            crate::tx_keys_words::status_sentence(TxKeysState::Damaged, 2)
+        );
+    }
 
     #[test]
     fn an_invalid_payment_proof_omits_the_success_fields() {

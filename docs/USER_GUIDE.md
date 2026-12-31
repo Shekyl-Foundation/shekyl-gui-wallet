@@ -395,6 +395,16 @@ transaction id, for a payment), choose Check, and pick the file you were sent.
 If the wallet says the proof is damaged, a character changed on the way; ask
 for the file again, sent as an attachment.
 
+**To prove a payment you sent**, the wallet needs that payment's key. It keeps
+those keys in a file of its own beside the wallet file, the `.wallet.txkeys`
+file. Restoring from your recovery phrase brings your funds back, but not
+those keys: only a copy of that file does. Copy it with your wallet after you
+send. If the file is missing, or holds no key for a payment, the Proofs page
+says how many sent payments the wallet cannot prove and which copy to put
+back. If the file cannot be read, the page says the wallet sends nothing
+until it can. When a sent payment cannot be proved as well, the page says
+how many.
+
 ---
 
 ## Mining: Earning SKL with Your Computer
