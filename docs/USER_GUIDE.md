@@ -123,7 +123,8 @@ When you open the wallet for the first time, it does three things automatically:
    Advanced users can point at a different folder (for example, an
    encrypted volume) via the **Advanced: wallet file location**
    disclosure on the Create, Import, and Unlock screens. The chosen
-   folder is created automatically if it doesn't exist.
+   folder is created automatically if it doesn't exist. To move a wallet
+   you already have, see [Moving a wallet](#moving-a-wallet).
 
 3. **Routes you to the right screen**:
    - **No wallet found**: You'll see the **Welcome** screen with two options:
@@ -773,6 +774,38 @@ mainnet but with fake coins, so there's zero risk.
 
 If you step away from your computer, close the wallet or lock your screen.
 An open wallet on an unlocked computer is an open wallet.
+
+### Moving a wallet
+
+A wallet is more than its `<name>.wallet` file. Every file and folder
+whose name starts with `<name>.wallet` belongs to it:
+
+| Name | What it holds |
+|---|---|
+| `<name>.wallet.keys` | the wallet's keys, sealed by your password |
+| `<name>.wallet` | the wallet's records |
+| `<name>.wallet.txkeys` | the keys that prove your payments |
+| `<name>.wallet.pscan` | a staker's scan progress |
+| `<name>.wallet.pending` | a staking step not yet sent |
+| `<name>.wallet.outcomes` | how your staking steps ended |
+| `<name>.wallet.multisig` | a group wallet's signing records |
+| `<name>.wallet.pstore` | what a staker serves to the network |
+| `<name>.wallet.curvetree` | the chain data your sends need |
+| `<name>.wallet.tor` (a folder) | the wallet's own Tor state |
+
+A wallet has only the ones it uses. To move a wallet to another folder or
+name:
+
+1. Close it: choose **Close Wallet** in Settings, or quit the app.
+2. Rename or move **every** name in the table that is there, giving each
+   the same new `<name>`.
+3. Open it from its new place: on the Unlock screen, choose its folder
+   under **Advanced: wallet file location**.
+
+Never copy a wallet to move it: two copies are two wallets that each keep
+records the other never sees. If you leave `<name>.wallet.txkeys` behind,
+the wallet opens but cannot prove the payments it sent until the file is
+back beside it.
 
 ---
 
