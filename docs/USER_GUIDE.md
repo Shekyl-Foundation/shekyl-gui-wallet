@@ -120,10 +120,13 @@ When you open the wallet for the first time, it does three things automatically:
    Choosing another network on the bar at the top lists that network's
    wallets.
 
-   Advanced users can point at a different folder (for example, an
-   encrypted volume) via the **Advanced: wallet file location**
-   disclosure on the Welcome, Create, Import, and Unlock screens. The chosen
-   folder is created automatically if it doesn't exist.
+   **Advanced: wallet file location**, on the Welcome, Create, Import,
+   and Unlock screens, points at a different folder (for example, an
+   encrypted volume). The folder is created if it doesn't exist yet.
+   The app then reads that one folder for every network, and the bar
+   no longer switches folders, until you choose **Reset to default**
+   there. To move a wallet you already have, see
+   [Moving a wallet](#moving-a-wallet).
 
 3. **Routes you to the right screen**:
    - **No wallet found**: You'll see the **Welcome** screen with two options:
@@ -773,6 +776,55 @@ mainnet but with fake coins, so there's zero risk.
 
 If you step away from your computer, close the wallet or lock your screen.
 An open wallet on an unlocked computer is an open wallet.
+
+### Moving a wallet
+
+A wallet is more than its `<name>.wallet` file. It is exactly the names
+in this table. A name that only starts the same way, such as
+`<name>.wallet2.wallet`, is another wallet's:
+
+| Name | What it holds |
+|---|---|
+| `<name>.wallet.keys` | the wallet's keys, sealed by your password |
+| `<name>.wallet` | the wallet's records |
+| `<name>.wallet.txkeys` | the keys that prove your payments |
+| `<name>.wallet.pscan` | a staker's scan progress |
+| `<name>.wallet.pending` | a staking step not yet sent |
+| `<name>.wallet.outcomes` | how your staking steps ended |
+| `<name>.wallet.multisig` | a group wallet's signing records |
+| `<name>.wallet.pstore` | what a staker serves to the network |
+| `<name>.wallet.curvetree` | the chain data your sends need |
+| `<name>.wallet.tor` (a folder) | the wallet's own Tor state |
+
+A wallet has only the ones it uses. To move a wallet to another folder or
+name:
+
+1. Close it: choose **Close Wallet** in Settings, or quit the app.
+2. Check that no name in the table, with the new `<name>`, is already at
+   the new place. If one is, it belongs to another wallet: choose another
+   name, and never move onto it.
+3. Rename or move **every** name in the table that is there, giving each
+   the same new `<name>`.
+4. Open the app again. Leave the bar at the top on the network this
+   wallet uses. On another network the wallet refuses to open.
+
+   If the files are still in the folder the app was using, Unlock
+   lists the wallet under its name. Do not choose a folder.
+
+   If the files are in another folder, open **Advanced: wallet file
+   location** and choose that folder. An empty old folder opens the
+   Welcome screen; a folder that still holds another wallet opens
+   Unlock. Either screen has the disclosure. Unlock then shows the
+   moved wallet. The app keeps the chosen folder for every network
+   until you choose **Reset to default** in that same disclosure.
+
+If this wallet stakes, it answers for its shards only while it is open.
+Keep the move short, and open it again as soon as its files are in place.
+
+Never copy a wallet to move it: two copies are two wallets that each keep
+records the other never sees. If you leave `<name>.wallet.txkeys` behind,
+the wallet opens but cannot prove the payments it sent until the file is
+back beside it.
 
 ---
 
