@@ -120,11 +120,13 @@ When you open the wallet for the first time, it does three things automatically:
    Choosing another network on the bar at the top lists that network's
    wallets.
 
-   Advanced users can point at a different folder (for example, an
-   encrypted volume) via the **Advanced: wallet file location**
-   disclosure on the Create, Import, and Unlock screens. The chosen
-   folder is created automatically if it doesn't exist. To move a wallet
-   you already have, see [Moving a wallet](#moving-a-wallet).
+   **Advanced: wallet file location**, on the Welcome, Create, Import,
+   and Unlock screens, points at a different folder (for example, an
+   encrypted volume). The folder is created if it doesn't exist yet.
+   The app then reads that one folder for every network, and the bar
+   no longer switches folders, until you choose **Reset to default**
+   there. To move a wallet you already have, see
+   [Moving a wallet](#moving-a-wallet).
 
 3. **Routes you to the right screen**:
    - **No wallet found**: You'll see the **Welcome** screen with two options:
@@ -803,12 +805,18 @@ name:
    name, and never move onto it.
 3. Rename or move **every** name in the table that is there, giving each
    the same new `<name>`.
-4. Open it from its new place: on the Unlock screen, choose its folder
-   under **Advanced: wallet file location**. If the app opens on the
-   Welcome screen instead, because the old folder holds no other wallet,
-   choose **Import Existing Wallet**, choose the new folder under
-   **Advanced: wallet file location** there, then choose **Back**. The
-   Unlock screen shows the wallet; nothing is restored.
+4. Open the app again. Leave the bar at the top on the network this
+   wallet uses. On another network the wallet refuses to open.
+
+   If the files are still in the folder the app was using, Unlock
+   lists the wallet under its name. Do not choose a folder.
+
+   If the files are in another folder, open **Advanced: wallet file
+   location** and choose that folder. An empty old folder opens the
+   Welcome screen; a folder that still holds another wallet opens
+   Unlock. Either screen has the disclosure. Unlock then shows the
+   moved wallet. The app keeps the chosen folder for every network
+   until you choose **Reset to default** in that same disclosure.
 
 If this wallet stakes, it answers for its shards only while it is open.
 Keep the move short, and open it again as soon as its files are in place.
