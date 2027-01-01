@@ -1,0 +1,1 @@
+- **The long-lived secret types are held in locked storage.** Estate rule 35 (secure memory) is copied verbatim from shekyl-core: the long-lived secret types are held in storage that is locked out of swap and excluded from core dumps when it is mapped, and a caller gets that protection by holding the type, never by calling an OS function itself. Paired with shekyl-core #2169.
