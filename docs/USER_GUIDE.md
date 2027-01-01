@@ -777,8 +777,9 @@ An open wallet on an unlocked computer is an open wallet.
 
 ### Moving a wallet
 
-A wallet is more than its `<name>.wallet` file. Every file and folder
-whose name starts with `<name>.wallet` belongs to it:
+A wallet is more than its `<name>.wallet` file. It is exactly the names
+in this table. A name that only starts the same way, such as
+`<name>.wallet2.wallet`, is another wallet's:
 
 | Name | What it holds |
 |---|---|
@@ -797,9 +798,12 @@ A wallet has only the ones it uses. To move a wallet to another folder or
 name:
 
 1. Close it: choose **Close Wallet** in Settings, or quit the app.
-2. Rename or move **every** name in the table that is there, giving each
+2. Check that no name in the table, with the new `<name>`, is already at
+   the new place. If one is, it belongs to another wallet: choose another
+   name, and never move onto it.
+3. Rename or move **every** name in the table that is there, giving each
    the same new `<name>`.
-3. Open it from its new place: on the Unlock screen, choose its folder
+4. Open it from its new place: on the Unlock screen, choose its folder
    under **Advanced: wallet file location**. If the app opens on the
    Welcome screen instead, because the old folder holds no other wallet,
    choose **Import Existing Wallet**, choose the new folder under
