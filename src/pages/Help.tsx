@@ -8,6 +8,7 @@ import {
 } from "lucide-react";
 
 import CollapsibleSection from "../components/CollapsibleSection";
+import { BIP39_RECOVERY_PHRASE_WORD_COUNT } from "../constants/wallet";
 import { COLLECT_ASK } from "../lib/collectWords";
 import { coinbaseLockText } from "../lib/format";
 import { useChainConstants } from "../hooks/useChainConstants";
@@ -86,20 +87,32 @@ export default function Help() {
             <p>
               On first launch, click <strong>Create New Wallet</strong> on the
               Welcome screen. Choose a name and password, then carefully save
-              your 24-word recovery phrase. You'll need to confirm 4 random words
-              from your phrase before proceeding. This phrase is the only way to
-              recover your funds if you lose access. Your wallet is
-              automatically protected by hybrid PQC signatures.
+              your {BIP39_RECOVERY_PHRASE_WORD_COUNT}-word recovery phrase.
+              You'll need to confirm 4 random words from your phrase before
+              proceeding. This phrase is the only way to recover your funds if
+              you lose access. Your wallet is automatically protected by hybrid
+              PQC signatures.
+            </p>
+          </div>
+          <div>
+            <h4 className="font-semibold text-white">
+              Opening a wallet from another folder
+            </h4>
+            <p>
+              When the app opens on the Welcome screen because its folder has
+              no wallet, open <strong>Advanced: wallet file location</strong>{" "}
+              and choose the folder that holds the wallet. Unlock shows it.
+              Nothing is restored.
             </p>
           </div>
           <div>
             <h4 className="font-semibold text-white">Importing a Wallet</h4>
             <p>
-              If you already have a Shekyl wallet, click{" "}
-              <strong>Import Existing Wallet</strong> on the Welcome screen.
-              You can restore from a 24-word recovery phrase or from your private
-              keys (spend key + view key). Set a restore height to speed up
-              blockchain scanning, or leave it at 0 to scan everything.
+              Import uses the recovery phrase only. On the Welcome screen,
+              click <strong>Import Existing Wallet</strong> and enter the{" "}
+              {BIP39_RECOVERY_PHRASE_WORD_COUNT}-word recovery phrase from when
+              the wallet was created. The first block to scan is optional:
+              leave it at 0 to scan from the beginning.
             </p>
           </div>
           <div>

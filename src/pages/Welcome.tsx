@@ -1,6 +1,8 @@
 import { useNavigate } from "react-router";
 import { Plus, Download, ShieldCheck } from "lucide-react";
 import { useWallet } from "../context/useWallet";
+import { BIP39_RECOVERY_PHRASE_WORD_COUNT } from "../constants/wallet";
+import WalletDirAdvanced from "../components/WalletDirAdvanced";
 
 export default function Welcome() {
   const navigate = useNavigate();
@@ -36,8 +38,8 @@ export default function Welcome() {
             Create New Wallet
           </button>
           <p className="text-xs text-purple-300">
-            Generate a fresh wallet with hybrid PQC protection.
-            You'll receive a 24-word recovery phrase.
+            Generate a fresh wallet with hybrid PQC protection. You'll receive
+            a {BIP39_RECOVERY_PHRASE_WORD_COUNT}-word recovery phrase.
           </p>
 
           <div className="relative py-2">
@@ -59,8 +61,15 @@ export default function Welcome() {
             Import Existing Wallet
           </button>
           <p className="text-xs text-purple-300">
-            Restore from a seed phrase or private keys.
+            Restore from your {BIP39_RECOVERY_PHRASE_WORD_COUNT}-word recovery
+            phrase.
           </p>
+        </div>
+
+        {/* A wallet moved to another folder opens from here: choosing its
+            folder reads it, and a folder holding a wallet opens Unlock. */}
+        <div className="text-left">
+          <WalletDirAdvanced />
         </div>
 
         {/* Footer note */}
