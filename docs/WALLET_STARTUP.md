@@ -84,10 +84,12 @@ The frontend uses a phase-based state machine to control what the user sees:
 Create and import are routes (`/create`, `/import`), not phases. Every
 phase before a wallet is open renders one route tree (`App.tsx`,
 `PreWalletRoutes`), and the phase chooses only its resting page: Welcome
-for `no_wallet`, Unlock for `unlock` and `select_wallet`. The folder's
-wallets set the phase at the start and after a network switch on the
-pre-wallet bar (`WalletContext`'s `loadWallets`), and a create or import
-under way stays mounted through that change with what was typed in it.
+for `no_wallet`, Unlock for `unlock` and `select_wallet`. `loadWallets`
+sets that phase from the folder in effect: at the start, after a network
+switch on the pre-wallet bar, and after a folder is chosen or reset.
+A create or import form under way stays on its route, with what was typed.
+On the resting page, a folder that holds a wallet shows Unlock, and an
+empty folder shows Welcome. Choosing a folder does not restore a wallet.
 
 Transitions:
 
@@ -96,7 +98,7 @@ loading ──┬──► no_wallet ──► (create or import) ──► read
           ├──► unlock ─────────────────────────────► ready
           └──► select_wallet ──► unlock ───────────► ready
 
-no_wallet ◄──► unlock / select_wallet (network switch before a wallet is open)
+no_wallet ◄──► unlock / select_wallet (the folder in effect changes)
 ready ──► unlock (lock wallet)
 ready ──► no_wallet (close wallet, no other wallets exist)
 ```
@@ -140,10 +142,12 @@ no wallet directory, and the commands that need one say so.
 ### Custom directory
 
 Users can override the default via the "Advanced: wallet file location"
-disclosure on the Create, Import, and Unlock screens. The Tauri commands
+disclosure on the Welcome, Create, Import, and Unlock screens. Welcome
+has it so that, when the app has opened on an empty folder, the folder
+that holds a wallet can be chosen there. The Tauri commands
 `set_wallet_dir(dir)`, `reset_wallet_dir()`, and `get_wallet_dir()` back
-this UI; `set_wallet_dir` validates the path, runs `mkdir -p` on it, and
-refreshes the wallet-file list.
+this UI. `set_wallet_dir` validates the path, runs `mkdir -p` on it, and
+reads the folder again through `loadWallets`.
 
 The override persists across launches via `gui-config.json` in the GUI's
 settings directory, `shekyl-gui-wallet` in the per-account root
