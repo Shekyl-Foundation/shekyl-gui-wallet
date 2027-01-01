@@ -467,7 +467,7 @@ describe("Staking view panel for a wallet that is not staking", () => {
             dispatched_at_height: 5000,
             attempts: 1,
             funds_return_at: 5100,
-            reason: "The wallet's sentence for this claim.",
+            reason: "It did not go through in time. The wallet claims the reward again on its own.",
             reserved: "0",
           },
         ],
@@ -479,7 +479,7 @@ describe("Staking view panel for a wallet that is not staking", () => {
       await screen.findByText("Reward claim — did not go through"),
     ).toBeInTheDocument();
     expect(
-      screen.getByText("The wallet's sentence for this claim."),
+      screen.getByText("It did not go through in time. The wallet claims the reward again on its own."),
     ).toBeInTheDocument();
     expect(screen.queryByText(/Decided when/)).toBeNull();
     expect(screen.getByText("Offered once.")).toBeInTheDocument();
@@ -496,7 +496,7 @@ describe("Staking view panel for a wallet that is not staking", () => {
    */
   it("shows a record past its end date as still being checked", async () => {
     const sentence =
-      "The last block that could include it has passed. The wallet is still reading the blocks before it to see whether it was included.";
+      "Its time to go through has passed. The wallet is still checking whether it went through before then.";
     mockNotStaking(
       notStakingView({
         in_flight: [
