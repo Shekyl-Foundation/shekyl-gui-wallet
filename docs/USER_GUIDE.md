@@ -122,7 +122,7 @@ When you open the wallet for the first time, it does three things automatically:
 
    Advanced users can point at a different folder (for example, an
    encrypted volume) via the **Advanced: wallet file location**
-   disclosure on the Create, Import, and Unlock screens. The chosen
+   disclosure on the Welcome, Create, Import, and Unlock screens. The chosen
    folder is created automatically if it doesn't exist.
 
 3. **Routes you to the right screen**:

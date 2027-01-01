@@ -1,6 +1,7 @@
 import { useNavigate } from "react-router";
 import { Plus, Download, ShieldCheck } from "lucide-react";
 import { useWallet } from "../context/useWallet";
+import WalletDirAdvanced from "../components/WalletDirAdvanced";
 
 export default function Welcome() {
   const navigate = useNavigate();
@@ -59,8 +60,14 @@ export default function Welcome() {
             Import Existing Wallet
           </button>
           <p className="text-xs text-purple-300">
-            Restore from a seed phrase or private keys.
+            Restore from your 24-word recovery phrase.
           </p>
+        </div>
+
+        {/* A wallet moved to another folder opens from here: choosing its
+            folder reads it, and a folder holding a wallet opens Unlock. */}
+        <div className="text-left">
+          <WalletDirAdvanced />
         </div>
 
         {/* Footer note */}

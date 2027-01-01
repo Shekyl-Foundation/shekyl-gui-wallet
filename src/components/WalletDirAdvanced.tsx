@@ -6,10 +6,12 @@ import { useWallet } from "../context/useWallet";
 import CollapsibleSection from "./CollapsibleSection";
 
 /**
- * "Advanced" wallet-directory override used on the Create and Import
- * flows. Contracts out of the way by default so the happy-path user
- * never has to think about filesystem layout; advanced users can point
- * at a different directory without losing the default as a fallback.
+ * "Advanced" wallet-directory override on the Welcome, Create, Import
+ * and Unlock screens. On Welcome it is how a wallet moved to another
+ * folder is opened again. Contracts out of the way by default so the
+ * happy-path user never has to think about filesystem layout; advanced
+ * users can point at a different directory without losing the default
+ * as a fallback.
  *
  * The missing-directory case is handled invisibly by the backend —
  * `set_wallet_dir` runs mkdir -p on the chosen path, and the network's
