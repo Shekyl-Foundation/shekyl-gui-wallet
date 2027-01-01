@@ -43,6 +43,26 @@ describe("Help", () => {
     expect(screen.getByText("Connecting to the Daemon")).toBeInTheDocument();
   });
 
+  /**
+   * Import is the recovery phrase alone. A wallet already in another
+   * folder is opened from Welcome, and nothing is restored. Red edit:
+   * offer spend and view keys under Importing a Wallet again.
+   */
+  it("imports from the recovery phrase only, and opens another folder without restoring", () => {
+    renderHelp();
+    const importing = screen.getByRole("heading", { name: "Importing a Wallet" })
+      .parentElement;
+    expect(importing).toHaveTextContent(/recovery phrase only/);
+    expect(importing).not.toHaveTextContent(/private keys/i);
+    expect(importing).not.toHaveTextContent(/spend key|view key/i);
+
+    const opening = screen.getByRole("heading", {
+      name: "Opening a wallet from another folder",
+    }).parentElement;
+    expect(opening).toHaveTextContent("Advanced: wallet file location");
+    expect(opening).toHaveTextContent("Nothing is restored.");
+  });
+
   it("toggles sections on click", () => {
     renderHelp();
     expect(screen.getByText("What is Shekyl?")).toBeInTheDocument();
