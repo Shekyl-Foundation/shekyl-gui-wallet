@@ -486,10 +486,10 @@ function stateLabel({ kind, state }: InFlightView): string {
     case "confirming":
       // Past its end date on the ledger, not yet on the staking scan: it
       // may already be in a block the scan has not read.
-      return "checking whether it was included";
+      return "checking whether it went through";
     case "expired":
       // The scan is past the end date, so this is final.
-      return "was not included";
+      return "did not go through";
     case "held":
       return "kept until it can be checked";
     default:

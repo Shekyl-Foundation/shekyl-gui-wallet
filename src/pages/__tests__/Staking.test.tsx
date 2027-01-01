@@ -452,8 +452,10 @@ describe("Staking view panel for a wallet that is not staking", () => {
    * inputs: the panel says nothing is set aside, from the record's own
    * `reserved` (WR-Q6), never an amount inferred from the end date. The
    * staking scan is past that date, so no line says it is still to be
-   * decided. Red edits: showing the end date's record as holding funds;
-   * showing the end-date line for `expired`.
+   * decided. The wallet's sentence for the record, which says what
+   * happens next, is shown under the label. Red edits: showing the end
+   * date's record as holding funds; showing the end-date line for
+   * `expired`; dropping the sentence for `expired`.
    */
   it("says nothing is set aside for a record that reserved nothing", async () => {
     mockNotStaking(
@@ -465,7 +467,7 @@ describe("Staking view panel for a wallet that is not staking", () => {
             dispatched_at_height: 5000,
             attempts: 1,
             funds_return_at: 5100,
-            reason: null,
+            reason: "The wallet's sentence for this claim.",
             reserved: "0",
           },
         ],
@@ -474,7 +476,10 @@ describe("Staking view panel for a wallet that is not staking", () => {
     renderStaking({ phase: "ready", walletName: "alice" });
 
     expect(
-      await screen.findByText("Reward claim — was not included"),
+      await screen.findByText("Reward claim — did not go through"),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText("The wallet's sentence for this claim."),
     ).toBeInTheDocument();
     expect(screen.queryByText(/Decided when/)).toBeNull();
     expect(screen.getByText("Offered once.")).toBeInTheDocument();
@@ -511,7 +516,7 @@ describe("Staking view panel for a wallet that is not staking", () => {
 
     expect(
       await screen.findByText(
-        "Return of staking funds — checking whether it was included",
+        "Return of staking funds — checking whether it went through",
       ),
     ).toBeInTheDocument();
     expect(screen.queryByText(/— confirming$/)).toBeNull();
