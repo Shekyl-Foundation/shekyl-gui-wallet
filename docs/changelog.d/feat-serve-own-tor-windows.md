@@ -1,0 +1,1 @@
+- **The lock follows shekyl-core’s own-Tor check on Windows.** `shekyl-p-serve` now takes `shekyl-win-sec` on Windows, so a serving host on Windows serves only the Tor it launched. Lock only; no GUI code changes. Paired with shekyl-core #2174.

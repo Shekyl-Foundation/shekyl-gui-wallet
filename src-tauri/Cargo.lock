@@ -5030,6 +5030,7 @@ dependencies = [
  "shekyl-owner-socket",
  "shekyl-p-store",
  "shekyl-types",
+ "shekyl-win-sec",
  "socket2",
  "subtle",
  "tokio",
