@@ -806,6 +806,9 @@ name:
    **Advanced: wallet file location** there, then choose **Back**. The
    Unlock screen shows the wallet; nothing is restored.
 
+If this wallet stakes, it answers for its shards only while it is open.
+Keep the move short, and open it again as soon as its files are in place.
+
 Never copy a wallet to move it: two copies are two wallets that each keep
 records the other never sees. If you leave `<name>.wallet.txkeys` behind,
 the wallet opens but cannot prove the payments it sent until the file is
