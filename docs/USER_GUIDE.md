@@ -800,7 +800,11 @@ name:
 2. Rename or move **every** name in the table that is there, giving each
    the same new `<name>`.
 3. Open it from its new place: on the Unlock screen, choose its folder
-   under **Advanced: wallet file location**.
+   under **Advanced: wallet file location**. If the app opens on the
+   Welcome screen instead, because the old folder holds no other wallet,
+   choose **Import Existing Wallet**, choose the new folder under
+   **Advanced: wallet file location** there, then choose **Back**. The
+   Unlock screen shows the wallet; nothing is restored.
 
 Never copy a wallet to move it: two copies are two wallets that each keep
 records the other never sees. If you leave `<name>.wallet.txkeys` behind,
