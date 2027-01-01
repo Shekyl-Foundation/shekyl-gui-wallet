@@ -266,7 +266,8 @@ export interface StakingView {
   /**
    * Staking actions still outstanding. Empty means none. `kind` is `stake`,
    * `claim`, `drain`, or `exit`; `state` is `gathering`, `ready`,
-   * `pending`, `dispatched`, `refused`, `expired`, or `held`. An unknown string is shown as itself.
+   * `pending`, `dispatched`, `refused`, `confirming`, `expired`, or `held`.
+   * An unknown string is shown as itself.
    */
   in_flight: InFlightView[];
   /** The last ending of each kind of staking action. Empty means none. */
@@ -281,7 +282,10 @@ export interface InFlightView {
   dispatched_at_height: number | null;
   /** Sends so far, the first included. Zero when never sent. */
   attempts: number;
-  /** For `refused` and `expired`, the block after which it can no longer be mined. */
+  /**
+   * For `refused`, `confirming` and `expired`, the block after which it can
+   * no longer be mined.
+   */
   funds_return_at: number | null;
   /** User sentence, when this state has one. */
   reason: string | null;

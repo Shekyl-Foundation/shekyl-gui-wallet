@@ -450,8 +450,10 @@ describe("Staking view panel for a wallet that is not staking", () => {
   /**
    * An expired zero-fee reward claim carries an end date but reserved no
    * inputs: the panel says nothing is set aside, from the record's own
-   * `reserved` (WR-Q6), never an amount inferred from the end date. Red
-   * edit: showing the end date's record as holding funds.
+   * `reserved` (WR-Q6), never an amount inferred from the end date. The
+   * staking scan is past that date, so no line says it is still to be
+   * decided. Red edits: showing the end date's record as holding funds;
+   * showing the end-date line for `expired`.
    */
   it("says nothing is set aside for a record that reserved nothing", async () => {
     mockNotStaking(
@@ -472,13 +474,54 @@ describe("Staking view panel for a wallet that is not staking", () => {
     renderStaking({ phase: "ready", walletName: "alice" });
 
     expect(
-      await screen.findByText("Reward claim — can no longer be mined"),
+      await screen.findByText("Reward claim — was not included"),
     ).toBeInTheDocument();
-    expect(
-      screen.getByText(/Decided when the wallet's scan reaches block 5,100/),
-    ).toBeInTheDocument();
+    expect(screen.queryByText(/Decided when/)).toBeNull();
+    expect(screen.getByText("Offered once.")).toBeInTheDocument();
     expect(screen.getByText("Nothing is set aside for it.")).toBeInTheDocument();
     expect(screen.queryByText(/SKL is set aside/)).toBeNull();
+  });
+
+  /**
+   * A record whose end date the wallet has passed but whose staking scan
+   * has not (`confirming`) is named as being checked, with the wallet's
+   * sentence and the block that decides it. Red edits: dropping the
+   * `confirming` label, which shows the raw word; hiding the end-date
+   * line for `confirming`.
+   */
+  it("shows a record past its end date as still being checked", async () => {
+    const sentence =
+      "The last block that could include it has passed. The wallet is still reading the blocks before it to see whether it was included.";
+    mockNotStaking(
+      notStakingView({
+        in_flight: [
+          {
+            kind: "drain",
+            state: "confirming",
+            dispatched_at_height: 5000,
+            attempts: 1,
+            funds_return_at: 5100,
+            reason: sentence,
+            reserved: "1500000000",
+          },
+        ],
+      }),
+    );
+    renderStaking({ phase: "ready", walletName: "alice" });
+
+    expect(
+      await screen.findByText(
+        "Return of staking funds — checking whether it was included",
+      ),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/— confirming$/)).toBeNull();
+    expect(screen.getByText(sentence)).toBeInTheDocument();
+    expect(
+      screen.getByText(
+        "Offered once. Decided when the wallet's scan reaches block 5,100.",
+      ),
+    ).toBeInTheDocument();
+    expect(screen.getByText("1.500000 SKL is set aside for it.")).toBeInTheDocument();
   });
 
   /**

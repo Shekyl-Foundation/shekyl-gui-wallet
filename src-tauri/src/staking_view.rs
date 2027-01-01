@@ -58,7 +58,8 @@ pub struct StakingView {
 
 /// One outstanding staking record. `kind` and `state` are open strings:
 /// `stake` / `claim` / `drain` / `exit`, and `gathering` / `ready` /
-/// `pending` / `dispatched` / `refused` / `expired` / `held`. An unknown value is shown as itself.
+/// `pending` / `dispatched` / `refused` / `confirming` / `expired` / `held`.
+/// An unknown value is shown as itself.
 /// Its `Debug` redacts `reserved`, as core's `InFlightRecord` does.
 #[derive(PartialEq, Eq, Serialize)]
 pub struct InFlightView {
@@ -69,8 +70,8 @@ pub struct InFlightView {
     pub dispatched_at_height: Option<u64>,
     /// Times it was offered to the node, the first included. `0` when never.
     pub attempts: u32,
-    /// For `refused` and `expired`, the block after which the transaction
-    /// can no longer be mined. `None` in the other states.
+    /// For `refused`, `confirming` and `expired`, the block after which the
+    /// transaction can no longer be mined. `None` in the other states.
     pub funds_return_at: Option<u64>,
     /// The engine's user sentence, when this state has one.
     pub reason: Option<String>,

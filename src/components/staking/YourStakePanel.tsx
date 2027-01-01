@@ -353,7 +353,8 @@ function setAside({ kind, reserved }: InFlightView): string | null {
  *
  * `funds_return_at` is the record's end date: past it the transaction can no
  * longer be mined, and the wallet settles the record once its scan reaches
- * it, returning what it set aside (`setAside`).
+ * it, returning what it set aside (`setAside`). The line naming that block
+ * is shown only while the scan has not reached it (`decidedAt`).
  */
 function StakeWork({ view, ...changes }: { view: StakingView } & StakeChanges) {
   return (
@@ -366,6 +367,7 @@ function StakeWork({ view, ...changes }: { view: StakingView } & StakeChanges) {
           <ul className="space-y-1">
             {view.in_flight.map((row, index) => {
               const reason = statedReason(row);
+              const decided = decidedAt(row);
               return (
                 <li
                   key={`${row.kind}-${row.state}-${index}`}
@@ -376,12 +378,12 @@ function StakeWork({ view, ...changes }: { view: StakingView } & StakeChanges) {
                   </p>
                   {reason && <p className="mt-1 text-purple-200">{reason}</p>}
                   {setAside(row) && <p className="mt-1 text-purple-200">{setAside(row)}</p>}
-                  {(row.attempts > 0 || row.funds_return_at != null) && (
+                  {(row.attempts > 0 || decided != null) && (
                     <p className="mt-1 text-purple-300">
                       {row.attempts === 1 && "Offered once."}
                       {row.attempts > 1 && `Offered ${row.attempts} times.`}
-                      {row.funds_return_at != null &&
-                        `${row.attempts > 0 ? " " : ""}Decided when the wallet's scan reaches block ${row.funds_return_at.toLocaleString()}.`}
+                      {decided != null &&
+                        `${row.attempts > 0 ? " " : ""}Decided when the wallet's scan reaches block ${decided.toLocaleString()}.`}
                     </p>
                   )}
                   {waitsForFunds(row) && row.state === GATHERING && (
@@ -440,6 +442,16 @@ function statedReason(row: InFlightView): string | null {
   return row.reason;
 }
 
+/**
+ * The end date, while the staking scan has not reached it: a refused
+ * record, and a `confirming` one the ledger is past. An `expired` record's
+ * scan has passed it, so nothing is left to decide, and an unknown state
+ * is not said to be waiting.
+ */
+function decidedAt({ state, funds_return_at }: InFlightView): number | null {
+  return state === "refused" || state === "confirming" ? funds_return_at : null;
+}
+
 /** Open strings: an unknown kind is shown as the wallet sent it. */
 function kindLabel(kind: string): string {
   switch (kind) {
@@ -471,8 +483,13 @@ function stateLabel({ kind, state }: InFlightView): string {
       return "offered to the node, not confirmed";
     case "refused":
       return "a node refused it";
+    case "confirming":
+      // Past its end date on the ledger, not yet on the staking scan: it
+      // may already be in a block the scan has not read.
+      return "checking whether it was included";
     case "expired":
-      return "can no longer be mined";
+      // The scan is past the end date, so this is final.
+      return "was not included";
     case "held":
       return "kept until it can be checked";
     default:
