@@ -1,0 +1,1 @@
+- **The lock follows shekyl-core's alarm-board move** (the GUI half of shekyl-core #2191). `shekyl-wallet-contract` now depends on `shekyl-tor-status`, which the lock already held. Nothing the GUI shows changes.
