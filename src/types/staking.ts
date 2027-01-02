@@ -57,6 +57,12 @@ export const INSUFFICIENT_FUNDS = "INSUFFICIENT_FUNDS";
 /** A staking action used at another stage: `data` is `{ stage, verb }`. */
 export const STAKE_STAGE_MISMATCH = "STAKE_STAGE_MISMATCH";
 export const STAKE_SUPERSEDED = "STAKE_SUPERSEDED";
+/**
+ * The wallet's staking records did not load at its open: nothing about its
+ * stakes can be read or done in this session, and a refresh does not lift
+ * it. `data` is `{ cause }`, `unreadable` or `conflicting`.
+ */
+export const STAKE_RECORDS_UNLOADED = "STAKE_RECORDS_UNLOADED";
 
 /** The states of a stake not yet funded, as `get_staking_view` names them. */
 export const GATHERING = "gathering";

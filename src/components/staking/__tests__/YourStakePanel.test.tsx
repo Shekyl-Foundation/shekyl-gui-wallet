@@ -51,4 +51,28 @@ describe("YourStakePanel", () => {
     }
     vi.mocked(console.error).mockRestore();
   });
+
+  /**
+   * Staking records the wallet's open could not load are said in the
+   * contract's sentence alone: not as a read the next refresh retries, and
+   * with no cancel, which the wallet refuses with the same code. Red edits:
+   * drop the `unloaded` arm, and the read-fault text shows; offer the
+   * cancel while unloaded, and its button shows.
+   */
+  it("says the staking records did not load, and offers nothing it would refuse", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const sentence = "the wallet's staking records could not be read, in the contract's words";
+    vi.mocked(invoke).mockImplementation((cmd: string) =>
+      cmd === "get_staking_view"
+        ? rejected({ code: "STAKE_RECORDS_UNLOADED", message: sentence, data: { cause: "unreadable" } })
+        : Promise.reject(new Error(`unexpected: ${cmd}`)),
+    );
+    render(<YourStakePanel hasStakeEngine />);
+    expect(await screen.findByRole("alert")).toHaveTextContent(sentence);
+    expect(screen.queryByText(/could not be read\. This is a read fault/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/retrying on the next refresh/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/can be cancelled now/)).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Cancel this stake" })).not.toBeInTheDocument();
+    vi.mocked(console.error).mockRestore();
+  });
 });

@@ -7,3 +7,9 @@
   without finding it now says "did not go through", with the wallet's
   sentence for what happens next, and no longer says it is still to be
   decided.
+- **Staking records that did not load are said as such.** When the
+  wallet's open could not read its staking records, or found them
+  disagreeing, the Staking page shows the wallet's sentence for it, and no
+  longer says it is retrying on the next refresh or offers a cancel the
+  wallet would refuse. No file path reaches the page. Every staking
+  action is refused with the same sentence; the rest of the wallet works.

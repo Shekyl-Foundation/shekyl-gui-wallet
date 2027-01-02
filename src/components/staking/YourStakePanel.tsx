@@ -8,11 +8,12 @@ import {
   formatSklCompact,
 } from "../../lib/format";
 import { catchingUp, catchingUpWords, type CatchingUp } from "../../lib/catchingUp";
-import { contractSentence } from "../../lib/errors";
+import { contractSentence, describeError } from "../../lib/errors";
+import { refusalCode } from "../../lib/stakeRefusal";
 import CancelStake from "./CancelStake";
 import OpenStake from "./OpenStake";
 import type { InFlightView, StakingView } from "../../types/daemon";
-import { GATHERING, READY } from "../../types/staking";
+import { GATHERING, READY, STAKE_RECORDS_UNLOADED } from "../../types/staking";
 
 /**
  * Load state for the WI-RPC-1 staking read (GUI-PR3b).
@@ -25,7 +26,11 @@ type StakeViewLoad =
   | { kind: "loading" }
   | { kind: "ready"; view: StakingView }
   | { kind: "catching-up"; state: CatchingUp }
-  | { kind: "fault"; refused: string | null };
+  | { kind: "fault"; refused: string | null }
+  // The wallet's staking records did not load at its open. Not a read that
+  // the next refresh retries, and no staking action is taken: the
+  // contract's sentence says what to do.
+  | { kind: "unloaded"; refused: string };
 
 export interface YourStakePanelProps {
   /**
@@ -126,6 +131,10 @@ export default function YourStakePanel({
         // putting protocol detail into the user-facing copy (rule 81/82). The
         // contract's own refusal is written for the person: that one is shown.
         console.error("get_staking_view failed:", err);
+        if (refusalCode(err) === STAKE_RECORDS_UNLOADED) {
+          setLoad({ kind: "unloaded", refused: contractSentence(err) ?? describeError(err) });
+          return;
+        }
         setLoad({ kind: "fault", refused: contractSentence(err) });
       });
     return () => {
@@ -155,6 +164,10 @@ export default function YourStakePanel({
           </p>
           {load.refused && <p>{load.refused}</p>}
         </div>
+      ) : load.kind === "unloaded" ? (
+        <p className="text-xs text-red-300" role="alert">
+          {load.refused}
+        </p>
       ) : (
         <StakeViewBody
           view={cancelledHere ? withoutStakeWaiting(load.view) : load.view}
@@ -162,7 +175,9 @@ export default function YourStakePanel({
           onCancelled={onCancelled}
         />
       )}
-      {load.kind !== "ready" && (
+      {/* Every staking ask is refused while the records are not loaded, a
+          cancel too: it is not offered. */}
+      {load.kind !== "ready" && load.kind !== "unloaded" && (
         <OfflineCancel waits={waits} hasStakeEngine={hasStakeEngine} onCancelled={onCancelled} />
       )}
       {cancelledHere && (
