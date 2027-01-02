@@ -642,12 +642,22 @@ fn balance_refusal(e: BalanceViewError) -> GatedError {
 }
 
 /// Why the staking view could not be read, for the page: a wallet that
-/// closed during the read is the session ended (`WALLET_SESSION_ENDED`); a
-/// bad seal is its own sentence, never an empty view.
+/// closed during the read is the session ended (`WALLET_SESSION_ENDED`);
+/// staking records the open could not load are the contract's
+/// `STAKE_RECORDS_UNLOADED`, as the wallet RPC answers it, whose fault
+/// detail can name a file and so stays in the log; a bad seal is its own
+/// sentence, never an empty view.
+///
+/// Every variant is named: a cause core adds fails this build rather than
+/// reaching the page as its raw text.
 fn staking_refusal(e: StakingReadError) -> GatedError {
     match e {
         StakingReadError::LedgerStopped(stopped) => GatedError::ended(stopped),
-        other => format!("staking view: {other}").into(),
+        StakingReadError::RecordsNotLoaded(fault) => GatedError::from_rpc(fault.into()),
+        other @ (StakingReadError::File(_)
+        | StakingReadError::Codec(_)
+        | StakingReadError::Overflow
+        | StakingReadError::InvalidHoldings) => format!("staking view: {other}").into(),
     }
 }
 
@@ -876,6 +886,35 @@ mod tests {
             "{}",
             overflow.message
         );
+    }
+
+    /// Staking records the open could not load reach the page as the
+    /// contract's `STAKE_RECORDS_UNLOADED`, with the fault's kind as
+    /// `data.cause` and the contract's sentence, as the wallet RPC answers
+    /// the same read. The fault's detail, which can name a file, is not
+    /// shown. No harness in this app opens a wallet whose records failed to
+    /// load, so this is asked of the mapper, as the test above is. Red
+    /// edit: drop the `RecordsNotLoaded` arm into the seal-fault text.
+    #[test]
+    fn records_the_open_could_not_load_are_the_contracts_refusal() {
+        use shekyl_engine_core::StakeRecordsFault;
+        let detail = "/a/folder/the.wallet.pending";
+        for (fault, cause) in [
+            (StakeRecordsFault::Unreadable(detail.into()), "unreadable"),
+            (StakeRecordsFault::Disagree(detail.into()), "conflicting"),
+        ] {
+            let contract: WalletRpcError = fault.clone().into();
+            let refused = staking_refusal(StakingReadError::RecordsNotLoaded(fault));
+            assert_eq!(refused.code, Some("STAKE_RECORDS_UNLOADED"), "{cause}");
+            assert_eq!(refused.code, Some(contract.code().name()), "{cause}");
+            assert_eq!(
+                refused.data,
+                Some(serde_json::json!({ "cause": cause })),
+                "{cause}"
+            );
+            assert_eq!(refused.message, contract.message(), "{cause}");
+            assert!(!refused.message.contains(detail), "{}", refused.message);
+        }
     }
 
     /// Open hands the engine the Tor named at launch, else discovery, and

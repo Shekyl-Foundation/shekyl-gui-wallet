@@ -450,8 +450,12 @@ describe("Staking view panel for a wallet that is not staking", () => {
   /**
    * An expired zero-fee reward claim carries an end date but reserved no
    * inputs: the panel says nothing is set aside, from the record's own
-   * `reserved` (WR-Q6), never an amount inferred from the end date. Red
-   * edit: showing the end date's record as holding funds.
+   * `reserved` (WR-Q6), never an amount inferred from the end date. The
+   * staking scan is past that date, so no line says it is still to be
+   * decided. The wallet's sentence for the record, which says what
+   * happens next, is shown under the label. Red edits: showing the end
+   * date's record as holding funds; showing the end-date line for
+   * `expired`; dropping the sentence for `expired`.
    */
   it("says nothing is set aside for a record that reserved nothing", async () => {
     mockNotStaking(
@@ -463,7 +467,7 @@ describe("Staking view panel for a wallet that is not staking", () => {
             dispatched_at_height: 5000,
             attempts: 1,
             funds_return_at: 5100,
-            reason: null,
+            reason: "It did not go through in time. The wallet claims the reward again on its own.",
             reserved: "0",
           },
         ],
@@ -472,13 +476,57 @@ describe("Staking view panel for a wallet that is not staking", () => {
     renderStaking({ phase: "ready", walletName: "alice" });
 
     expect(
-      await screen.findByText("Reward claim — can no longer be mined"),
+      await screen.findByText("Reward claim — did not go through"),
     ).toBeInTheDocument();
     expect(
-      screen.getByText(/Decided when the wallet's scan reaches block 5,100/),
+      screen.getByText("It did not go through in time. The wallet claims the reward again on its own."),
     ).toBeInTheDocument();
+    expect(screen.queryByText(/Decided when/)).toBeNull();
+    expect(screen.getByText("Offered once.")).toBeInTheDocument();
     expect(screen.getByText("Nothing is set aside for it.")).toBeInTheDocument();
     expect(screen.queryByText(/SKL is set aside/)).toBeNull();
+  });
+
+  /**
+   * A record whose end date the wallet has passed but whose staking scan
+   * has not (`confirming`) is named as being checked, with the wallet's
+   * sentence and the block that decides it. Red edits: dropping the
+   * `confirming` label, which shows the raw word; hiding the end-date
+   * line for `confirming`.
+   */
+  it("shows a record past its end date as still being checked", async () => {
+    const sentence =
+      "Its time to go through has passed. The wallet is still checking whether it went through before then.";
+    mockNotStaking(
+      notStakingView({
+        in_flight: [
+          {
+            kind: "drain",
+            state: "confirming",
+            dispatched_at_height: 5000,
+            attempts: 1,
+            funds_return_at: 5100,
+            reason: sentence,
+            reserved: "1500000000",
+          },
+        ],
+      }),
+    );
+    renderStaking({ phase: "ready", walletName: "alice" });
+
+    expect(
+      await screen.findByText(
+        "Return of staking funds — checking whether it went through",
+      ),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/— confirming$/)).toBeNull();
+    expect(screen.getByText(sentence)).toBeInTheDocument();
+    expect(
+      screen.getByText(
+        "Offered once. Decided when the wallet's scan reaches block 5,100.",
+      ),
+    ).toBeInTheDocument();
+    expect(screen.getByText("1.500000 SKL is set aside for it.")).toBeInTheDocument();
   });
 
   /**

@@ -58,7 +58,8 @@ pub struct StakingView {
 
 /// One outstanding staking record. `kind` and `state` are open strings:
 /// `stake` / `claim` / `drain` / `exit`, and `gathering` / `ready` /
-/// `pending` / `dispatched` / `refused` / `expired` / `held`. An unknown value is shown as itself.
+/// `pending` / `dispatched` / `refused` / `confirming` / `expired` / `held`.
+/// An unknown value is shown as itself.
 /// Its `Debug` redacts `reserved`, as core's `InFlightRecord` does.
 #[derive(PartialEq, Eq, Serialize)]
 pub struct InFlightView {
@@ -69,8 +70,8 @@ pub struct InFlightView {
     pub dispatched_at_height: Option<u64>,
     /// Times it was offered to the node, the first included. `0` when never.
     pub attempts: u32,
-    /// For `refused` and `expired`, the block after which the transaction
-    /// can no longer be mined. `None` in the other states.
+    /// For `refused`, `confirming` and `expired`, the block after which the
+    /// transaction can no longer be mined. `None` in the other states.
     pub funds_return_at: Option<u64>,
     /// The engine's user sentence, when this state has one.
     pub reason: Option<String>,
@@ -152,7 +153,7 @@ fn in_flight_view(record: &InFlightRecord) -> InFlightView {
         dispatched_at_height: record.sends.map(|sends| sends.first_at_height.to_raw()),
         attempts: record.sends.map_or(0, |sends| sends.attempts),
         funds_return_at: record.state.funds_return_at().map(|height| height.to_raw()),
-        reason: record.state.reason(),
+        reason: record.reason(),
         reserved: record.reserved.map(AtomicUnitsString::from),
     }
 }
@@ -379,7 +380,7 @@ mod tests {
                 dispatched_at_height: Some(5_000),
                 attempts: 2,
                 funds_return_at: Some(5_100),
-                reason: refused.state.reason(),
+                reason: refused.reason(),
                 reserved: Some(AtomicUnits::from_raw(2_500_000_000).into()),
             }]
         );
@@ -420,7 +421,7 @@ mod tests {
         let view = in_flight_view(&waiting);
         assert_eq!(view.state, "pending");
         assert_eq!(view.funds_return_at, None);
-        assert_eq!(view.reason, waiting.state.reason());
+        assert_eq!(view.reason, waiting.reason());
         assert!(view.reason.is_some());
 
         let not_yet_due = InFlightRecord {
@@ -460,7 +461,7 @@ mod tests {
             };
             let view = in_flight_view(&record);
             assert_eq!(view.state, word);
-            assert_eq!(view.reason, state.reason());
+            assert_eq!(view.reason, record.reason());
             assert!(view.reason.is_some());
             assert_eq!(view.funds_return_at, None);
         }
